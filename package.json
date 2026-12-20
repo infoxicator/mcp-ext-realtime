@@ -1,0 +1,27 @@
+{
+  "name": "mcp-realtime-channels-poc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Proof-of-concept for Host-Owned MCP Realtime Channels (WebSocket + WebRTC) paired with MCP Apps (SEP-1865) and remote multimodal model feeds.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build:ext": "pnpm --filter @mcp-realtime/ext-channels build",
+    "build:host": "pnpm --filter @mcp-realtime/realtime-host build",
+    "build:cli": "pnpm --filter @mcp-realtime/headless-cli build",
+    "build:demos": "pnpm --filter './examples/*-server' build",
+    "build": "pnpm build:ext && pnpm build:host && pnpm build:cli && pnpm build:demos",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "start": "tsx examples/run-all.ts",
+    "dev": "tsx examples/run-all.ts",
+    "host": "pnpm --filter @mcp-realtime/realtime-host dev",
+    "cli": "pnpm --filter @mcp-realtime/headless-cli start --"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.3"
+  }
+}

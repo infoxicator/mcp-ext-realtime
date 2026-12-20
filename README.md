@@ -1,0 +1,51 @@
+# MCP Realtime Channels PoC (WebSocket + WebRTC + MCP Apps)
+
+Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprotocol/ext-apps) and built on the official MCP TypeScript SDK v2 (`@modelcontextprotocol/server`, `@modelcontextprotocol/client`, `@modelcontextprotocol/express`, `@modelcontextprotocol/node`) + `@modelcontextprotocol/ext-apps`.
+
+## Core Thesis
+
+1. **Core MCP stays stateless HTTP** (`initialize` / `server/discover`, `tools/call`, `resources/read`).
+2. **A minimal stateless control-plane extension (`io.modelcontextprotocol/channels`)** adds `channels/list`, `channels/open`, and `channels/close` to negotiate a **Host-Owned full-duplex WebSocket or WebRTC channel**.
+3. **Dual Fan-Out (Why Host-Owned Beats Private Iframe Sockets):**
+   - The **Host** owns authentication/tickets and the single WS/WebRTC connection.
+   - The Host fans that live stream out concurrently to:
+     - **A locked-down MCP App `<iframe>`** (`SEP-1865`) with tamper-proof HTTP CSP `connect-src 'none'` (zero direct network access, zero leaked auth tokens, zero iframe cam/mic permissions), AND
+     - **A Live Multimodal Model / Agent Bridge** (e.g., GPT-6.3 Astra WebRTC `addTrack`, Gemini Live Vision, or Zero-Key Mock Astra).
+   - The exact same MCP servers also work **headlessly** via `examples/headless-cli`.
+
+## Repository Layout
+
+```text
+.
+├── packages/
+│   └── ext-channels/            # Experimental `io.modelcontextprotocol/channels` SDK (server, client, app-bridge, react)
+├── examples/
+│   ├── run-all.ts               # One-command dev runner for realtime-host + all implemented demo servers
+│   ├── realtime-host/           # Dual-origin Host Playground (:8080 host + :8081 connect-src 'none' sandbox)
+│   ├── headless-cli/            # Zero-UI CLI proving UI-independent channel usage
+│   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — "Connect to my security cam feed and tell me what you see"
+│   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Human-Agent live whiteboard (no updateModelContext round-trip)
+│   └── live-ops-server/         # Demo 3 (:3103, WebSocket) — Upgraded system-monitor + interactive process w/ Ctrl-C / E-STOP
+└── docs/
+    └── DEMO_CONTRACT.md         # Shared contract for all 3 demo servers
+```
+
+## Quick Start
+
+```bash
+pnpm install
+pnpm build:ext && pnpm build:host && pnpm build:cli
+pnpm start
+```
+
+Open **http://localhost:8080** in your browser.
+
+### Optional Live Model Keys
+- `OPENAI_API_KEY` — enables live **GPT-6.3 Astra** WebRTC (`addTrack` direct remote camera fan-out)
+- `GEMINI_API_KEY` — enables **Gemini Live / Vision** frame analysis
+- Without any keys, **Mock Astra (Zero-Key Local)** runs all demos immediately.
+
+### Headless CLI Check
+```bash
+pnpm cli --url http://localhost:3103/mcp
+```

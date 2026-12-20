@@ -1,0 +1,106 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, "..");
+
+interface DemoTarget {
+  name: string;
+  dir: string;
+  port: number;
+  url: string;
+  filter: string;
+}
+
+const DEMO_TARGETS: DemoTarget[] = [
+  {
+    name: "security-cam-server",
+    dir: path.join(__dirname, "security-cam-server"),
+    port: 3101,
+    url: "http://localhost:3101/mcp",
+    filter: "@mcp-realtime/security-cam-server",
+  },
+  {
+    name: "collab-canvas-server",
+    dir: path.join(__dirname, "collab-canvas-server"),
+    port: 3102,
+    url: "http://localhost:3102/mcp",
+    filter: "@mcp-realtime/collab-canvas-server",
+  },
+  {
+    name: "live-ops-server",
+    dir: path.join(__dirname, "live-ops-server"),
+    port: 3103,
+    url: "http://localhost:3103/mcp",
+    filter: "@mcp-realtime/live-ops-server",
+  },
+];
+
+function isImplemented(target: DemoTarget): boolean {
+  return fs.existsSync(path.join(target.dir, "main.ts"));
+}
+
+const children: ChildProcess[] = [];
+
+function launch(label: string, args: string[], extraEnv: Record<string, string> = {}) {
+  const child = spawn("pnpm", args, {
+    cwd: ROOT_DIR,
+    env: { ...process.env, ...extraEnv },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  child.stdout?.on("data", (chunk: Buffer) => {
+    for (const line of chunk.toString().split("\n")) {
+      if (line.trim()) console.log(`[${label}] ${line}`);
+    }
+  });
+
+  child.stderr?.on("data", (chunk: Buffer) => {
+    for (const line of chunk.toString().split("\n")) {
+      if (line.trim()) console.error(`[${label}] ${line}`);
+    }
+  });
+
+  child.on("exit", (code) => {
+    if (code !== null && code !== 0) {
+      console.error(`[${label}] exited with code ${code}`);
+    }
+  });
+
+  children.push(child);
+  return child;
+}
+
+const activeDemos = DEMO_TARGETS.filter(isImplemented);
+const serverUrls = DEMO_TARGETS.map((d) => d.url);
+
+console.log("=== MCP Realtime Channels Playground ===");
+console.log(
+  `Active demo servers (${activeDemos.length}/${DEMO_TARGETS.length}):`,
+  activeDemos.map((d) => `${d.name} (:${d.port})`).join(", ") || "none implemented yet",
+);
+
+for (const demo of activeDemos) {
+  launch(demo.name, ["--filter", demo.filter, "dev"], {
+    PORT: String(demo.port),
+  });
+}
+
+launch("realtime-host", ["--filter", "@mcp-realtime/realtime-host", "dev"], {
+  SERVERS: JSON.stringify(serverUrls),
+  HOST_PORT: process.env.HOST_PORT || "8080",
+  SANDBOX_PORT: process.env.SANDBOX_PORT || "8081",
+});
+
+function shutdown() {
+  console.log("\nShutting down all processes...");
+  for (const child of children) {
+    child.kill("SIGTERM");
+  }
+  setTimeout(() => process.exit(0), 500);
+}
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
