@@ -222,6 +222,10 @@ export async function openNasa(
   peer.connectionStateChange.subscribe((state) => {
     if (state === "failed" || state === "disconnected" || state === "closed") end();
   });
+  // werift reports a peer that vanished (closed tab, crashed client) only as an ICE state change.
+  peer.iceConnectionStateChange.subscribe((state) => {
+    if (state === "failed" || state === "disconnected" || state === "closed") end();
+  });
 
   // Populate the first scene before the client can issue an immediate bookmark.
   const initialTelemetry = getTelemetry().then((telemetry) => {

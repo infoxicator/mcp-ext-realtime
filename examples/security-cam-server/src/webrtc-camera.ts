@@ -167,6 +167,10 @@ export async function openCamera(
   peer.connectionStateChange.subscribe((state) => {
     if (state === "failed" || state === "disconnected" || state === "closed") end();
   });
+  // werift reports a peer that vanished (closed tab, crashed client) only as an ICE state change.
+  peer.iceConnectionStateChange.subscribe((state) => {
+    if (state === "failed" || state === "disconnected" || state === "closed") end();
+  });
 
   try {
     await peer.setRemoteDescription({ type: "offer", sdp: context.offerSdp });
