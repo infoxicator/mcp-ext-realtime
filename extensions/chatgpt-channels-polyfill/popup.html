@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MCP Channels Polyfill</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <div class="brand">
+          <span id="status-dot" class="dot"></span>
+          <div>
+            <h1>MCP Channels Polyfill</h1>
+            <p class="subtitle">io.modelcontextprotocol/channels → ChatGPT Live</p>
+          </div>
+        </div>
+        <span id="conn-pill" class="conn-pill">Idle</span>
+      </header>
+
+      <section id="not-chatgpt-banner" class="notice hidden">
+        Open <strong>https://chatgpt.com</strong> in the active tab to attach a live MCP camera
+        stream to ChatGPT Voice+Video. You can still test <strong>Discover</strong> below.
+      </section>
+
+      <section id="hook-badge" class="hook-badge">
+        <span id="hook-dot" class="dot"></span>
+        <span id="hook-text">Waiting for ChatGPT Voice+Video session</span>
+      </section>
+
+      <section id="iframe-signal" class="signal-box hidden">
+        <span id="iframe-signal-text">MCP App iframe requested channel</span>
+        <button id="btn-signal-attach" class="btn btn-primary btn-xs">Attach Now</button>
+      </section>
+
+      <section id="error-banner" class="error-box hidden"></section>
+
+      <section class="card">
+        <div class="field">
+          <label for="server-url">Stateless MCP Server URL</label>
+          <div class="row">
+            <input
+              id="server-url"
+              type="url"
+              placeholder="http://localhost:3101/mcp"
+              autocomplete="off"
+            />
+            <button id="btn-discover" class="btn">Discover</button>
+          </div>
+          <p id="server-meta" class="hint">
+            Default: <code>http://localhost:3101/mcp</code> (security-cam-server)
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="channel-select">WebRTC Channel</label>
+            <select id="channel-select">
+              <option value="security-cam-feed">security-cam-feed</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="camera-select">Camera ID</label>
+            <select id="camera-select">
+              <option value="front-driveway">Front Driveway</option>
+              <option value="back-patio">Back Patio</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row actions">
+          <button id="btn-attach" class="btn btn-primary">Attach to ChatGPT Live Video</button>
+          <button id="btn-disconnect" class="btn btn-danger hidden">
+            Disconnect &amp; Restore Webcam
+          </button>
+        </div>
+      </section>
+
+      <section id="live-panel" class="card hidden">
+        <div class="preview-wrap">
+          <img id="preview-img" alt="Remote MCP camera live preview" />
+          <div id="preview-placeholder" class="preview-placeholder">
+            Waiting for WebRTC VP8 video frames…
+          </div>
+          <span id="preview-badge" class="preview-badge">LIVE</span>
+          <div id="anomaly-banner" class="anomaly-banner hidden"></div>
+        </div>
+
+        <div class="scene-hud">
+          <div>
+            <span>Camera</span>
+            <strong id="hud-camera">—</strong>
+          </div>
+          <div>
+            <span>PTZ (Pan / Tilt / Zoom)</span>
+            <strong id="hud-ptz">0° / 0° / 1×</strong>
+          </div>
+          <div>
+            <span>Spotlight</span>
+            <strong id="hud-spotlight">Off</strong>
+          </div>
+          <div>
+            <span>Anomaly</span>
+            <strong id="hud-anomaly">None</strong>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>PTZ &amp; Spotlight (DataChannel: <code>mcp-control</code>)</label>
+          <div class="ptz-grid">
+            <button class="btn btn-sm" data-ptz="left">← Pan</button>
+            <button class="btn btn-sm" data-ptz="up">↑ Tilt</button>
+            <button class="btn btn-sm" data-ptz="down">↓ Tilt</button>
+            <button class="btn btn-sm" data-ptz="right">Pan →</button>
+            <button class="btn btn-sm" data-ptz="zoom_in">Zoom +</button>
+            <button class="btn btn-sm" data-ptz="zoom_out">Zoom −</button>
+            <button class="btn btn-sm" data-ptz="reset">Reset</button>
+            <button id="btn-spotlight" class="btn btn-sm">Spotlight</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Inject Scene Event</label>
+          <div class="event-chips">
+            <button class="btn btn-xs" data-event="person_at_door">Person at Door</button>
+            <button class="btn btn-xs" data-event="delivery_van">Delivery Van</button>
+            <button class="btn btn-xs" data-event="package_left">Package Left</button>
+            <button class="btn btn-xs" data-event="motion_alert">Motion Alert</button>
+            <button class="btn btn-xs" data-event="clear">Clear</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="flag-input">Flag Event</label>
+          <div class="row">
+            <input id="flag-input" type="text" placeholder="Suspicious activity at driveway" />
+            <button id="btn-flag" class="btn btn-sm">Flag</button>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <label class="toggle">
+          <input id="toggle-hud" type="checkbox" checked />
+          <span>Show floating HUD on chatgpt.com</span>
+        </label>
+        <label class="toggle">
+          <input id="toggle-auto-iframe" type="checkbox" />
+          <span>Auto-attach on MCP App iframe signal</span>
+        </label>
+      </footer>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,488 @@
+/**
+ * Popup controller for MCP Channels Polyfill.
+ *
+ * Talks to:
+ *  - background.js for settings persistence & standalone MCP discovery
+ *  - active https://chatgpt.com/* tab (content-bridge.js) for WebRTC attach,
+ *    RTCRtpSender hook telemetry, DataChannel commands, and live preview frames
+ */
+
+const $ = (id) => document.getElementById(id);
+
+const els = {
+  statusDot: $("status-dot"),
+  connPill: $("conn-pill"),
+  notChatgptBanner: $("not-chatgpt-banner"),
+  hookBadge: $("hook-badge"),
+  hookDot: $("hook-dot"),
+  hookText: $("hook-text"),
+  iframeSignal: $("iframe-signal"),
+  iframeSignalText: $("iframe-signal-text"),
+  btnSignalAttach: $("btn-signal-attach"),
+  errorBanner: $("error-banner"),
+  serverUrl: $("server-url"),
+  serverMeta: $("server-meta"),
+  btnDiscover: $("btn-discover"),
+  channelSelect: $("channel-select"),
+  cameraSelect: $("camera-select"),
+  btnAttach: $("btn-attach"),
+  btnDisconnect: $("btn-disconnect"),
+  livePanel: $("live-panel"),
+  previewImg: $("preview-img"),
+  previewPlaceholder: $("preview-placeholder"),
+  previewBadge: $("preview-badge"),
+  anomalyBanner: $("anomaly-banner"),
+  hudCamera: $("hud-camera"),
+  hudPtz: $("hud-ptz"),
+  hudSpotlight: $("hud-spotlight"),
+  hudAnomaly: $("hud-anomaly"),
+  btnSpotlight: $("btn-spotlight"),
+  flagInput: $("flag-input"),
+  btnFlag: $("btn-flag"),
+  toggleHud: $("toggle-hud"),
+  toggleAutoIframe: $("toggle-auto-iframe"),
+};
+
+let activeTabId = null;
+let isChatgptTab = false;
+let localError = null;
+let localBusy = false;
+
+let bridgeState = {
+  settings: {
+    serverUrl: "http://localhost:3101/mcp",
+    selectedChannelId: "security-cam-feed",
+    cameraId: "front-driveway",
+    hudVisible: true,
+    autoAttachOnIframeSignal: false,
+  },
+  discoveredServerInfo: null,
+  discoveredChannels: [],
+  pageState: {
+    attached: false,
+    connectionState: "idle",
+    error: null,
+    sceneState: null,
+    videoReady: false,
+    hook: {
+      trackedPeerCount: 0,
+      trackedVideoSenderCount: 0,
+      activeSwappedSenderCount: 0,
+      hookStatus: "idle",
+    },
+  },
+  latestPreviewFrame: null,
+  pendingIframeSignal: null,
+  busyAction: null,
+  lastActionError: null,
+};
+
+function sendBg(message) {
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage(message, (res) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+      if (!res || res.ok === false) {
+        reject(new Error(res?.error || "Background request failed"));
+        return;
+      }
+      resolve(res);
+    });
+  });
+}
+
+function sendTab(message) {
+  return new Promise((resolve, reject) => {
+    if (!activeTabId) {
+      reject(new Error("No active chatgpt.com tab found."));
+      return;
+    }
+    chrome.tabs.sendMessage(activeTabId, message, (res) => {
+      if (chrome.runtime.lastError) {
+        reject(
+          new Error(
+            "ChatGPT tab bridge not ready yet — refresh https://chatgpt.com after loading the extension.",
+          ),
+        );
+        return;
+      }
+      if (!res || res.ok === false) {
+        reject(new Error(res?.error || "Tab request failed"));
+        return;
+      }
+      resolve(res);
+    });
+  });
+}
+
+/**
+ * Request optional host permission for non-localhost user-entered MCP server URLs.
+ */
+async function ensureOriginPermission(urlString) {
+  let parsed;
+  try {
+    parsed = new URL(urlString.trim());
+  } catch {
+    return;
+  }
+  const host = parsed.hostname;
+  if (host === "localhost" || host === "127.0.0.1") return;
+  const originPattern = `${parsed.origin}/*`;
+  try {
+    const already = await chrome.permissions.contains({ origins: [originPattern] });
+    if (!already) {
+      await chrome.permissions.request({ origins: [originPattern] });
+    }
+  } catch {
+    // Continue even if user declines or origin is wildcard-covered
+  }
+}
+
+function render() {
+  const { settings, discoveredServerInfo, discoveredChannels, pageState, pendingIframeSignal } =
+    bridgeState;
+  const hook = pageState?.hook ?? {};
+  const busy = localBusy || Boolean(bridgeState.busyAction);
+
+  els.notChatgptBanner.classList.toggle("hidden", isChatgptTab);
+
+  // Connection pill
+  const conn = pageState?.connectionState || "idle";
+  els.connPill.textContent = conn;
+  els.connPill.className = `conn-pill ${conn}`;
+
+  // Hook status badge
+  let badgeClass = "";
+  let badgeText = "Waiting for ChatGPT Voice+Video session";
+
+  if (!isChatgptTab) {
+    badgeClass = "";
+    badgeText = "Open chatgpt.com to hook ChatGPT Live Voice+Video";
+  } else if (pageState?.connectionState === "error") {
+    badgeClass = "error";
+    badgeText = pageState.error || "WebRTC connection error";
+  } else if (hook.activeSwappedSenderCount > 0) {
+    badgeClass = "active";
+    badgeText = `Hooked into ChatGPT RTCRtpSender (active ×${hook.activeSwappedSenderCount})`;
+  } else if (pageState?.attached) {
+    badgeClass = "waiting";
+    badgeText = "Waiting for ChatGPT Voice+Video session (auto-swaps on start)";
+  } else if (hook.trackedVideoSenderCount > 0) {
+    badgeClass = "";
+    badgeText = `ChatGPT video sender detected (${hook.trackedVideoSenderCount}) — ready to attach`;
+  }
+
+  els.statusDot.className = `dot ${badgeClass}`;
+  els.hookDot.className = `dot ${badgeClass}`;
+  els.hookBadge.className = `hook-badge ${badgeClass}`;
+  els.hookText.textContent = badgeText;
+
+  // Iframe signal banner
+  if (pendingIframeSignal && !pageState?.attached && isChatgptTab) {
+    els.iframeSignal.classList.remove("hidden");
+    els.iframeSignalText.textContent = `MCP App iframe requested "${pendingIframeSignal.channelId}"`;
+  } else {
+    els.iframeSignal.classList.add("hidden");
+  }
+
+  // Error banner
+  const errText = localError || bridgeState.lastActionError || pageState?.error;
+  if (errText) {
+    els.errorBanner.classList.remove("hidden");
+    els.errorBanner.textContent = errText;
+  } else {
+    els.errorBanner.classList.add("hidden");
+  }
+
+  // Server URL input & metadata
+  if (document.activeElement !== els.serverUrl) {
+    els.serverUrl.value = settings.serverUrl;
+  }
+  if (discoveredServerInfo) {
+    const webrtcCount = discoveredChannels.filter((c) => c.transports?.includes("webrtc")).length;
+    els.serverMeta.textContent = `Connected: ${discoveredServerInfo.name ?? "MCP Server"} v${discoveredServerInfo.version ?? "?"} · ${webrtcCount} WebRTC channel(s)`;
+  }
+
+  // Channel selector
+  const webrtcChannels = discoveredChannels.filter(
+    (ch) => Array.isArray(ch.transports) && ch.transports.includes("webrtc"),
+  );
+  const optionsList =
+    webrtcChannels.length > 0
+      ? webrtcChannels
+      : [{ id: settings.selectedChannelId || "security-cam-feed", title: "Security camera feed" }];
+
+  const existingKeys = Array.from(els.channelSelect.options)
+    .map((o) => o.value)
+    .join("|");
+  const nextKeys = optionsList.map((c) => c.id).join("|");
+  if (existingKeys !== nextKeys) {
+    els.channelSelect.innerHTML = "";
+    for (const ch of optionsList) {
+      const opt = document.createElement("option");
+      opt.value = ch.id;
+      opt.textContent = ch.title && ch.title !== ch.id ? `${ch.id} — ${ch.title}` : ch.id;
+      els.channelSelect.appendChild(opt);
+    }
+  }
+  els.channelSelect.value = settings.selectedChannelId || optionsList[0].id;
+  els.cameraSelect.value = settings.cameraId || "front-driveway";
+
+  // Buttons
+  els.btnDiscover.disabled = busy;
+  els.btnDiscover.textContent = bridgeState.busyAction === "discovering" ? "Discovering…" : "Discover";
+  els.btnAttach.disabled = busy || !isChatgptTab;
+  els.btnAttach.textContent =
+    bridgeState.busyAction === "attaching" ? "Connecting WebRTC…" : "Attach to ChatGPT Live Video";
+  els.btnAttach.classList.toggle("hidden", Boolean(pageState?.attached));
+  els.btnDisconnect.classList.toggle("hidden", !pageState?.attached);
+  els.btnDisconnect.disabled = busy;
+
+  // Live preview & scene:state HUD
+  els.livePanel.classList.toggle("hidden", !pageState?.attached);
+  if (pageState?.attached) {
+    const frame = bridgeState.latestPreviewFrame;
+    if (frame?.dataUrl) {
+      els.previewImg.src = frame.dataUrl;
+      els.previewPlaceholder.classList.add("hidden");
+    } else {
+      els.previewPlaceholder.classList.remove("hidden");
+    }
+
+    const scene = pageState.sceneState;
+    els.previewBadge.textContent = scene
+      ? `LIVE · ${scene.source.toUpperCase()} · ${pageState.videoWidth || 640}×${pageState.videoHeight || 360}`
+      : `LIVE · ${pageState.connectionState}`;
+
+    if (scene?.anomaly) {
+      els.anomalyBanner.classList.remove("hidden");
+      els.anomalyBanner.textContent = `ANOMALY: ${scene.anomaly}`;
+    } else {
+      els.anomalyBanner.classList.add("hidden");
+    }
+
+    els.hudCamera.textContent = scene?.cameraName ?? pageState.channelId ?? "—";
+    els.hudPtz.textContent = scene
+      ? `${scene.ptz.pan}° / ${scene.ptz.tilt}° / ${scene.ptz.zoom}×`
+      : "—";
+    els.hudSpotlight.textContent = scene?.spotlight ? "On" : "Off";
+    els.hudAnomaly.textContent = scene?.anomaly ?? "None";
+    els.btnSpotlight.textContent = scene?.spotlight ? "Spot: On" : "Spot: Off";
+    els.btnSpotlight.classList.toggle("btn-accent", Boolean(scene?.spotlight));
+  }
+
+  els.toggleHud.checked = Boolean(settings.hudVisible);
+  els.toggleAutoIframe.checked = Boolean(settings.autoAttachOnIframeSignal);
+}
+
+async function handleDiscover() {
+  localError = null;
+  localBusy = true;
+  render();
+  try {
+    const url = els.serverUrl.value.trim();
+    await ensureOriginPermission(url);
+
+    if (isChatgptTab) {
+      const res = await sendTab({ type: "TAB_DISCOVER", serverUrl: url });
+      bridgeState = res.state;
+    } else {
+      const res = await sendBg({ type: "MCP_DISCOVER_CHANNELS", serverUrl: url });
+      bridgeState.settings.serverUrl = res.discovery.serverUrl;
+      bridgeState.discoveredServerInfo = res.discovery.serverInfo;
+      bridgeState.discoveredChannels = res.discovery.channels ?? [];
+    }
+  } catch (err) {
+    localError = err instanceof Error ? err.message : String(err);
+  } finally {
+    localBusy = false;
+    render();
+  }
+}
+
+async function handleAttach(override = {}) {
+  localError = null;
+  localBusy = true;
+  render();
+  try {
+    const url = (override.serverUrl ?? els.serverUrl.value).trim();
+    await ensureOriginPermission(url);
+    const res = await sendTab({
+      type: "TAB_ATTACH",
+      options: {
+        serverUrl: url,
+        channelId: override.channelId ?? els.channelSelect.value,
+        cameraId: override.cameraId ?? els.cameraSelect.value,
+      },
+    });
+    bridgeState = res.state;
+    await sendTab({ type: "TAB_SET_PREVIEW_STREAMING", enabled: true }).catch(() => {});
+  } catch (err) {
+    localError = err instanceof Error ? err.message : String(err);
+  } finally {
+    localBusy = false;
+    render();
+  }
+}
+
+async function handleDisconnect() {
+  localError = null;
+  localBusy = true;
+  render();
+  try {
+    const res = await sendTab({ type: "TAB_DISCONNECT" });
+    bridgeState = res.state;
+  } catch (err) {
+    localError = err instanceof Error ? err.message : String(err);
+  } finally {
+    localBusy = false;
+    render();
+  }
+}
+
+async function sendCommand(command) {
+  localError = null;
+  try {
+    await sendTab({ type: "TAB_SEND_COMMAND", command });
+  } catch (err) {
+    localError = err instanceof Error ? err.message : String(err);
+    render();
+  }
+}
+
+async function updateSetting(patch) {
+  bridgeState.settings = { ...bridgeState.settings, ...patch };
+  try {
+    if (isChatgptTab) {
+      const res = await sendTab({ type: "TAB_UPDATE_SETTINGS", patch });
+      bridgeState = res.state;
+    } else {
+      const res = await sendBg({ type: "MCP_SAVE_SETTINGS", patch });
+      bridgeState.settings = res.settings;
+    }
+  } catch {
+    await sendBg({ type: "MCP_SAVE_SETTINGS", patch }).catch(() => {});
+  }
+  render();
+}
+
+// Wire UI events
+els.btnDiscover.addEventListener("click", () => void handleDiscover());
+els.btnAttach.addEventListener("click", () => void handleAttach());
+els.btnDisconnect.addEventListener("click", () => void handleDisconnect());
+els.btnSignalAttach.addEventListener("click", () => {
+  const sig = bridgeState.pendingIframeSignal;
+  void handleAttach({
+    serverUrl: sig?.serverUrl || els.serverUrl.value,
+    channelId: sig?.channelId || els.channelSelect.value,
+    cameraId: sig?.params?.cameraId || els.cameraSelect.value,
+  });
+});
+
+els.serverUrl.addEventListener("change", () => {
+  void updateSetting({ serverUrl: els.serverUrl.value.trim() });
+});
+els.channelSelect.addEventListener("change", () => {
+  void updateSetting({ selectedChannelId: els.channelSelect.value });
+});
+els.cameraSelect.addEventListener("change", () => {
+  void updateSetting({ cameraId: els.cameraSelect.value });
+});
+els.toggleHud.addEventListener("change", () => {
+  void updateSetting({ hudVisible: els.toggleHud.checked });
+});
+els.toggleAutoIframe.addEventListener("change", () => {
+  void updateSetting({ autoAttachOnIframeSignal: els.toggleAutoIframe.checked });
+});
+
+document.querySelectorAll("[data-ptz]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const direction = btn.getAttribute("data-ptz");
+    if (direction) {
+      void sendCommand({ type: "ptz:move", direction, actor: "human" });
+    }
+  });
+});
+
+els.btnSpotlight.addEventListener("click", () => {
+  const enabled = !Boolean(bridgeState.pageState?.sceneState?.spotlight);
+  void sendCommand({ type: "camera:spotlight", enabled, actor: "human" });
+});
+
+document.querySelectorAll("[data-event]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const event = btn.getAttribute("data-event");
+    if (event) {
+      void sendCommand({ type: "scene:inject_event", event, actor: "human" });
+    }
+  });
+});
+
+els.btnFlag.addEventListener("click", () => {
+  const reason = els.flagInput.value.trim();
+  if (!reason) return;
+  els.flagInput.value = "";
+  void sendCommand({ type: "camera:flag", reason, actor: "human" });
+});
+
+// Listen for real-time pushes from content-bridge.js
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || typeof msg !== "object") return;
+  if (sender.tab && activeTabId && sender.tab.id !== activeTabId) return;
+
+  if (msg.type === "MCP_TAB_STATE_PUSH" && msg.payload) {
+    bridgeState = msg.payload;
+    render();
+  } else if (msg.type === "MCP_TAB_PREVIEW_FRAME" && msg.payload) {
+    bridgeState.latestPreviewFrame = msg.payload;
+    if (msg.payload.dataUrl) {
+      els.previewImg.src = msg.payload.dataUrl;
+      els.previewPlaceholder.classList.add("hidden");
+    }
+  }
+});
+
+// Disable preview frame pumping when popup closes
+window.addEventListener("unload", () => {
+  if (isChatgptTab && activeTabId) {
+    try {
+      chrome.tabs.sendMessage(activeTabId, { type: "TAB_SET_PREVIEW_STREAMING", enabled: false });
+    } catch {
+      // Ignore
+    }
+  }
+});
+
+async function init() {
+  try {
+    const bgRes = await sendBg({ type: "MCP_GET_SETTINGS" });
+    if (bgRes.settings) {
+      bridgeState.settings = bgRes.settings;
+    }
+  } catch {
+    // Ignore
+  }
+
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = tabs[0];
+  if (tab && typeof tab.id === "number" && typeof tab.url === "string") {
+    activeTabId = tab.id;
+    isChatgptTab = tab.url.startsWith("https://chatgpt.com/");
+  }
+
+  if (isChatgptTab) {
+    try {
+      const res = await sendTab({ type: "TAB_GET_STATE" });
+      bridgeState = res.state;
+      await sendTab({ type: "TAB_SET_PREVIEW_STREAMING", enabled: true }).catch(() => {});
+    } catch (err) {
+      localError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  render();
+}
+
+void init();
