@@ -1,0 +1,133 @@
+# Realtime prototype contract
+
+This is what the prototype implements for [proposal.md](proposal.md). The proposal
+explains why; this file is the reference for code. If code and this file disagree, fix one
+of them and say which in the commit.
+
+"MUST" and "MUST NOT" apply to the prototype only. This is not a SEP.
+
+## Names
+
+| Old | New |
+| --- | --- |
+| Extension `io.modelcontextprotocol/channels` | `io.modelcontextprotocol/realtime` (proposed ID, defined in one constant) |
+| `channels/list`, `channels/open`, `channels/close` | `realtime/list`, `realtime/open`, `realtime/close` |
+| Channel, channel ID | Source, `sourceId` |
+| Session, `sessionId` | Connection, `connectionId` (prefix `rt_`) |
+| `transport` | `profile` |
+| Package `@mcp-realtime/ext-channels` in `packages/ext-channels` | `@mcp-realtime/ext-realtime` in `packages/ext-realtime` |
+| WebSocket path `/channel/ws` | `/realtime/ws` |
+
+No aliases for the old names. "Channel" stays only where it is another technology's term,
+such as a WebRTC data channel.
+
+## Source
+
+```ts
+interface RealtimeSource {
+  id: string;
+  title: string;
+  description?: string;
+  profiles: Array<"webrtc" | "websocket">;
+  media?: Array<{ kind: "audio" | "video"; direction: "server-to-host" | "host-to-server" }>;
+  data?: Array<"observations" | "app">;
+  iceServers?: IceServer[]; // needed before the host creates its offer
+}
+```
+
+A source with `media` MUST offer `webrtc`. `websocket` is for sources with only `data`.
+
+Removed from the old descriptor: `clientMessageSchema`, `serverMessageSchema`, `modelHints`,
+`appUri`, `defaultParams`, `direction`. A tool that has an App already links to it in its own
+`_meta.ui`.
+
+## Handoff from a tool
+
+A tool result refers to a source with:
+
+```ts
+_meta: { "io.modelcontextprotocol/realtime": { sourceId: string; params?: Record<string, unknown> } }
+```
+
+The host MUST recognize this itself. The model does not copy IDs into another call. The rest of
+the result MUST be useful to a host without the extension.
+
+## Methods
+
+```ts
+// realtime/list
+params: {}
+result: { sources: RealtimeSource[] }
+
+// realtime/open
+params:
+  | { sourceId: string; profile: "webrtc"; offer: string; params?: Record<string, unknown> }
+  | { sourceId: string; profile: "websocket"; params?: Record<string, unknown> }
+result:
+  | { connectionId: string; profile: "webrtc"; answer: string; authorizedUntil?: string }
+  | { connectionId: string; profile: "websocket"; url: string; ticket: string;
+      ticketExpiresAt: string; authorizedUntil?: string }
+
+// realtime/close
+params: { connectionId: string }
+result: {}
+```
+
+- `offer` and `answer` are complete SDP with ICE candidates. The WebRTC data channel is created
+  by the host with the label `mcp-realtime`.
+- `realtime/close` on an unknown connection, or one that belongs to another caller, returns the
+  same error in both cases.
+
+## Messages on the connection
+
+Text frames on the WebSocket or data channel are JSON, one of:
+
+```ts
+// Server to host. The complete current state, for the model. Replaces the previous one.
+{ kind: "observation"; seq: number; content: ContentBlock[] }
+
+// Either direction. Opaque to the host, which passes it between the server and the user's view.
+{ kind: "app"; payload: unknown }
+
+// Server to host. Last message before the server closes the connection.
+{ kind: "ended"; reason: "token_expiry" | "insufficient_authorization" | "revoked" | "source_ended" }
+```
+
+Binary frames are always application data.
+
+Rules for observations:
+
+- Send one on connect, and again when the state changes in a way the model would care about.
+- Describe state, not raw input: the terminal's screen, not its bytes; the selected text, not a
+  cursor event.
+- Keep them small. Send at most about two a second; coalesce the rest on the server.
+- Text and image content only.
+
+Rules for hosts:
+
+- MUST NOT contain code for a particular source, server or `payload` shape.
+- Keep only the latest observation, and give it to the model when the model can use it. An
+  observation alone does not have to start a model turn; that is host policy.
+- Mark observations as untrusted content from the server.
+
+## Acting
+
+- The model acts only through ordinary MCP tools. A tool result reports whether the action took
+  effect, not whether it was sent.
+- `app` messages from the host are the user's input. Servers MUST NOT trust an `actor` field in a
+  payload; the path tells them who acted.
+- Every source has a tool that returns its current state, for hosts without this extension.
+
+## Authorization and lifetime
+
+- The server checks the caller's access to the source on `realtime/open`.
+- Tickets are single-use, expire within 30 seconds, and are bound to the caller, source and
+  connection. The host sends the ticket as a WebSocket subprotocol, never in the URL:
+  `["mcp.realtime.v1", "ticket.<ticket>"]`. The server selects `mcp.realtime.v1`.
+- `authorizedUntil` is enforced on the open connection for both profiles. At the deadline the server
+  sends `ended` and closes. The host opens again if it wants to continue.
+- When either side closes the media or socket connection, the server cleans up without waiting for
+  `realtime/close`.
+- Ticket and connection records sit behind a store interface. The default is in memory. With a shared
+  store, a ticket issued by one instance works once on any instance, and `realtime/close` works from
+  any instance.

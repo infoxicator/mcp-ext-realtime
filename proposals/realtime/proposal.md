@@ -1,0 +1,370 @@
+# Realtime for MCP
+
+- **Status:** Draft for review. Not a SEP.
+- **Author:** Ruben Casas ([@infoxicator](https://github.com/infoxicator))
+- **Related:** [Tool Streaming Brief (PR #43)](https://github.com/modelcontextprotocol/transports-wg/pull/43), [Pluggable Transports (SEP-2598)](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2598), [Sessionless MCP (PR #25)](https://github.com/modelcontextprotocol/transports-wg/pull/25)
+- **Prototype:** [mcp-realtime-channels-poc](https://github.com/infoxicator/mcp-realtime-channels-poc)
+
+## Summary
+
+MCP lets a model ask a question, start work, or learn that something happened. It has
+no way for a model to **follow something while it is happening**: a camera, a voice, a
+browser that a person is also using.
+
+This proposes an optional extension, `realtime`, that lets a host open a live
+connection to a source on an MCP server. The connection can carry audio, video and live
+state, in either direction. MCP carries the request to connect and the authorization.
+The live traffic travels over WebRTC or WebSocket, outside JSON-RPC.
+
+The extension defines only what has to be shared for any host to work with any server:
+
+1. How a server describes a source, and how a tool result refers to one.
+2. How a host opens and closes a connection to it.
+3. How live state is presented to a model, so the host needs no code for each server.
+
+The model still acts through ordinary tools. Nothing here replaces them.
+
+We would like the working group to agree or disagree with the gap and the interaction
+model, and to decide where the work belongs: Transports, or a separate group that
+Transports helps to form. We are not asking for space in the March 2027 release.
+
+## The gap
+
+**Watching.** On a voice call, a user says "watch the loading bay and tell me when the
+truck arrives." An MCP server has the camera. It can return a snapshot, but the model
+cannot watch.
+
+**Working together.** An agent is using a remote browser and gets stuck at a login page.
+The user takes over, signs in, and hands it back. The agent needs to see what changed
+while the user was in control, and it needs to see it without knowing to ask.
+
+**Listening.** A user speaks to a server that transcribes or translates as they talk. The
+server needs audio continuously, and the user needs results before they finish.
+
+**Doing this without a UI.** A command-line, voice-only or background agent needs the
+same access, with no iframe to run code in.
+
+### What the best alternative can do
+
+The fair comparison is with everything MCP has today, used well: tools, Events, and an
+MCP App with its own connection to the server.
+
+| Need | Best option today | Is it enough? |
+| --- | --- | --- |
+| Model acts on something | Tool | **Yes.** Realtime does not change this. |
+| Model checks something when asked | Tool | **Yes.** |
+| Model learns that something happened | Events | **Yes.** |
+| Person sees something live | App with its own connection | **Yes.** |
+| Model knows what a person selected in an App | `ui/update-model-context` | **Yes,** if the host shows Apps. |
+| Model watches or listens | Repeated snapshots from a tool | **No.** It misses what happens between snapshots, and has no audio. |
+| Server listens to the user | Upload recorded audio to a tool | **No.** Results arrive only after the user stops. |
+| Model follows live state with no App | Repeated tool calls | **No.** The model has to know when to look. |
+| Host controls what an App streams | None. The App's connection is private to it. | **No.** The host cannot show, pause, record or stop it. |
+
+The extension is for the last four rows.
+
+### When to use something simpler
+
+Use `realtime` only if at least one of these is true:
+
+- It carries continuous audio or video.
+- A person and a model act on the same live thing, and the model must follow the
+  person's changes as they happen.
+- The model must follow state that changes faster than it can usefully ask, in a host
+  that may have no UI.
+
+Otherwise:
+
+- **Alerts, thresholds and state changes:** use Events or resource subscriptions, even if
+  the server receives the underlying data quickly.
+- **Partial output from a tool:** use Tool Streaming.
+- **A live display for a person only:** use an MCP App.
+- **Machine control loops:** keep them on the server. A model is too slow.
+
+### Why not extend another feature?
+
+| Feature | Why it does not fit |
+| --- | --- |
+| Tool Streaming (PR #43) | It covers output from one call, with a start and an end. These sources exist before the call and continue after it. PR #43 lists handover to live models as something to consider; this is a proposal for that part. |
+| Events | Each event matters and should arrive. In live state, only the latest view matters and older ones should be dropped. Events also do not carry a person's input back. |
+| Resource subscriptions | They say that a resource changed, and the host then reads it. That works for slow changes, but not for media. |
+| Tasks | They report the status and result of work. |
+| MCP Apps | They need a UI, and the host cannot see their private connections. |
+| Pluggable Transports (SEP-2598) | They carry MCP messages. This traffic is not MCP messages. |
+
+## Interaction model
+
+1. The server describes a **source**, such as a camera or a shared browser.
+2. The host learns about it by listing sources, or from a tool result that refers to one.
+3. The **host** decides whether to connect, applying its policy and asking the user if
+   needed.
+4. The host opens the source with one MCP request.
+5. Live traffic flows directly between server and host. The host shares it with the
+   model, the user, or both.
+6. The model acts through **ordinary tools**. The effect appears on the live connection.
+7. Either side ends the connection by closing it.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Model
+    participant Host
+    participant Server as MCP server
+    User->>Host: Book the 9am train
+    Host->>Model: User request
+    Model->>Host: Call open_browser
+    Host->>Server: tools/call
+    Server-->>Host: Result refers to source browser-1
+    Note over Host: Check policy and user consent
+    Host->>Server: realtime/open
+    Server-->>Host: Connection details and deadline
+    Server-)Host: Live video and observations
+    Host-)Model: What the model should see
+    Model->>Host: Call browser_click
+    Host->>Server: tools/call
+    Server-->>Host: Result: login page needs the user
+    User-)Host: Takes over and signs in
+    Host-)Server: User input on the live connection
+    Server-)Host: Observation: signed in, booking page open
+    Host-)Model: Latest observation
+    Model->>Host: Call browser_click
+```
+
+The model never receives a socket, ticket or SDP, and the user never chooses a transport.
+The first tool call finishes at the handoff, so the model does not have to interact with a
+call that is still running.
+
+### What the model sees
+
+Audio and video already have a common form. The host can send a track to a live model, or
+sample it into images for one that is not live.
+
+Live state does not. A terminal sends bytes and a whiteboard sends shape updates, and the
+host cannot know what either means to a model. In our prototype this led to separate host
+code for every server, which defeats the purpose of a protocol.
+
+So the server says what the model should see. It sends an **observation**: a complete
+description of the current state, as ordinary MCP content blocks.
+
+```json
+{
+  "kind": "observation",
+  "seq": 41,
+  "content": [
+    { "type": "text", "text": "Signed in as the user. Booking page open, 3 trains listed." }
+  ]
+}
+```
+
+Each observation replaces the one before it. The host can discard older ones and give the
+model the latest when it is ready. This is the same idea as `ui/update-model-context` in
+MCP Apps, sent by the server so that it works without an App.
+
+Everything else on the connection, such as keystrokes or document changes, is
+application data. The host passes it between the server and the user's view without
+interpreting it.
+
+### Why the model acts through tools
+
+A tool call has a schema, approval and a result. A message on a socket has none of these.
+Early versions of the prototype sent model actions over the live connection, and the model
+was told an edit or keystroke had worked when the server had rejected or dropped it.
+
+It also makes it clear who did what: tool calls come from the model, and input on the live
+connection comes from the user's side.
+
+### Responsibilities
+
+| | Responsible for |
+| --- | --- |
+| **Server** | Describing sources, authorizing each open, producing media and observations, enforcing limits, ending access |
+| **Host** | Consent, opening and closing, choosing who receives what, adapting it to the model |
+| **Model** | Asking for a source and acting through tools |
+| **MCP App** | Optional view. How a host passes live traffic to an App belongs in the Apps extension. |
+
+### If live access is not available
+
+The source must still be useful. A server also offers an ordinary tool or resource for the
+current state, such as a snapshot. A host without the extension ignores the reference and
+uses the rest of the tool result.
+
+## Illustrative protocol
+
+Names and fields are not final. [contract.md](contract.md) has the full prototype version.
+
+A tool result refers to a source:
+
+```json
+{
+  "content": [{ "type": "text", "text": "The browser is ready." }],
+  "_meta": {
+    "io.modelcontextprotocol/realtime": { "sourceId": "browser-1" }
+  }
+}
+```
+
+`realtime/list` describes sources:
+
+```json
+{
+  "sources": [{
+    "id": "browser-1",
+    "title": "Shared browser",
+    "profiles": ["webrtc"],
+    "media": [{ "kind": "video", "direction": "server-to-host" }],
+    "data": ["observations", "app"]
+  }]
+}
+```
+
+`realtime/open` connects to one. With WebRTC it exchanges an offer and answer:
+
+```json
+{ "sourceId": "browser-1", "profile": "webrtc", "offer": "v=0..." }
+```
+
+```json
+{
+  "connectionId": "rt_8f2c",
+  "profile": "webrtc",
+  "answer": "v=0...",
+  "authorizedUntil": "2027-01-12T17:00:00Z"
+}
+```
+
+With WebSocket, for sources that have no media, it returns a URL and a short-lived,
+single-use ticket.
+
+`realtime/close` takes a `connectionId`, for cleanup when the connection cannot be closed
+normally. There is no refresh method: to continue past the deadline or after a lost
+connection, the host opens the source again. We should add one only if that gap proves to
+be a real problem.
+
+## Design questions
+
+### Could a resource advertise `camera://host:9999`?
+
+For naming a source, yes. A resource URI may be better than a new list method, and we would
+like the group's view.
+
+For connecting, an address is enough only when the endpoint is already reachable, the format
+is fixed, and access is handled elsewhere. WebRTC needs an offer from the host before the
+server can answer. Remote servers need to authorize each connection, and a URL with a
+long-lived credential in it is easy to leak. `realtime/open` provides that exchange.
+
+### Is audio and video separate from the general case?
+
+The media itself is separate, and WebRTC already handles it. Finding a source, handing off
+from a tool, consent, authorization and ending access are the same for a camera and a shared
+terminal. A shared browser needs both video and state on one connection. Two extensions would
+define the same steps twice.
+
+If the group prefers to split the work, media could go first without changing this design.
+
+### Why two connection types?
+
+WebRTC handles audio and video over poor networks, and is what live models use. WebSocket is
+enough for sources with only state, and avoids a WebRTC stack in those servers and hosts. A
+server supports whichever its source needs.
+
+### How does it work with Tasks and Events?
+
+They stay separate and can refer to the same source. An event can say "motion at the loading
+bay," and the host can then open the camera. A connection does not keep a task alive, and
+closing it does not cancel one.
+
+### What about Streamable HTTP and stdio?
+
+The MCP messages are ordinary requests and work over either. The live connection is separate:
+
+- **Streamable HTTP:** the host connects directly, or through a TURN relay when WebRTC has no
+  direct route.
+- **stdio:** the server can listen on loopback, but some environments forbid local ports. The
+  [HTTP/2 over STDIO](https://github.com/modelcontextprotocol/transports-wg/pull/79) work may
+  offer a better path.
+
+### Does this bring sessions back?
+
+It does not add an MCP session, and no other request depends on the connection. But a live
+connection is state, and one server instance holds it.
+
+We tested the first prototype with two instances and no shared storage. A ticket issued by one
+was rejected by the other. A close request sent to the other did nothing, and the connection
+stayed open. A server with several instances needs shared ticket state or routing. Closing the
+connection itself always works, because it reaches the instance that holds it.
+
+### Why an extension?
+
+Most servers and hosts will never need it, it adds dependencies, and it can be tested without
+changing core.
+
+## Security requirements
+
+- `realtime/open` uses the same authorization as other MCP requests. The server checks access
+  to the specific source, not only to the server.
+- Tickets are short-lived, single-use, and not placed in a URL.
+- A `connectionId` is not a credential. Closing requires the same authorized caller.
+- `authorizedUntil` is enforced on the live connection. The name and end reasons should match
+  the subscription authorization drafts
+  ([PR #67](https://github.com/modelcontextprotocol/transports-wg/pull/67),
+  [PR #68](https://github.com/modelcontextprotocol/transports-wg/pull/68)).
+- Hosts need consent before connecting, and a visible indication while anything is received or
+  sent. Sending a user's microphone or camera to a server needs separate, explicit consent.
+- WebRTC can reveal network addresses. Hosts should be able to require a relay.
+- Media and observations are untrusted input. Text on screen, speech or an observation can
+  carry a prompt injection, and must not authorize a tool call.
+
+## Evidence so far
+
+The first prototype has ten example servers, a browser host and a command-line client. All of it
+comes from one author, so it shows feasibility, not interoperability. It is being updated to
+match this document.
+
+| Question | Result |
+| --- | --- |
+| Can one client open different video sources with the same code? | **Yes, locally.** The command-line client received video from all five video servers. |
+| Does it work without an MCP App? | **Yes.** The same client has no UI. |
+| Is one request and response enough to connect WebRTC? | **Yes** in these tests, with ICE candidates in the offer and answer. |
+| Are message schemas enough for a model to follow live state? | **No.** The host needed separate code for each source. Observations are the response to this, and are not yet tested. |
+| Can the server run as several instances? | **Not without routing or shared state.** |
+| Can a live model watch a remote MCP feed? | **Built, not yet covered by a repeatable test.** |
+| Is this better than polling tools, Events and Apps? | **Not yet measured.** We are building a comparison of the same tasks done both ways. |
+| Audio in either direction, stdio, enforced expiry, OAuth | Not built or not tested |
+| Independent host or server | None yet |
+
+## Prior work
+
+- **[SEP-1288, WebSocket Transport](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1288):**
+  closed. A main concern was that browser WebSockets cannot set an authorization header.
+  Here, authorization happens on the MCP request instead.
+- **[SEP-2433, Transfer Descriptors](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2433):**
+  closed. A broader proposal for negotiating transfers outside MCP. This one is limited
+  to live connections.
+- **[SEP-2532, Resource Streaming](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2532):**
+  binary resource content. It could suit finite media, but does not negotiate a live
+  connection.
+- **[ext-apps #737](https://github.com/modelcontextprotocol/ext-apps/issues/737):** an
+  independent request about managing WebRTC sessions for server-rendered CAD.
+- **[Review of PR #43](https://github.com/modelcontextprotocol/transports-wg/pull/43#discussion_r3431589556):**
+  Peter Alexander noted that live media has unclear model integration and may warrant
+  its own working group. The first is why observations exist and why
+  media goes straight to the model. We agree the second needs a decision.
+
+## Questions for the group
+
+1. Does the comparison above identify a real gap, and is anything in it already solvable?
+2. Should sources be resources with extra metadata, or have their own list method?
+3. Is a reference in tool result `_meta` the right handoff, and should it match what PR #43
+   adopts?
+4. Are observations the right way to present live state to a model?
+5. What must a host tell a server, or the user, when it samples or drops live input?
+6. Which group should own this?
+
+## Next steps
+
+1. Finish the comparison with polling, Events and Apps, and remove any use case that does not
+   need this.
+2. Update the prototype to this design and test audio, stdio, expiry and several instances.
+3. Find a second, independent host or server and test them together.
+4. Agree on an owner and an experimental repository.
+5. Use the results to decide whether to write an Extensions Track SEP.
