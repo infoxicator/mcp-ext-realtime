@@ -44,13 +44,16 @@ const peerDecorations = StateField.define<DecorationSet>({
 });
 
 class PeerCaret extends WidgetType {
-  constructor(readonly name: string, readonly color: string) { super(); }
+  constructor(readonly sessionId: string, readonly name: string, readonly color: string) { super(); }
 
-  eq(other: PeerCaret) { return this.name === other.name && this.color === other.color; }
+  eq(other: PeerCaret) {
+    return this.sessionId === other.sessionId && this.name === other.name && this.color === other.color;
+  }
 
   toDOM(): HTMLElement {
     const caret = document.createElement("span");
     caret.className = "peer-caret";
+    caret.dataset.sessionId = this.sessionId;
     caret.style.setProperty("--peer-color", this.color);
     caret.setAttribute("aria-hidden", "true");
     const pill = document.createElement("span");
@@ -92,6 +95,7 @@ export class DocumentEditor {
   private cursorFrame = 0;
   private renderedFrame = 0;
   private lastCursor = "";
+  private caretPositions = new Map<string, { head: string; x: number; y: number }>();
   private enabled = false;
 
   constructor(
@@ -207,7 +211,7 @@ export class DocumentEditor {
         const head = resolve(peer.relativeHead);
         if (anchor === undefined || head === undefined) return [];
         const name = peer.actor === "agent" ? peer.name : "Collaborator";
-        const widgets = [Decoration.widget({ widget: new PeerCaret(name, peer.color), side: 1 }).range(head)];
+        const widgets = [Decoration.widget({ widget: new PeerCaret(peer.sessionId, name, peer.color), side: 1 }).range(head)];
         if (anchor !== head) {
           widgets.push(Decoration.mark({
             class: "peer-selection", attributes: { style: `--peer-color: ${peer.color}` },
@@ -216,6 +220,37 @@ export class DocumentEditor {
         return widgets;
       });
       this.view.dispatch({ effects: showPeers.of(Decoration.set(decorations, true)) });
+      this.glideCarets();
     });
+  }
+
+  /** Slides a caret from where it was last drawn when its owner moves it. */
+  private glideCarets(): void {
+    // Measure right after the redraw, so the caret never paints at its destination first.
+    const { contentDOM } = this.view;
+    const origin = contentDOM.getBoundingClientRect();
+    const place = (element: HTMLElement) => {
+      const { left, top } = element.getBoundingClientRect();
+      return { x: left - origin.left, y: top - origin.top };
+    };
+    const previous = this.caretPositions;
+    this.caretPositions = new Map();
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    for (const element of contentDOM.querySelectorAll<HTMLElement>(".peer-caret")) {
+      const running = element.getAnimations();
+      const visible = place(element);
+      for (const animation of running) animation.cancel();
+      const rest = running.length ? place(element) : visible;
+      const sessionId = element.dataset.sessionId!;
+      const head = this.peers.find((peer) => peer.sessionId === sessionId)?.relativeHead ?? "";
+      const last = previous.get(sessionId);
+      this.caretPositions.set(sessionId, { head, ...rest });
+      const from = running.length ? visible : last && last.head !== head ? last : undefined;
+      if (reduced || !from || (from.x === rest.x && from.y === rest.y)) continue;
+      element.animate(
+        [{ transform: `translate(${from.x - rest.x}px, ${from.y - rest.y}px)` }, { transform: "none" }],
+        { duration: 350, easing: "cubic-bezier(.2, .8, .2, 1)" },
+      );
+    }
   }
 }

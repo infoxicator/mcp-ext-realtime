@@ -181,6 +181,9 @@ export class DocRoom {
   receive(id: string, payload: unknown): void {
     const session = this.sessions.get(id);
     if (!session) return;
+    const rawId = typeof payload === "object" && payload !== null && "requestId" in payload ? payload.requestId : undefined;
+    const requestId = typeof rawId === "string" ? rawId : undefined;
+    let edit: Extract<DocServerMessage, { type: "doc:ack" }>["edit"];
     try {
       const input = docClientMessage.parse(payload);
       switch (input.type) {
@@ -220,13 +223,15 @@ export class DocRoom {
         case "doc:replace_match":
         case "doc:insert":
         case "doc:replace_range": {
-          const edit = editInput.parse({ ...input, operation: input.type.slice(4) });
-          this.applyEdit(edit, id, `${id}:agent`);
+          const operation = editInput.parse({ ...input, operation: input.type.slice(4) });
+          const { docId, diff, snippet } = this.applyEdit(operation, id, `${id}:agent`);
+          edit = { docId, start: diff.start, end: diff.start + diff.inserted.length, snippet };
           break;
         }
       }
+      if (requestId) session.send({ type: "doc:ack", requestId, edit });
     } catch (error) {
-      session.send({ type: "doc:error", message: error instanceof Error ? error.message : String(error) });
+      session.send({ type: "doc:error", message: error instanceof Error ? error.message : String(error), requestId });
     }
   }
 

@@ -125,6 +125,19 @@ test("human selection reaches stateless tools, live voice context, and Mock Astr
   assert.ok((await mockDelta).byteLength > 0);
   assert.equal((await mockCursor).presence.find(({ actor }) => actor === "agent")?.selectedText, "Channel control");
 
+  const send = (payload: Record<string, unknown>) => bridge["executeTool"](
+    { name: "channel_send", id: "send", arguments: { payload } }, new AbortController().signal);
+  const beforeRejection = (await read()).text;
+  const rejected = await send({
+    type: "doc:replace_selection", selectionSessionId: first.sessionId, expectedText: "Control plane", text: "Lost edit",
+  });
+  assert.match(String(rejected.error), /no selection/);
+  assert.equal(rejected.applied, undefined);
+  assert.equal((await read()).text, beforeRejection);
+  const applied = await send({ type: "doc:replace_match", match: "Channel control", text: "Channel control" });
+  assert.equal(applied.applied, true);
+  assert.match(String(applied.snippet), /7 \| ## Channel control/);
+
   const toolDelta = nextEvent(first, "doc:yjs_update");
   const toolCursor = nextEvent(second, "doc:presence", ({ presence }) =>
     presence.some(({ sessionId }) => sessionId === "agent"));

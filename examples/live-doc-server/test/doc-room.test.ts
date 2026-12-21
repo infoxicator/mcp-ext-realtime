@@ -88,3 +88,22 @@ test("guarded edits reject stale selections and ambiguous matches without changi
   assert.equal(room.applyEdit({ operation: "replace_selection", expectedText: "two", text: "three" }).diff.removed, "two");
   assert.equal(room.getState().text, "One three one two");
 });
+
+test("requests are answered with an acknowledgement or a matching error", () => {
+  const room = new DocRoom();
+  const events: DocServerMessage[] = [];
+  room.connect("human", (event) => events.push(event));
+  const answer = (requestId: string) => events.filter((event) =>
+    (event.type === "doc:ack" || event.type === "doc:error") && event.requestId === requestId);
+
+  room.receive("human", { type: "doc:insert", offset: 0, text: "Hi ", requestId: "ok" });
+  room.receive("human", { type: "doc:replace_match", match: "not in the document", text: "", requestId: "rejected" });
+  room.receive("human", { type: "doc:insert", offset: -1, text: "", requestId: "malformed" });
+  assert.deepEqual(answer("ok").map(({ type }) => type), ["doc:ack"]);
+  assert.deepEqual(answer("rejected").map(({ type }) => type), ["doc:error"]);
+  assert.deepEqual(answer("malformed").map(({ type }) => type), ["doc:error"]);
+
+  const count = events.length;
+  room.receive("human", { type: "doc:insert", offset: 0, text: "Hi " });
+  assert.ok(events.slice(count).every(({ type }) => type !== "doc:ack"));
+});

@@ -34,18 +34,22 @@ export const editInput = z.discriminatedUnion("operation", [
 ]);
 export type DocEdit = z.infer<typeof editInput>;
 
+const request = {
+  requestId: peerId.optional().describe("Set by the host. The server answers with doc:ack or doc:error carrying the same ID."),
+};
+
 export const docClientMessage = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("doc:sync_request"), stateVector: encodedUpdate.optional(), docId: docId.optional() }),
-  z.object({ type: z.literal("doc:yjs_update"), docId, update: encodedUpdate, actor: actor.optional() }),
-  z.object({ type: z.literal("doc:switch_doc"), docId, create: z.boolean().optional() }),
+  z.object({ ...request, type: z.literal("doc:sync_request"), stateVector: encodedUpdate.optional(), docId: docId.optional() }),
+  z.object({ ...request, type: z.literal("doc:yjs_update"), docId, update: encodedUpdate, actor: actor.optional() }),
+  z.object({ ...request, type: z.literal("doc:switch_doc"), docId, create: z.boolean().optional() }),
   z.object({
-    type: z.literal("doc:cursor"), docId, anchor: offset, head: offset,
+    ...request, type: z.literal("doc:cursor"), docId, anchor: offset, head: offset,
     relativeAnchor: encodedPosition.optional(), relativeHead: encodedPosition.optional(), actor: actor.optional(),
   }),
-  edits.replace_selection.extend({ type: z.literal("doc:replace_selection"), docId: docId.optional() }),
-  edits.replace_match.extend({ type: z.literal("doc:replace_match"), docId: docId.optional() }),
-  edits.insert.extend({ type: z.literal("doc:insert"), docId: docId.optional() }),
-  edits.replace_range.extend({ type: z.literal("doc:replace_range"), docId: docId.optional() }),
+  edits.replace_selection.extend({ ...request, type: z.literal("doc:replace_selection"), docId: docId.optional() }),
+  edits.replace_match.extend({ ...request, type: z.literal("doc:replace_match"), docId: docId.optional() }),
+  edits.insert.extend({ ...request, type: z.literal("doc:insert"), docId: docId.optional() }),
+  edits.replace_range.extend({ ...request, type: z.literal("doc:replace_range"), docId: docId.optional() }),
 ]);
 export type DocClientMessage = z.infer<typeof docClientMessage>;
 
@@ -73,6 +77,10 @@ export const docServerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("doc:yjs_update"), summary: docSummary, update: z.base64(), byteLength: z.number() }),
   z.object({ type: z.literal("doc:presence"), docId, presence }),
   z.object({ type: z.literal("doc:catalog"), documents: catalog }),
-  z.object({ type: z.literal("doc:error"), message: z.string() }),
+  z.object({
+    type: z.literal("doc:ack"), requestId: peerId,
+    edit: z.object({ docId, start: offset, end: offset, snippet: z.string() }).optional(),
+  }),
+  z.object({ type: z.literal("doc:error"), message: z.string(), requestId: peerId.optional() }),
 ]);
 export type DocServerMessage = z.infer<typeof docServerMessage>;

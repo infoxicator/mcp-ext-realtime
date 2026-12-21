@@ -18,6 +18,8 @@ const notice = document.querySelector<HTMLElement>("#notice")!;
 const dialog = document.querySelector<HTMLDialogElement>("#new-dialog")!;
 const filename = document.querySelector<HTMLInputElement>("#filename")!;
 const form = document.querySelector<HTMLFormElement>("#new-form")!;
+const cspButton = document.querySelector<HTMLButtonElement>("#test-csp")!;
+const cspResult = document.querySelector<HTMLElement>("#csp-result")!;
 
 let editor: DocumentEditor | undefined;
 let catalog: DocSummary[] = [];
@@ -134,6 +136,8 @@ channel.onData((payload, { sender }) => {
       renderCatalog();
       break;
     case "doc:error":
+      // The model sent this request, and the host reports the failure to it.
+      if (event.requestId) break;
       awaitingDocId = undefined;
       showNotice(event.message);
       renderCatalog();
@@ -156,6 +160,17 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   dialog.close();
   switchDocument(filename.value, true);
+});
+
+cspButton.addEventListener("click", async () => {
+  cspButton.disabled = true;
+  cspResult.textContent = "Testing direct access…";
+  delete cspResult.dataset.blocked;
+  const result = await channel.runCspExfilTest();
+  cspResult.dataset.blocked = String(result.blocked);
+  cspResult.textContent = result.blocked ? "Direct fetch and WebSocket blocked" : "Direct network access was not blocked";
+  cspResult.title = result.detail;
+  cspButton.disabled = false;
 });
 
 app.onteardown = async () => {
