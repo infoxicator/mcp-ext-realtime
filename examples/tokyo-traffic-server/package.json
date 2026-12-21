@@ -1,0 +1,35 @@
+{
+  "name": "@mcp-realtime/tokyo-traffic-server",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Tokyo street cameras and local conditions over WebRTC.",
+  "scripts": {
+    "build:ui": "INPUT=mcp-app.html vite build",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build": "pnpm run build:ui && pnpm run build:server",
+    "typecheck": "tsc --noEmit",
+    "start": "tsx main.ts",
+    "dev": "concurrently \"INPUT=mcp-app.html vite build --watch\" \"tsx --watch main.ts\""
+  },
+  "dependencies": {
+    "@mcp-realtime/ext-channels": "workspace:*",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "lucide-react": "^0.511.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "werift": "^0.22.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.2.1",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.3",
+    "vite": "^6.0.0",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

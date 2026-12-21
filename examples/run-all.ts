@@ -44,6 +44,20 @@ const DEMO_TARGETS: DemoTarget[] = [
     filter: "@mcp-realtime/nasa-video-server",
   },
   {
+    name: "tokyo-traffic-server",
+    dir: path.join(__dirname, "tokyo-traffic-server"),
+    port: 3105,
+    url: "http://localhost:3105/mcp",
+    filter: "@mcp-realtime/tokyo-traffic-server",
+  },
+  {
+    name: "watering-hole-server",
+    dir: path.join(__dirname, "watering-hole-server"),
+    port: 3106,
+    url: "http://localhost:3106/mcp",
+    filter: "@mcp-realtime/watering-hole-server",
+  },
+  {
     name: "tldraw-mcp-server",
     dir: path.join(__dirname, "tldraw-mcp-server"),
     port: 3107,
