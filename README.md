@@ -25,7 +25,8 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 │   ├── headless-cli/            # Zero-UI CLI proving UI-independent channel usage
 │   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — "Connect to my security cam feed and tell me what you see"
 │   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Human-Agent live whiteboard (no updateModelContext round-trip)
-│   └── live-ops-server/         # Demo 3 (:3103, WebSocket) — Upgraded system-monitor + interactive process w/ Ctrl-C / E-STOP
+│   ├── live-ops-server/         # Demo 3 (:3103, WebSocket) — Upgraded system-monitor + interactive process w/ Ctrl-C / E-STOP
+│   └── disco-synth-server/      # Disco Studio (:3109, WebSocket) — Voice-driven synth jam on a server-owned musical clock
 └── docs/
     └── DEMO_CONTRACT.md         # Shared contract for all 3 demo servers
 ```
@@ -55,4 +56,15 @@ pnpm cli --url http://localhost:3102/mcp --channel collab-canvas --send '{"type"
 
 # Demo 3 (WebSocket 20Hz live telemetry + process interrupts):
 pnpm cli --url http://localhost:3103/mcp --channel ops-telemetry --duration 3
+
+# Disco Studio (WebSocket shared groove; edits land on the next beat or bar):
+pnpm cli --url http://localhost:3109/mcp --channel disco-synth-studio --send '{"type":"synth:patch","actor":"agent","prompt":"Phaser organ over A minor","bars":["Am7","Am7","Fmaj7","E7"],"stems":{"chords":{"timbre":"phaser-organ"}}}' --duration 4
 ```
+
+### Disco Studio
+The server owns the transport, four-bar progression, stems, effects and transition queue. Each listener synthesizes audio locally with Web Audio inside the `connect-src 'none'` app, so the channel only carries musical state and beat pulses.
+
+- Run it alone with `pnpm disco`, or with every demo with `pnpm start`. Connect to `:3109` in the host, open **Disco Studio** and press **Start Audio**.
+- Ask for several changes in one prompt: *"Switch to phaser organ, add tambourine, D minor 7 to F major 7 to G"*. Mock Astra handles this without a key.
+- `disco_get_state` and `disco_apply_patch` read and change the same groove without opening a channel.
+- `pnpm test:disco` runs the unit and integration tests. `pnpm smoke:disco` drives a real server process over WebSocket on port 13109 (run `pnpm build:demos` first).

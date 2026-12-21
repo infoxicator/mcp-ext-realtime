@@ -1,0 +1,36 @@
+{
+  "name": "@mcp-realtime/disco-synth-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Host-owned realtime disco sequencer and sandboxed Web Audio studio.",
+  "exports": {
+    "./music": "./src/music.ts",
+    "./protocol": "./src/protocol.ts"
+  },
+  "scripts": {
+    "build:ui": "vite build",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build": "pnpm build:ui && pnpm build:server",
+    "typecheck": "tsc --noEmit",
+    "start": "tsx main.ts",
+    "dev": "concurrently \"vite build --watch\" \"tsx --watch main.ts\"",
+    "test": "tsx --test test/*.test.ts",
+    "smoke": "tsx --test test/headless-smoke.ts"
+  },
+  "dependencies": {
+    "@mcp-realtime/ext-channels": "workspace:*",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^22.10.0",
+    "concurrently": "^9.2.1",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.3",
+    "vite": "^6.0.0",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}
