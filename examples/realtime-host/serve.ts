@@ -154,7 +154,7 @@ hostApp.post("/api/gemini/describe", async (req, res) => {
   }
 });
 
-hostApp.use(express.static(DIRECTORY));
+hostApp.use(express.static(DIRECTORY, { dotfiles: "allow" }));
 
 hostApp.get("/", (_req, res) => {
   res.redirect("/index.html");
@@ -214,7 +214,7 @@ sandboxApp.get(["/", "/sandbox.html"], (req, res) => {
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
 
-  res.sendFile(join(DIRECTORY, "sandbox.html"));
+  res.sendFile(join(DIRECTORY, "sandbox.html"), { dotfiles: "allow" });
 });
 
 sandboxApp.use((_req, res) => {
