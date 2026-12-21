@@ -253,6 +253,12 @@ export const DEFAULT_DEMO_SERVERS = [
     url: "http://localhost:3107/mcp",
   },
   {
+    id: "browser-kvm-server",
+    title: "Live Remote Browser (WebRTC)",
+    port: 3108,
+    url: "http://localhost:3108/mcp",
+  },
+  {
     id: "disco-synth-server",
     title: "Disco Synth & Voice Jam Studio (WebSocket)",
     port: 3109,

@@ -26,6 +26,7 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 │   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — "Connect to my security cam feed and tell me what you see"
 │   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Human-Agent live whiteboard (no updateModelContext round-trip)
 │   ├── live-ops-server/         # Demo 3 (:3103, WebSocket) — Live PTY, telemetry and allowlisted jobs
+│   ├── browser-kvm-server/      # Live remote browser (:3108, WebRTC) — VP8 video with human/agent control
 │   ├── disco-synth-server/      # Disco Studio (:3109, WebSocket) — Voice-driven synth jam on a server-owned musical clock
 │   └── live-doc-server/         # Live document and code co-editor (:3110, WebSocket)
 └── docs/
@@ -89,3 +90,19 @@ The server owns the transport, four-bar progression, stems, effects and transiti
 - Ask for several changes in one prompt: *"Switch to phaser organ, add tambourine, D minor 7 to F major 7 to G"*. Mock Astra handles this without a key.
 - `disco_get_state` and `disco_apply_patch` read and change the same groove without opening a channel.
 - `pnpm test:disco` runs the unit and integration tests. `pnpm smoke:disco` drives a real server process over WebSocket on port 13109 (run `pnpm build:demos` first).
+
+### Live Remote Browser
+
+`pnpm start` includes the browser server on port 3108. In the host, select **Live Remote Browser** and open the `browser-kvm` channel. The session starts on an offline room-booking page. With Chrome or Chromium installed, the URL bar also accepts public HTTP and HTTPS pages. FFmpeg with libvpx encodes video at 12 fps. If Chrome is absent, the offline renderer still supports the local booking form.
+
+The feed shows one tab, so links and scripts that open a new tab continue in the same view. If the host tab closes or a client crashes, the server ends that session's Chrome and FFmpeg within about 10 seconds.
+
+The toolbar sets Human, Shared, or Agent control. Clicking inside the viewport while the agent is in control hands input back to the human. The model can view the feed throughout the handoff and can request control over `mcp-control`.
+
+```bash
+pnpm cli --url http://localhost:3108/mcp --channel browser-kvm
+pnpm --filter @mcp-realtime/browser-kvm-server test
+pnpm --filter @mcp-realtime/browser-kvm-server test:smoke
+```
+
+The CLI accepts one JSON command per line, for example `{"type":"browser:click","x":0.16,"y":0.47}`. The smoke test uses port 13108 and requires Chrome or Chromium, FFmpeg, and a Unix-like host. Set `BROWSER_KVM_CHROME` or `BROWSER_KVM_FFMPEG` to choose an executable explicitly. The MCP server binds to loopback by default. For a remote deployment, set `BROWSER_KVM_HOST=0.0.0.0` and use the shared server's `MCP_BEARER_TOKEN` to restrict access.
