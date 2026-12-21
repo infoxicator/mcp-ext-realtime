@@ -8,24 +8,19 @@ import {
 } from "@modelcontextprotocol/ext-apps/app-bridge";
 import {
   Activity,
-  Bot,
-  Cpu,
-  ExternalLink,
+  ArrowUp,
+  Check,
+  ChevronDown,
   Lock,
   Mic,
   MicOff,
+  PanelLeftClose,
+  PanelLeftOpen,
   Phone,
   PhoneOff,
   Radio,
-  RefreshCw,
-  Satellite,
-  Send,
-  ShieldAlert,
-  ShieldCheck,
-  Terminal,
+  Settings2,
   Video,
-  Wifi,
-  WifiOff,
   X,
 } from "lucide-react";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -40,10 +35,8 @@ import {
   type WireLogEntry,
 } from "./mcp-client";
 import {
-  extractSchemaMessageTypes,
   LiveModelBridge,
   modelModes,
-  SECURITY_CAM_PROMPT,
   type LiveCallState,
   type ModelFeedEntry,
   type ModelProviderKind,
@@ -51,20 +44,34 @@ import {
 
 import { agentProviders } from "./agent-protocol";
 import { mergeModelFeed, ModelFeed } from "./ModelFeed";
+import { McpInspector, type CspProofState, type ToolResult } from "./McpInspector";
+import { modelLabels, ModelSettings } from "./ModelSettings";
+import { Popover } from "./Popover";
 
 const PROXY_READY_METHOD: McpUiSandboxProxyReadyNotification["method"] =
   "ui/notifications/sandbox-proxy-ready";
 
-interface CspProofState {
-  tested: boolean;
-  blocked: boolean;
-  fetchBlocked: boolean;
-  wsBlocked: boolean;
-  detail: string;
-  timestamp?: number;
-}
+const initialCspProof: CspProofState = {
+  tested: false,
+  blocked: true,
+  fetchBlocked: true,
+  wsBlocked: true,
+  detail: "Run the network test inside an MCP App to verify the policy.",
+};
+
+type View = "chat" | "mcp-client";
 
 export function App() {
+  const [view, setView] = useState<View>("chat");
+  const [openPopover, setOpenPopover] = useState<"settings" | "call-key" | "feeds" | null>(null);
+  const closePopover = useCallback(() => setOpenPopover(null), []);
+  const settingsOpen = openPopover === "settings" || openPopover === "call-key";
+  const feedsOpen = openPopover === "feeds";
+  const [stageCollapsed, setStageCollapsed] = useState(false);
+  const [inspectorError, setInspectorError] = useState<string | null>(null);
+  const [toolResult, setToolResult] = useState<ToolResult | null>(null);
+  const feedsButtonRef = useRef<HTMLButtonElement>(null);
+
   const [sandboxOrigin, setSandboxOrigin] = useState("http://localhost:8081");
   const [serverUrls, setServerUrls] = useState<string[]>([]);
   const [servers, setServers] = useState<ConnectedServer[]>([]);
@@ -76,18 +83,12 @@ export function App() {
   const [activeDescriptor, setActiveDescriptor] = useState<ChannelDescriptor | null>(null);
   const [channelState, setChannelState] = useState<string>("idle");
   const [channelStats, setChannelStats] = useState({ messagesIn: 0, messagesOut: 0 });
-  const [activeApp, setActiveApp] = useState<{ ui: UiResourcePayload; server: ConnectedServer } | null>(null);
+  const [activeApp, setActiveApp] = useState<{ ui: UiResourcePayload; server: ConnectedServer; title?: string } | null>(null);
   const activeAppUi = activeApp?.ui;
   const [iframeKey, setIframeKey] = useState(0);
 
   const [wireLogs, setWireLogs] = useState<WireLogEntry[]>([]);
-  const [cspProof, setCspProof] = useState<CspProofState>({
-    tested: false,
-    blocked: true,
-    fetchBlocked: true,
-    wsBlocked: true,
-    detail: "Sandbox enforces HTTP Content-Security-Policy: connect-src 'none'. Click the exfiltration test button inside any MCP App to verify.",
-  });
+  const [cspProof, setCspProof] = useState(initialCspProof);
 
   const [provider, setProvider] = useState<ModelProviderKind>("mock-astra");
   const [modelSettings, setModelSettings] = useState<Partial<Record<ModelProviderKind, { apiKey: string; model: string }>>>({});
@@ -100,6 +101,7 @@ export function App() {
   const [micMuted, setMicMuted] = useState(false);
   const [callState, setCallState] = useState<LiveCallState>("idle");
   const callInProgress = callState === "connecting" || callState === "live";
+  const callLocked = callInProgress || callState === "ending";
   const [callSeconds, setCallSeconds] = useState(0);
   const [callHasVideo, setCallHasVideo] = useState(false);
   const [channelVideo, setChannelVideo] = useState<{ session: HostChannelSession; stream: MediaStream } | null>(null);
@@ -112,16 +114,8 @@ export function App() {
   const mode = modelModes[provider];
   const serverKeyReady = mode.provider ? envProviders[`${mode.provider}Configured`] : false;
   const [autoReact, setAutoReact] = useState(true);
-  const [modelStatus, setModelStatus] = useState("Idle — open a channel to start dual fan-out");
-  const [modelFeed, setModelFeed] = useState<ModelFeedEntry[]>([
-    {
-      id: "welcome",
-      timestamp: Date.now(),
-      role: "system",
-      provider: "mock-astra",
-      text: 'Host ready. Connect to a demo server on the left, or click "Ask Astra: Security Cam" to run the end-to-end WebRTC dual fan-out demo.',
-    },
-  ]);
+  const [modelStatus, setModelStatus] = useState("Ready");
+  const [modelFeed, setModelFeed] = useState<ModelFeedEntry[]>([]);
   const [promptInput, setPromptInput] = useState("");
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -349,7 +343,6 @@ export function App() {
               fetchBlocked: res.fetchBlocked,
               wsBlocked: res.wsBlocked,
               detail: res.detail,
-              timestamp: res.timestamp,
             });
           },
         });
@@ -373,6 +366,7 @@ export function App() {
     setActiveDescriptor(null);
     setActiveApp(null);
     setChannelStats({ messagesIn: 0, messagesOut: 0 });
+    setCspProof(initialCspProof);
     if (!current) return;
     current.unsubscribe();
     const { session, server } = current;
@@ -432,6 +426,7 @@ export function App() {
         setActiveDescriptor(descriptor);
         setChannelState(session.state);
         setActiveApp(ui ? { ui, server } : null);
+        setStageCollapsed(false);
         setIframeKey((k) => k + 1);
         modelBridgeRef.current?.attachSession(session, descriptor);
         return session;
@@ -461,17 +456,7 @@ export function App() {
     ]);
   }, [provider]);
 
-  const handleOpenChannel = useCallback(
-    (server: ConnectedServer, descriptor: ChannelDescriptor, transport: "websocket" | "webrtc") =>
-      openChannel(server, descriptor, transport, descriptor.defaultParams ?? {}).catch(showChannelError),
-    [openChannel, showChannelError],
-  );
-
-  const handleRunSecurityCamQuickScenario = useCallback(async (prompt = SECURITY_CAM_PROMPT) => {
-    if (provider !== "mock-astra") {
-      await modelBridgeRef.current?.sendUserPrompt(prompt);
-      return;
-    }
+  const handleRunSecurityCamScenario = useCallback(async (prompt: string) => {
     const camServer = servers.find(
       (server) => server.status === "online" && (server.name.includes("security") || server.url.includes("3101")),
     );
@@ -489,35 +474,36 @@ export function App() {
     } catch (error) {
       showChannelError(error);
     }
-  }, [appendWireLog, openChannel, provider, servers, showChannelError]);
+  }, [appendWireLog, openChannel, servers, showChannelError]);
 
   const handleCallTool = useCallback(
     async (server: ConnectedServer, toolName: string) => {
       const tool = server.tools.find((t) => t.name === toolName);
       if (!tool) return;
-      const res = await invokeServerTool(server, toolName, {}, appendWireLog);
-      const uiUri = findUiUriForTool(tool);
-      if (uiUri) {
-        const uiPayload = await readAppUiResource(server, uiUri);
-        if (currentChannelRef.current && (currentChannelRef.current.server.url !== server.url ||
-            activeAppUi?.uri !== uiUri)) {
-          handleCloseChannel();
+      const channelRequest = channelRequestRef.current;
+      setToolResult({ name: toolName, status: "running" });
+      try {
+        const value = await invokeServerTool(server, toolName, {}, appendWireLog);
+        const uiUri = findUiUriForTool(tool);
+        if (uiUri && !value.isError && channelRequest === channelRequestRef.current) {
+          const ui = await readAppUiResource(server, uiUri);
+          if (channelRequest === channelRequestRef.current) {
+            if (currentChannelRef.current && (currentChannelRef.current.server.url !== server.url ||
+                activeAppUi?.uri !== uiUri)) {
+              handleCloseChannel();
+            }
+            setActiveApp({ ui, server, title: tool.title ?? tool.name });
+            setStageCollapsed(false);
+            setCspProof(initialCspProof);
+            setIframeKey((k) => k + 1);
+          }
         }
-        setActiveApp({ ui: uiPayload, server });
-        setIframeKey((k) => k + 1);
+        setToolResult({ name: toolName, status: "done", value });
+      } catch (error) {
+        setToolResult({ name: toolName, status: "error", message: error instanceof Error ? error.message : String(error) });
       }
-      setModelFeed((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-          role: "system",
-          provider,
-          text: `Tool ${toolName} returned: ${JSON.stringify(res.content ?? res).slice(0, 240)}`,
-        },
-      ]);
     },
-    [activeAppUi?.uri, appendWireLog, handleCloseChannel, provider],
+    [activeAppUi?.uri, appendWireLog, handleCloseChannel],
   );
 
   const handlePromptSubmit = async (e: React.FormEvent) => {
@@ -527,28 +513,35 @@ export function App() {
     setPromptInput("");
 
     if (provider === "mock-astra" && !activeSession && /security|camera|cam feed|what you see/i.test(text)) {
-      await handleRunSecurityCamQuickScenario(text);
+      await handleRunSecurityCamScenario(text);
       return;
     }
 
     await modelBridgeRef.current?.sendUserPrompt(text);
   };
 
-  const handleAttachNasaFeed = useCallback(async () => {
-    const channelId = "nasa-live-video";
-    const server = serversRef.current.find((candidate) => candidate.status === "online" &&
-      candidate.channels.some((channel) => channel.id === channelId && channel.transports.includes("webrtc")));
-    const channel = server?.channels.find((candidate) => candidate.id === channelId);
-    const current = currentChannelRef.current;
-    if (server && channel && current?.server.url === server.url &&
-        current.session.channelId === channelId && !["closed", "error"].includes(current.session.state)) return;
-    try {
-      if (!server || !channel) throw new Error("NASA live feed is unavailable. Start the demo servers with pnpm start, then refresh.");
-      await openChannel(server, channel, "webrtc", channel.defaultParams ?? {});
-    } catch (error) {
-      showChannelError(error);
-    }
-  }, [openChannel, showChannelError]);
+  const feeds = useMemo(() => servers
+    .filter((server) => server.status === "online")
+    .flatMap((server) => server.channels
+      .filter((channel) => channel.transports.length > 0)
+      .map((channel) => ({ server, channel })))
+    .sort((a, b) => Number(b.channel.id === "nasa-live-video") - Number(a.channel.id === "nasa-live-video")),
+  [servers]);
+
+  const handleAttachFeed = (server: ConnectedServer, channel: ChannelDescriptor) => {
+    closePopover();
+    feedsButtonRef.current?.focus();
+    const transport = channel.transports.includes("webrtc") ? "webrtc" : channel.transports[0];
+    void openChannel(server, channel, transport, channel.defaultParams ?? {}).catch(showChannelError);
+  };
+
+  const handleInspectorOpen = (server: ConnectedServer, channel: ChannelDescriptor, transport: "webrtc" | "websocket") => {
+    setInspectorError(null);
+    void openChannel(server, channel, transport, channel.defaultParams ?? {}).catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setInspectorError(error instanceof Error ? error.message : String(error));
+    });
+  };
 
   const handleToggleLiveCall = () => {
     const bridge = modelBridgeRef.current;
@@ -558,6 +551,10 @@ export function App() {
       return;
     }
     setProvider("openai-astra-webrtc");
+    if (!astraKey && !envProviders.openaiConfigured) {
+      setOpenPopover("call-key");
+      return;
+    }
     bridge.configure({
       provider: "openai-astra-webrtc",
       apiKey: astraKey,
@@ -579,7 +576,17 @@ export function App() {
   const handleAddCustomServer = async (e: React.FormEvent) => {
     e.preventDefault();
     const url = customUrlInput.trim();
-    if (!url || serverUrls.includes(url)) return;
+    if (!url || isRefreshing) return;
+    if (!/^https?:\/\//i.test(url)) {
+      setInspectorError("Enter an HTTP or HTTPS MCP server URL.");
+      return;
+    }
+    setInspectorError(null);
+    setSelectedServerUrl(url);
+    if (serverUrls.includes(url)) {
+      setCustomUrlInput("");
+      return;
+    }
     const next = [...serverUrls, url];
     setServerUrls(next);
     setCustomUrlInput("");
@@ -591,442 +598,244 @@ export function App() {
     return `${sandboxOrigin}/sandbox.html${cspParam}`;
   }, [activeAppUi?.csp, sandboxOrigin]);
 
+  const stageAvailable = Boolean(activeAppUi || activeSession || activeVideoStream);
+  const stageVisible = stageAvailable && !stageCollapsed;
+  const title = activeDescriptor?.id === "nasa-live-video"
+    ? "NASA Live"
+    : activeDescriptor?.title ?? activeApp?.title ?? activeSession?.channelId ?? "MCP App";
+  const selectedKey = keyProvider === "openai-astra-webrtc" ? astraKeyInput : apiKey;
+  const settingsServerKeyReady = keyProvider === "openai-astra-webrtc" ? envProviders.openaiConfigured : serverKeyReady;
+  const apiKeyLabel = `${agentProviders[modelModes[keyProvider].provider].label} API Key`;
+  const feedAttached = Boolean(activeSession && channelState === "open");
+  const connectPolicy = activeAppUi?.csp?.connectDomains?.length ? "Custom connect-src" : "connect-src 'none'";
+  const callLabel = callState === "live" ? `End Call · ${callTime}`
+    : callState === "connecting" ? "Cancel Call"
+    : callState === "ending" ? "Ending Call…" : "Start Call";
+  const showModelStatus = modelStatus !== "Ready" && !modelStatus.startsWith("Watching ") &&
+    modelStatus !== "Live call · Speak to Astra";
+
+  const selectView = (nextView: View) => {
+    closePopover();
+    setView(nextView);
+  };
+
   return (
     <div className="app-shell">
-      {/* Top Bar */}
       <header className="topbar">
         <div className="brand">
-          <Radio size={18} className="accent" />
-          <div>
-            <div className="brand-title">MCP Realtime Channels Playground</div>
-            <div className="brand-sub">
-              Stateless HTTP Control Plane + Host-Owned WS/WebRTC + Locked-Down SEP-1865 Apps
-            </div>
-          </div>
+          <span className="brand-mark"><Radio size={16} aria-hidden="true" /></span>
+          <span className="brand-title">MCP Realtime</span>
         </div>
 
-        <div className="server-pills">
-          {servers.map((srv) => (
-            <button
-              key={srv.url}
-              className={`pill ${srv.url === selectedServerUrl ? "selected" : ""} ${srv.status}`}
-              onClick={() => setSelectedServerUrl(srv.url)}
-              title={srv.error ?? srv.url}
-            >
-              {srv.status === "online" ? <Wifi size={13} /> : <WifiOff size={13} />}
-              <span>{srv.name}</span>
-              <span className="pill-meta">
-                {srv.status === "online" ? `${srv.channels.length} ch` : "offline"}
-              </span>
-            </button>
-          ))}
-          <button
-            className="btn-ghost"
-            onClick={() => refreshServers(serverUrls)}
-            disabled={isRefreshing}
-            title="Re-probe MCP servers"
-          >
-            <RefreshCw size={14} className={isRefreshing ? "spin" : ""} />
-          </button>
-        </div>
+        <nav className="view-switcher" aria-label="Host views">
+          <button type="button" aria-controls="chat-view" aria-pressed={view === "chat"} onClick={() => selectView("chat")}>Chat</button>
+          <button type="button" aria-controls="mcp-client-view" aria-pressed={view === "mcp-client"} onClick={() => selectView("mcp-client")}>MCP Client</button>
+        </nav>
 
-        <div className="topbar-actions">
-          <button
-            type="button"
-            className={callInProgress ? "btn-call-end" : "btn-call-start"}
-            disabled={callState === "ending"}
-            onClick={handleToggleLiveCall}
+        <div className="popover-anchor settings-anchor">
+          <button type="button" className="button quiet settings-trigger" aria-label={`Settings · ${modelLabels[provider].short}`}
+            aria-controls="model-settings" aria-haspopup="dialog" aria-expanded={settingsOpen}
+            onClick={() => setOpenPopover(settingsOpen ? null : "settings")}
           >
-            {callInProgress ? <PhoneOff size={14} /> : <Phone size={14} />}
-            <span>
-              {callState === "live" ? `End Call · ${callTime}` :
-                callState === "connecting" ? "Cancel Call" :
-                callState === "ending" ? "Ending Call…" : "Start Live Call"}
-            </span>
+            <Settings2 size={16} aria-hidden="true" />
+            <span className="mode-label">{modelLabels[provider].short}</span>
+            {(selectedKey.trim() || settingsServerKeyReady) && <span className="status-dot online" aria-hidden="true" />}
           </button>
-          {callState === "live" && enableMic && (
-            <button
-              type="button"
-              className={`btn-ghost ${micMuted ? "mic-muted" : ""}`}
-              onClick={handleToggleMicMute}
-              aria-label={micMuted ? "Unmute microphone" : "Mute microphone"}
-            >
-              {micMuted ? <MicOff size={14} /> : <Mic size={14} />}
-            </button>
+
+          {settingsOpen && (
+            <Popover key={openPopover} id="model-settings" label="Model settings" className="settings-popover" onDismiss={closePopover}>
+              <ModelSettings
+                provider={provider}
+                apiKey={selectedKey}
+                apiKeyLabel={apiKeyLabel}
+                model={model}
+                serverKeyReady={settingsServerKeyReady}
+                callLocked={callLocked}
+                missingCallKey={openPopover === "call-key" && provider === "openai-astra-webrtc" && !astraKey}
+                enableMic={enableMic}
+                autoReact={autoReact}
+                onProviderChange={setProvider}
+                onKeyChange={(value) => setModelSettings((prev) => ({ ...prev, [keyProvider]: { apiKey: value, model } }))}
+                onModelChange={(value) => setModelSettings((prev) => ({ ...prev, [provider]: { apiKey: selectedKey, model: value } }))}
+                onActivateLive={() => modelBridgeRef.current?.activateLive()}
+                onEnableMicChange={setEnableMic}
+                onAutoReactChange={setAutoReact}
+                onClearChat={() => {
+                  modelBridgeRef.current?.clearChat(true);
+                  setModelFeed([]);
+                }}
+              />
+            </Popover>
           )}
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={channelState === "connecting" || (activeSession?.channelId === "nasa-live-video" && channelState === "open")}
-            onClick={() => void handleAttachNasaFeed()}
-          >
-            <Satellite size={14} />
-            <span>{activeSession?.channelId === "nasa-live-video" && channelState === "open" ? "NASA Attached" : "Attach NASA Feed"}</span>
-          </button>
         </div>
       </header>
 
-      {/* Main 3-Pane Workbench */}
-      <main className="workbench">
-        {/* LEFT PANE: Stateless Control Plane & Security Proof */}
-        <section className="pane pane-left">
-          <div className="pane-header">
-            <Cpu size={15} />
-            <span>MCP Control Plane &amp; CSP Proof</span>
-          </div>
-
-          <div className="pane-body">
-            {/* CSP Enforcement Badge */}
-            <div className={`csp-card ${cspProof.blocked ? "ok" : "warn"}`}>
-              <div className="csp-card-header">
-                {cspProof.blocked ? <ShieldCheck size={16} /> : <ShieldAlert size={16} />}
-                <strong>Iframe Sandbox: connect-src &apos;none&apos;</strong>
-                <span className="badge">{cspProof.tested ? "VERIFIED" : "ENFORCED"}</span>
-              </div>
-              <p className="muted small">{cspProof.detail}</p>
-            </div>
-
-            {/* Active Channel Banner */}
-            {activeSession && (
-              <div className="active-session-card">
-                <div className="row-between">
-                  <div className="row-gap">
-                    <span className={`dot ${channelState}`} />
-                    <strong>{activeSession.channelId}</strong>
-                    <span className="badge">{activeSession.transport.toUpperCase()}</span>
-                  </div>
-                  <button className="btn-danger-xs" onClick={handleCloseChannel}>
-                    <X size={12} /> Close
-                  </button>
-                </div>
-                <div className="stats-row">
-                  <span>Session: {activeSession.sessionId}</span>
-                  <span>In: {channelStats.messagesIn}</span>
-                  <span>Out: {channelStats.messagesOut}</span>
-                </div>
-              </div>
-            )}
-
-            {/* Discovered Channels */}
-            <div className="section-label">
-              Channels ({selectedServer?.channels.length ?? 0})
-            </div>
-            {!selectedServer || selectedServer.status === "offline" ? (
-              <div className="empty-box">
-                Server offline ({selectedServer?.url ?? "none selected"}). Start demo servers with{" "}
-                <code>pnpm start</code>.
-              </div>
-            ) : selectedServer.channels.length === 0 ? (
-              <div className="empty-box">
-                No channels returned by <code>channels/list</code>.
-              </div>
-            ) : (
-              selectedServer.channels.map((ch) => (
-                <div key={ch.id} className="channel-card">
-                  <div className="row-between">
-                    <strong>{ch.title}</strong>
-                    <span className="badge-subtle">{ch.media.join(" + ")}</span>
-                  </div>
-                  {ch.description && <p className="muted small">{ch.description}</p>}
-                  <div className="channel-meta">
-                    <code>{ch.id}</code>
-                    {ch.appUri && <code>{ch.appUri}</code>}
-                  </div>
-                  {(ch.clientMessageSchema || ch.serverMessageSchema) && (
-                    <details className="schema-details">
-                      <summary>
-                        Channel Schemas ({extractSchemaMessageTypes(ch.clientMessageSchema).length} client /{" "}
-                        {extractSchemaMessageTypes(ch.serverMessageSchema).length} server ops)
-                      </summary>
-                      {ch.clientMessageSchema && (
-                        <div className="schema-block">
-                          <div className="small muted">Client → Server ops:</div>
-                          <div className="schema-tags">
-                            {extractSchemaMessageTypes(ch.clientMessageSchema).map((op) => (
-                              <code key={op}>{op}</code>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      {ch.serverMessageSchema && (
-                        <div className="schema-block">
-                          <div className="small muted">Server → Host events:</div>
-                          <div className="schema-tags">
-                            {extractSchemaMessageTypes(ch.serverMessageSchema).map((op) => (
-                              <code key={op}>{op}</code>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </details>
-                  )}
-                  <div className="btn-row">
-                    {ch.transports.map((t: "websocket" | "webrtc") => (
-                      <button
-                        key={t}
-                        className="btn-secondary"
-                        onClick={() => handleOpenChannel(selectedServer, ch, t)}
-                      >
-                        {t === "webrtc" ? <Video size={13} /> : <Activity size={13} />}
-                        <span>Open {t.toUpperCase()}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))
-            )}
-
-            {/* Discovered Tools */}
-            {selectedServer && selectedServer.tools.length > 0 && (
-              <>
-                <div className="section-label">Stateless MCP Tools ({selectedServer.tools.length})</div>
-                <div className="tool-list">
-                  {selectedServer.tools.map((t) => (
-                    <button
-                      key={t.name}
-                      className="tool-chip"
-                      onClick={() => void handleCallTool(selectedServer, t.name).catch(showChannelError)}
-                      title={t.description}
-                    >
-                      <Terminal size={12} />
-                      <span>{t.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-
-            {/* Add Custom Server */}
-            <form className="inline-form" onSubmit={handleAddCustomServer}>
-              <input
-                value={customUrlInput}
-                onChange={(e) => setCustomUrlInput(e.target.value)}
-                placeholder="Add MCP URL (http://localhost:3104/mcp)"
-              />
-              <button type="submit" className="btn-ghost">
-                <ExternalLink size={13} />
-              </button>
-            </form>
-
-            {/* Stateless HTTP + Channel Wire Log */}
-            <div className="section-label">Protocol Wire Trace</div>
-            <div className="wire-log">
-              {wireLogs.map((log) => (
-                <div key={log.id} className={`wire-entry ${log.direction}`}>
-                  <div className="wire-top">
-                    <span className="wire-method">{log.method}</span>
-                    <span className="wire-time">
-                      {new Date(log.timestamp).toLocaleTimeString()}
-                    </span>
-                  </div>
-                  <div className="wire-summary">{log.summary}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* CENTER PANE: Sandboxed MCP App Iframe (SEP-1865) */}
-        <section className="pane pane-center">
-          <div className="pane-header">
-            <Lock size={15} />
-            <span>
-              Sandboxed MCP App <code>&lt;iframe&gt;</code>
-              {activeAppUi ? ` — ${activeAppUi.uri}` : ""}
-            </span>
-            <span className="origin-tag">{sandboxOrigin}</span>
-          </div>
-
-          <div className="iframe-stage">
-            {activeAppUi ? (
-              <iframe
-                key={iframeKey}
-                ref={iframeRef}
-                src={sandboxSrc}
-                title="Sandboxed MCP App"
-                className="sandbox-iframe"
-                sandbox="allow-scripts allow-same-origin allow-forms"
-              />
-            ) : (
-              <div className="stage-placeholder">
-                <Lock size={34} className="muted" />
-                <h3>Locked-Down MCP App Viewport</h3>
-                <p className="muted">
-                  Open any channel on the left to mount its <code>ui://</code> MCP App inside the
-                  cross-origin sandbox (<code>{sandboxOrigin}</code>) with{" "}
-                  <code>connect-src &apos;none&apos;</code>.
-                </p>
-                {activeSession?.transport === "webrtc" && (
-                  <div className="raw-preview-wrap">
-                    <div className="small muted">Host-Owned WebRTC Track Preview (no UI resource):</div>
-                    <video ref={bindPreview} autoPlay playsInline muted className="raw-video" />
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* RIGHT PANE: Live Multimodal Model / Astra Bridge */}
-        <section className="pane pane-right">
-          <div className="pane-header">
-            <Bot size={15} />
-            <span>Live Model / Astra Bridge</span>
-          </div>
-
-          <div className="model-controls">
-            <label className="model-field">
-              <span>Model Bridge</span>
-              <select value={provider} onChange={(e) => setProvider(e.target.value as ModelProviderKind)}>
-                {Object.entries(modelModes).map(([id, option]) => (
-                  <option key={id} value={id}>{option.label}</option>
-                ))}
-              </select>
-            </label>
-
-            <div className="provider-readiness" aria-label="Server key readiness">
-              {Object.entries(agentProviders).map(([id, option]) => {
-                const ready = envProviders[`${id as keyof typeof agentProviders}Configured`];
-                return <span key={id} className={ready ? "key-ready" : ""} title={option.key}>
-                  {option.label} {ready ? "ready" : "key unset"}
-                </span>;
-              })}
-            </div>
-
-            <div className="model-fields">
-              {mode.provider && (
-                <label className="model-field">
-                  <span>{provider === "openai-astra-webrtc" ? "Delegation model" : "Model ID"}</span>
-                  <input
-                    value={model}
-                    placeholder={mode.model}
-                    disabled={callInProgress}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      const key = provider === "openai-astra-webrtc" ? astraKeyInput : apiKey;
-                      setModelSettings((prev) => ({ ...prev, [provider]: { apiKey: key, model: value } }));
-                    }}
-                    onBlur={() => modelBridgeRef.current?.activateLive()}
-                  />
-                </label>
+      <main className="host-main">
+        <section id="chat-view" aria-label="Chat" className={`chat-view ${stageVisible ? "split-view" : ""}`} hidden={view !== "chat"}>
+          {/* Keep the same iframe node attached across view and stage visibility changes. */}
+          <section id="app-stage" className="app-stage" aria-label="App stage" hidden={!stageVisible}>
+            <div className="stage-toolbar">
+              <strong className="stage-title" title={title}>{title}</strong>
+              {activeAppUi && (
+                <details className="sandbox-policy">
+                  <summary className="button icon-button quiet" aria-label="Sandbox connection policy" title={connectPolicy}>
+                    <Lock size={13} aria-hidden="true" />
+                  </summary>
+                  <code>{connectPolicy}</code>
+                </details>
               )}
-              <label className="model-field">
-                <span>{keyProvider === "openai-astra-webrtc" ? "OpenAI API Key" : "API Key"}</span>
-                <input
-                  type="password"
-                  autoComplete="off"
-                  value={keyProvider === "openai-astra-webrtc" ? astraKeyInput : apiKey}
-                  disabled={callInProgress}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setModelSettings((prev) => ({ ...prev, [keyProvider]: { apiKey: value, model } }));
-                  }}
-                  onBlur={() => modelBridgeRef.current?.activateLive()}
-                  placeholder={provider === "gemini-live-ws" ? "Browser key for Live" : "Optional override"}
+              <button type="button" className="button icon-button quiet" aria-label="Close app or channel" title="Close app or channel" onClick={handleCloseChannel}>
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="stage-content">
+              {activeAppUi ? (
+                <iframe
+                  key={iframeKey}
+                  ref={iframeRef}
+                  src={sandboxSrc}
+                  title={`Sandboxed MCP App · ${title}`}
+                  className="sandbox-iframe"
+                  sandbox="allow-scripts allow-same-origin allow-forms"
                 />
-              </label>
-            </div>
-
-            <div className="model-options">
-              <label className="checkbox-row">
-                <input type="checkbox" checked={autoReact} onChange={(e) => setAutoReact(e.target.checked)} />
-                Auto-react
-              </label>
-              {provider === "openai-astra-webrtc" && (
-                <label className="checkbox-row">
-                  <input type="checkbox" checked={enableMic} disabled={callInProgress} onChange={(e) => setEnableMic(e.target.checked)} />
-                  Enable Mic
-                </label>
+              ) : activeVideoStream ? (
+                <video ref={bindPreview} autoPlay muted playsInline className="stage-video" aria-label={title} />
+              ) : (
+                <div className="stage-placeholder">{channelState === "open" ? "Channel connected" : `Channel ${channelState}`}</div>
               )}
-              <button type="button" className="btn-ghost clear-chat" onClick={() => {
-                modelBridgeRef.current?.clearChat(true);
-                setModelFeed([]);
-              }}>
-                Clear Chat
-              </button>
             </div>
+          </section>
+
+          <section className="chat-column" aria-label="Conversation">
+            {stageAvailable && (
+              <div className="chat-toolbar">
+                <button type="button" className="button quiet stage-toggle" aria-controls="app-stage"
+                  aria-expanded={stageVisible} onClick={() => setStageCollapsed(!stageCollapsed)}>
+                  {stageVisible ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
+                  <span>{stageVisible ? "Hide stage" : "Show stage"}</span>
+                </button>
+              </div>
+            )}
+
             {activeVideoStream && (
               <div className="live-pip-row">
                 <div className="live-pip-square">
-                  <video ref={bindPreview} autoPlay muted playsInline className="live-pip-video" />
-                  <span className={`live-pip-badge ${callHasVideo ? "streaming" : ""}`}>
-                    {callHasVideo ? "Sharing to Astra" : "Feed preview"}
-                  </span>
-                  <button
-                    type="button"
-                    className="live-pip-close"
-                    onClick={handleCloseChannel}
-                    aria-label="Detach live video feed"
-                  >
-                    <X size={12} />
+                  <video ref={bindPreview} autoPlay muted playsInline className="live-pip-video" aria-label={title} />
+                  {callHasVideo && (
+                    <span className="live-pip-badge" title="Streaming to Astra">
+                      <span className="status-dot online" aria-hidden="true" /> Live
+                    </span>
+                  )}
+                  <button type="button" className="button live-pip-close" onClick={handleCloseChannel}
+                    aria-label="Detach live video feed" title="Detach feed">
+                    <X size={14} aria-hidden="true" />
                   </button>
-                </div>
-                <div className="live-pip-info">
-                  <strong>{activeDescriptor?.title ?? activeSession?.channelId}</strong>
-                  {callHasVideo && <span className="muted">Ask Astra, “Can you see this?”</span>}
+                  <span className="live-pip-title" title={title}>{title}</span>
                 </div>
               </div>
             )}
 
-            <p className="small muted" role="status">{modelStatus}</p>
-          </div>
-
-          <ModelFeed entries={modelFeed} />
-
-          {/* Quick prompts contextual to active channel */}
-          <div className="quick-prompts">
-            <button
-              type="button"
-              className="chip"
-              onClick={() => void handleRunSecurityCamQuickScenario()}
-            >
-              Security Cam: What do you see?
-            </button>
-            <button
-              type="button"
-              className="chip"
-              onClick={() =>
-                modelBridgeRef.current?.sendUserPrompt("Pan left and toggle the spotlight.")
-              }
-            >
-              Pan left + spotlight
-            </button>
-            <button
-              type="button"
-              className="chip"
-              onClick={() =>
-                modelBridgeRef.current?.sendUserPrompt(
-                  "Add a Redis cache and Postgres database and connect them to the API.",
-                )
-              }
-            >
-              + Cache &amp; DB
-            </button>
-            <button
-              type="button"
-              className="chip"
-              onClick={() =>
-                modelBridgeRef.current?.sendUserPrompt("Hit E-STOP immediately!")
-              }
-            >
-              Trigger E-STOP
-            </button>
-          </div>
-
-          <form className="prompt-bar" onSubmit={handlePromptSubmit}>
-            <input
-              value={promptInput}
-              onChange={(e) => setPromptInput(e.target.value)}
-              placeholder={
-                activeDescriptor?.modelHints?.samplePrompt ??
-                'Ask Astra: "Connect to my security cam feed and tell me what you see"'
-              }
+            <ModelFeed entries={modelFeed} visible={view === "chat"} emptyTitle={callState === "live" ? "You’re on a call" : "Start a conversation"}
+              emptyMessage={callState === "live"
+                ? (enableMic ? "Speak to Astra or type a message." : "Type a message to Astra.")
+                : "Start a call, attach a feed, or type a message."}
             />
-            <button type="submit" className="btn-primary" aria-label="Send prompt">
-              <Send size={14} />
-            </button>
-          </form>
+
+            <div className="composer-dock">
+              {showModelStatus && <p className="model-status" role="status">{modelStatus}</p>}
+              <form className="composer" onSubmit={handlePromptSubmit}>
+                <div className="composer-input">
+                  <input value={promptInput} onChange={(event) => setPromptInput(event.target.value)}
+                    aria-label="Message" placeholder="Ask Astra or type a message…" />
+                  <button type="submit" className="button send-button" aria-label="Send message" title="Send message" disabled={!promptInput.trim()}>
+                    <ArrowUp size={18} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="composer-actions">
+                  <div className="call-controls">
+                    <button type="button" className={`button call-button ${callLocked ? "end" : "start"}`}
+                      disabled={callState === "ending"} onClick={handleToggleLiveCall}>
+                      {callLocked ? <PhoneOff size={15} /> : <Phone size={15} />}
+                      <span>{callLabel}</span>
+                    </button>
+                    {callState === "live" && enableMic && (
+                      <button type="button" className={`button icon-button quiet ${micMuted ? "mic-muted" : ""}`}
+                        onClick={handleToggleMicMute} aria-pressed={micMuted}
+                        aria-label="Mute microphone" title={micMuted ? "Unmute microphone" : "Mute microphone"}>
+                        {micMuted ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+                      </button>
+                    )}
+                  </div>
+                  <div className="popover-anchor feeds-anchor">
+                    <button type="button" ref={feedsButtonRef} className="button quiet feeds-trigger"
+                      aria-controls="feed-picker" aria-haspopup="dialog" aria-expanded={feedsOpen}
+                      onClick={() => setOpenPopover(feedsOpen ? null : "feeds")}>
+                      <Video size={15} aria-hidden="true" />
+                      <span>Feeds</span>
+                      {feedAttached
+                        ? <span className="status-dot online" title="Feed attached" />
+                        : <ChevronDown size={13} aria-hidden="true" />}
+                    </button>
+                    {feedsOpen && (
+                      <Popover id="feed-picker" label="Available feeds" className="feeds-popover" onDismiss={closePopover}>
+                        <h2>Available feeds</h2>
+                        {feeds.length === 0 && (
+                          <p className="inspector-note">{isRefreshing ? "Discovering feeds…" : "No online feeds found."}</p>
+                        )}
+                        {feeds.map(({ server, channel }) => {
+                          const attached = feedAttached && activeSession?.channelId === channel.id && currentChannelRef.current?.server.url === server.url;
+                          return (
+                            <button key={`${server.url}:${channel.id}`} type="button" className="feed-option"
+                              disabled={attached || channelState === "connecting"} onClick={() => handleAttachFeed(server, channel)}>
+                              {channel.transports.includes("webrtc") ? <Video size={15} /> : <Activity size={15} />}
+                              <span>
+                                <strong>{channel.id === "nasa-live-video" ? "NASA Live" : channel.title}</strong>
+                                <small>{attached ? "Attached" : server.name}</small>
+                              </span>
+                              {attached && <Check size={15} className="feed-check" />}
+                            </button>
+                          );
+                        })}
+                      </Popover>
+                    )}
+                  </div>
+                </div>
+              </form>
+            </div>
+          </section>
         </section>
+
+        <McpInspector
+          visible={view === "mcp-client"}
+          servers={servers}
+          selectedServer={selectedServer}
+          isRefreshing={isRefreshing}
+          customUrl={customUrlInput}
+          error={inspectorError}
+          activeSession={activeSession}
+          activeTitle={title}
+          appOpen={Boolean(activeAppUi)}
+          channelState={channelState}
+          channelStats={channelStats}
+          cspProof={cspProof}
+          connectPolicy={connectPolicy}
+          wireLogs={wireLogs}
+          toolResult={toolResult}
+          onSelectServer={(url) => {
+            setInspectorError(null);
+            setSelectedServerUrl(url);
+          }}
+          onRefresh={() => void refreshServers(serverUrls)}
+          onCustomUrlChange={setCustomUrlInput}
+          onAddServer={handleAddCustomServer}
+          onOpenChannel={handleInspectorOpen}
+          onCloseChannel={handleCloseChannel}
+          onViewApp={() => {
+            setStageCollapsed(false);
+            selectView("chat");
+          }}
+          onCallTool={(server, name) => void handleCallTool(server, name)}
+        />
       </main>
     </div>
   );

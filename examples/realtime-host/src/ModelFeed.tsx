@@ -1,3 +1,4 @@
+import { Activity, Radio } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import type { ModelFeedEntry } from "./model-bridge";
 
@@ -6,14 +7,19 @@ export function mergeModelFeed(entries: ModelFeedEntry[], entry: ModelFeedEntry)
   return entries.map((item) => item.id === entry.id ? { ...item, text: entry.text } : item);
 }
 
-export function ModelFeed({ entries }: { entries: ModelFeedEntry[] }) {
+export function ModelFeed({ entries, visible = true, emptyTitle, emptyMessage }: {
+  entries: ModelFeedEntry[];
+  visible?: boolean;
+  emptyTitle?: string;
+  emptyMessage?: string;
+}) {
   const feedRef = useRef<HTMLDivElement>(null);
   const followTail = useRef(true);
 
   useLayoutEffect(() => {
     const feed = feedRef.current;
-    if (feed && followTail.current) feed.scrollTop = feed.scrollHeight;
-  }, [entries]);
+    if (feed && visible && followTail.current) feed.scrollTop = feed.scrollHeight;
+  }, [entries, visible]);
 
   return (
     <div
@@ -25,15 +31,23 @@ export function ModelFeed({ entries }: { entries: ModelFeedEntry[] }) {
         followTail.current = feed.scrollHeight - feed.clientHeight - feed.scrollTop < 24;
       }}
     >
-      {entries.map((item) => (
-        <div key={item.id} className={`feed-item ${item.role}`}>
-          <div className="feed-meta">
-            <span>{item.role === "user" ? "You" : item.role === "model" ? "Assistant" : item.role}</span>
-            <span>{new Date(item.timestamp).toLocaleTimeString()}</span>
-          </div>
-          <div className="feed-text">{item.text}</div>
+      {entries.length === 0 && emptyTitle && (
+        <div className="conversation-empty">
+          <span className="conversation-mark"><Radio size={23} strokeWidth={1.6} aria-hidden="true" /></span>
+          <h1>{emptyTitle}</h1>
+          {emptyMessage && <p>{emptyMessage}</p>}
         </div>
-      ))}
+      )}
+      {entries.map((item) => {
+        const isMessage = item.role === "user" || item.role === "model";
+        return (
+          <div key={item.id} className={`feed-item ${item.role}`} role="article" aria-label={item.role === "user" ? "You" : item.role === "model" ? "Assistant" : item.role}
+            title={isMessage ? undefined : item.text}>
+            {!isMessage && <Activity size={13} aria-hidden="true" />}
+            <div className="feed-text">{item.text}</div>
+          </div>
+        );
+      })}
     </div>
   );
 }
