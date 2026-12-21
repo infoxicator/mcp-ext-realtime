@@ -102,8 +102,23 @@ test("live and stateless tldraw edits broadcast cursors and human presence reach
   const left = nextEvent(session, "tldraw:presence");
   session.send({ type: "tldraw:presence", cursor: null, selectedIds: ["shape:arrow"] }, "human");
   await left;
-  assert.deepEqual((await context()).cursors, []);
-  assert.deepEqual((await context()).selectedIds, ["shape:arrow"]);
+  const afterLeave = await context();
+  assert.deepEqual(afterLeave.cursors, []);
+  assert.equal(afterLeave.lastCursor?.x, 42.6);
+  assert.equal(afterLeave.lastCursor?.y, -17.9);
+  assert.equal(afterLeave.lastCursor?.stale, true);
+  assert.equal(afterLeave.pointingAt?.shapeId, "shape:arrow");
+  assert.deepEqual(afterLeave.selectedIds, ["shape:arrow"]);
+
+  // Socket-backed channel_inspect reads shapes/pointer without HTTP MCP calls and glides the Agent cursor
+  assert.ok(bridge["tools"]().some((tool) => tool.name === "channel_inspect"));
+  const inspectCursor = nextEvent(session, "tldraw:presence");
+  const inspected = await bridge["executeTool"]({ id: "inspect-1", name: "channel_inspect", arguments: {} }, new AbortController().signal);
+  assert.equal((inspected as { pointingAt?: { shapeId?: string } }).pointingAt?.shapeId, "shape:arrow");
+  assert.deepEqual(await inspectCursor, {
+    type: "tldraw:presence", actor: "agent", sessionId: session.sessionId,
+    cursor: { x: 60.6, y: 0.1 }, selectedIds: [],
+  });
 
   const hidden = nextEvent(session, "tldraw:presence");
   session.send({ type: "tldraw:cursor", cursor: null }, "model");

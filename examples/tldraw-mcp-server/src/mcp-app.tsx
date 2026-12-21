@@ -229,14 +229,27 @@ function LiveCanvas() {
 }
 
 function PeerCursors({ editor, peers, ownSessionId }: { editor: Editor; peers: Presence[]; ownSessionId?: string }) {
-  const cursors = useValue("peer cursors", () => peers.flatMap((peer) =>
-    peer.cursor && (peer.actor === "agent" || peer.sessionId !== ownSessionId)
-      ? [{ ...peer, point: editor.pageToViewport(peer.cursor) }]
-      : [],
-  ), [editor, peers, ownSessionId]);
-  return cursors.map(({ actor, sessionId, point }) => (
-    <div key={`${actor}:${sessionId}`} className={`peer-cursor ${actor}`} style={{ left: point.x, top: point.y }}>
-      <span>{actor === "agent" ? "Agent" : "Collaborator"}</span>
+  const cursors = useValue("peer cursors", () => {
+    const bounds = editor.getViewportScreenBounds();
+    const maxX = Math.max(24, bounds.w - 96);
+    const maxY = Math.max(24, bounds.h - 42);
+    return peers.flatMap((peer) => {
+      if (!peer.cursor || (peer.actor !== "agent" && peer.sessionId === ownSessionId)) return [];
+      const raw = editor.pageToViewport(peer.cursor);
+      const offscreen = raw.x < 8 || raw.y < 8 || raw.x > bounds.w - 8 || raw.y > bounds.h - 8;
+      const point = offscreen
+        ? { x: Math.min(maxX, Math.max(12, raw.x)), y: Math.min(maxY, Math.max(12, raw.y)) }
+        : raw;
+      return [{ ...peer, point, offscreen }];
+    });
+  }, [editor, peers, ownSessionId]);
+  return cursors.map(({ actor, sessionId, point, offscreen }) => (
+    <div
+      key={`${actor}:${sessionId}`}
+      className={`peer-cursor ${actor}${offscreen ? " offscreen" : ""}`}
+      style={{ left: point.x, top: point.y }}
+    >
+      <span>{actor === "agent" ? (offscreen ? "Agent ↗" : "Agent") : (offscreen ? "Collaborator ↗" : "Collaborator")}</span>
     </div>
   ));
 }

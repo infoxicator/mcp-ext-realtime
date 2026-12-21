@@ -63,30 +63,35 @@ h1 { margin: 0; font-size: 14px; font-weight: 640; }
 .canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 
 .peer-cursor {
-  --cursor-color: var(--live);
+  --cursor-color: #34d399;
   position: absolute;
   pointer-events: none;
-  z-index: 500;
-  color: var(--surface);
+  z-index: 9999;
+  color: #0b0e14;
+  font-size: 12px;
+  font-weight: 650;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
   transition: left 110ms linear, top 110ms linear;
 }
 
-.peer-cursor.agent { --cursor-color: var(--accent); }
+.peer-cursor.agent { --cursor-color: #a78bfa; }
+
+.peer-cursor.offscreen { opacity: 0.9; }
 
 .peer-cursor::before {
   content: "";
   display: block;
-  width: 16px;
-  height: 20px;
+  width: 18px;
+  height: 22px;
   background: var(--cursor-color);
   clip-path: polygon(0 0, 100% 61%, 56% 68%, 36% 100%);
 }
 
 .peer-cursor span {
   display: block;
-  margin: -4px 0 0 12px;
-  padding: 2px 6px;
-  border-radius: 4px;
+  margin: -4px 0 0 13px;
+  padding: 2px 8px;
+  border-radius: 999px;
   background: var(--cursor-color);
   white-space: nowrap;
 }
