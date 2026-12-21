@@ -171,6 +171,23 @@ test("headless Chrome streams VP8, accepts browser input and tears down on close
   const secondActive = await until(() => runningBrowser(server.child), "second browser and encoder", server.logs);
   await second.packets();
 
+  // A voice model names controls and has no pointer, so nothing is focused when it starts.
+  const nothingFocused = await second.send({ type: "browser:type", text: "Lost", actor: "agent" }, false);
+  assert.match(nothingFocused.error ?? "", /nothing was typed.*"Name"/);
+  const wrongName = await second.send({ type: "browser:type", target: "Email", text: "Lost", actor: "agent" }, false);
+  assert.match(wrongName.error ?? "", /Available: textbox "Name"/);
+  const typed = await second.send({ type: "browser:type", target: "the Name field", text: "Ada", actor: "agent" });
+  assert.deepEqual(typed.control, { role: "textbox", name: "Name" });
+  const { agentCursor } = await second.state(({ agentCursor }) => !!agentCursor);
+  assert.ok(agentCursor!.y > 255 && agentCursor!.y < 325, JSON.stringify(agentCursor));
+  await second.send({ type: "browser:click", target: "Reserve room", actor: "agent" });
+  const booked = await until(async () => {
+    const { structuredContent } = await call("tools/call", { name: "browser_get_state", arguments: { sessionId: secondSession } });
+    return structuredContent.landmarks.some(({ name }: { name: string }) => name.includes("reserved for Ada")) ? structuredContent : undefined;
+  }, "agent booking by control name", second.logs);
+  const button = booked.landmarks.find(({ name }: { name: string }) => name === "Reserve room");
+  assert.ok(Math.abs(button.x - booked.agentClick.x) < 3 && Math.abs(button.y - booked.agentClick.y) < 3);
+
   const requests: string[] = [];
   const site = createServer((request, response) => {
     requests.push(request.url!);

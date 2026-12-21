@@ -1,5 +1,5 @@
-import { type BrowserEngine } from "./browser-engine.js";
-import { VIEWPORT, viewportPoint } from "./protocol.js";
+import { matchControls, missingControl, type BrowserEngine } from "./browser-engine.js";
+import { requirePoint, VIEWPORT, viewportPoint } from "./protocol.js";
 
 // A dependency-free pixel canvas for the offline form. The encoder reads its PPM frames.
 const glyphs: Record<string, string> = {
@@ -87,6 +87,11 @@ export function openFallback(startUrl: string, onFrame: (frame: Buffer) => void)
     status = "";
   }
 
+  const controls = [
+    { role: "textbox", name: "Name", x: 300, y: 280 }, { role: "combobox", name: "Room", x: 300, y: 370 },
+    { role: "button", name: "Reserve room", x: 178, y: 431 },
+  ];
+
   render();
   return {
     kind: "fallback",
@@ -114,7 +119,7 @@ export function openFallback(startUrl: string, onFrame: (frame: Buffer) => void)
         case "browser:reload": reset(); break;
         case "browser:click": {
           if (command.button !== "left") return;
-          const { x, y } = viewportPoint(command);
+          const { x, y } = viewportPoint(requirePoint(command));
           if (x >= 74 && x <= 526 && y >= 255 && y <= 304) focus = 0;
           else if (x >= 74 && x <= 526 && y >= 345 && y <= 394) {
             if (focus === 1) room = (room + 1) % rooms.length;
@@ -147,11 +152,17 @@ export function openFallback(startUrl: string, onFrame: (frame: Buffer) => void)
     },
     async landmarks() {
       return [
-        { role: "main", name: "Book a room" }, { role: "textbox", name: "Name" },
-        { role: "combobox", name: "Room" }, { role: "button", name: "Reserve room" },
+        { role: "main", name: "Book a room" }, ...controls,
         ...(status ? [{ role: "status", name: status }] : []),
       ];
     },
+    async locate(name, textOnly) {
+      const available = textOnly ? controls.slice(0, 1) : controls;
+      const [control] = matchControls(available, name, textOnly);
+      if (!control) throw missingControl(available, name, textOnly);
+      return control;
+    },
+    async focusedField() { return focus === 0 ? controls[0] : undefined; },
     async close() {},
   };
 }

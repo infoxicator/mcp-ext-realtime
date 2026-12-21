@@ -16,18 +16,25 @@ const point = {
   y: z.number().min(0).max(VIEWPORT.height),
   space: z.enum(["normalized", "viewport"]).optional().describe("Defaults to normalized when both coordinates are at most 1, otherwise CSS viewport pixels."),
 };
+const target = z.string().min(1).max(180).optional()
+  .describe("Visible name of the control, such as \"Name\" or \"Reserve room\". Preferred over coordinates.");
+const optionalPoint = { x: point.x.optional(), y: point.y.optional(), space: point.space, target };
 const key = z.string().min(1).max(32);
 const delta = z.number().min(-4000).max(4000);
 
 export const clientMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ ...base, type: z.literal("browser:navigate"), url: browserUrlSchema }),
   z.strictObject({
-    ...base, ...point, type: z.literal("browser:click"),
+    ...base, ...optionalPoint, type: z.literal("browser:click"),
     button: z.enum(["left", "middle", "right"]).default("left"),
     count: z.number().int().min(1).max(2).default(1),
   }),
   z.strictObject({ ...base, ...point, type: z.literal("browser:move") }),
-  z.strictObject({ ...base, type: z.literal("browser:type"), text: z.string().max(4096), submit: z.boolean().default(false) }),
+  z.strictObject({
+    ...base, ...optionalPoint, type: z.literal("browser:type"),
+    text: z.string().max(4096).describe("Goes into the target field, or into the focused field when no target or point is given."),
+    submit: z.boolean().default(false).describe("Press Enter afterwards."),
+  }),
   z.strictObject({
     ...base, type: z.literal("browser:key"), key, code: key.optional(),
     modifiers: z.number().int().min(0).max(15).default(0).describe("Alt=1, Ctrl=2, Meta=4, Shift=8."),
@@ -72,6 +79,7 @@ export const receiptSchema = z.object({
   actor: actorSchema,
   ok: z.boolean(),
   error: z.string().optional(),
+  control: z.object({ role: z.string(), name: z.string() }).optional().describe("The control that received a click or text."),
   timestamp: z.number(),
 });
 
@@ -87,4 +95,9 @@ export function viewportPoint({ x, y, space }: { x: number; y: number; space?: "
     x: Math.min(VIEWPORT.width - 1, relative ? x * VIEWPORT.width : x),
     y: Math.min(VIEWPORT.height - 1, relative ? y * VIEWPORT.height : y),
   };
+}
+
+export function requirePoint({ x, y, space }: { x?: number; y?: number; space?: "normalized" | "viewport" }) {
+  if (x === undefined || y === undefined) throw new Error("Provide a target name, or both x and y.");
+  return { x, y, space };
 }

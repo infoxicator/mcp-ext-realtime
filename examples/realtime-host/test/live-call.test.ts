@@ -306,6 +306,32 @@ test("a voice call can use the session of a feed that a person opened first", as
     { channelId: "browser-kvm", sessionId: "ch_opened_by_person", state: "open" });
 });
 
+test("a model can inspect the live browser without knowing its server or session", async (t) => {
+  mockBrowser(t, async () => stream(new Track("audio")));
+  const { session } = mockChannel("browser-kvm", new Track("video"), true);
+  const descriptor: ChannelDescriptor = {
+    id: "browser-kvm", title: "Live remote browser", direction: "bidirectional",
+    transports: ["webrtc"], media: ["video", "data"], clientMessageSchema: { type: "object" },
+  };
+  const server: ConnectedServer = {
+    name: "browser-kvm-server", url: "http://localhost:3108/mcp", version: "1", status: "online",
+    supportsChannels: true, channels: [descriptor], tools: [], resources: [],
+  };
+  const bridge = new LiveModelBridge({
+    onEntry() {}, onStatusChange() {}, getServers: () => [server],
+    callTool: async (requested, name, args) => {
+      assert.equal(requested, server);
+      return { name, args } as never;
+    },
+    openChannel: async () => assert.fail("Unexpected channel"),
+  });
+  t.after(() => bridge.clearChat());
+  bridge.attachSession(session, descriptor);
+  assert.ok(bridge["tools"]().some(({ name }) => name === "channel_inspect"));
+  const result = await bridge["executeTool"]({ id: "inspect", name: "channel_inspect", arguments: {} }, new AbortController().signal);
+  assert.deepEqual(result, { result: { name: "browser_get_state", args: { sessionId: session.sessionId } } });
+});
+
 test("canceling during microphone permission releases tracks when permission resolves", async (t) => {
   const mic = new Track("audio");
   let allowMicrophone!: (media: MediaStream) => void;
