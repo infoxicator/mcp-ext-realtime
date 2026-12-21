@@ -1,7 +1,18 @@
 :root {
-  font: 13px/1.4 system-ui, sans-serif;
-  color: #242431;
-  background: #f7f7fa;
+  --surface: #11141b;
+  --raised: #171b24;
+  --hover: #202531;
+  --border: rgba(255, 255, 255, 0.085);
+  --text: #edf0f6;
+  --muted: #9da6b6;
+  --accent: #c3ccff;
+  --focus: #a4b4ff;
+  --live: #54d6a5;
+  --danger: #ff9aab;
+  color-scheme: dark;
+  font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--text);
+  background: var(--surface);
 }
 
 body { margin: 0; }
@@ -17,40 +28,49 @@ main {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 8px 12px;
-  border-bottom: 1px solid #dedee7;
+  gap: 6px 12px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
 }
 
-h1 { margin: 0; font-size: 14px; }
-.notice { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.connection { color: #605d72; }
-.connection.live { color: #126648; font-weight: 600; }
+h1 { margin: 0; font-size: 14px; font-weight: 640; }
+.notice, .connection, .proof { font-size: 12px; }
+.notice { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.connection { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--muted); }
+.connection::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #667082; }
+.connection.live::before { background: var(--live); }
+.proof.passed { color: var(--live); }
+.proof.failed { color: var(--danger); }
 
 .toolbar > button {
-  padding: 4px 8px;
-  border: 1px solid #ccc9da;
-  border-radius: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   color: inherit;
-  background: #fff;
+  background: var(--raised);
   font: inherit;
+  font-size: 12px;
+  font-weight: 560;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.toolbar > button:disabled { opacity: .65; cursor: wait; }
-.toolbar > button:focus-visible { outline: 2px solid #6448c2; outline-offset: 2px; }
+.toolbar > button:hover:not(:disabled) { background: var(--hover); border-color: rgba(164, 180, 255, 0.24); }
+.toolbar > button:disabled { opacity: 0.5; cursor: wait; }
+.toolbar > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
 .canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 
 .peer-cursor {
-  --cursor-color: #166864;
+  --cursor-color: var(--live);
   position: absolute;
   pointer-events: none;
   z-index: 500;
-  color: #fff;
+  color: var(--surface);
 }
 
-.peer-cursor.agent { --cursor-color: #6448c2; }
+.peer-cursor.agent { --cursor-color: var(--accent); }
 
 .peer-cursor::before {
   content: "";

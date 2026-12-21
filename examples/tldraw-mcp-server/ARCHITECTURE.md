@@ -24,7 +24,7 @@ assets. [Official app source at the inspected revision](https://github.com/tldra
 the channel and `PORT` overrides the listener for local testing.
 
 The real `<Tldraw />` editor runs inside the existing SEP-1865 sandbox. Vite
-embeds the SDK CSS, font files, and icon sprite in one HTML resource and the
+embeds the SDK CSS, font files, and individual SVG icons in one HTML resource and the
 editor uses the built-in English catalog. The host sends no CSP domain
 allowlists. The iframe edits through `useAppChannel()` over the App Bridge
 relay under HTTP `connect-src 'none'`. The toolbar proof button calls the
@@ -54,8 +54,9 @@ are outside this local drawing demo.
 
 ## Try it
 
-With Node.js 22.12 or newer, run `pnpm start`, select **tldraw-mcp-server** in the Realtime Host, and open
-its WebSocket channel. To apply a shape through the same endpoint headlessly:
+With Node.js 22.12 or newer, run `pnpm start`. In the Realtime Host's
+**Chat** view, select **Feeds** and then **Live tldraw canvas**.
+To apply a shape through the same endpoint headlessly:
 
 ```sh
 pnpm --filter @mcp-realtime/headless-cli start \

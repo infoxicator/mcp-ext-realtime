@@ -12,13 +12,28 @@ import "./styles.css";
 import { CHANNEL_ID, isDrawingShape, type CanvasEvent, type ClientMessage, type Presence } from "./canvas-protocol.js";
 import { EditorSync, toRecordEdits } from "./editor-sync.js";
 
-const assets = getAssetUrlsByImport();
+// The SDK's merged sprite uses SVG fragments and :target inside CSS masks.
+// Each standalone SVG is base64 encoded for the SDK's unquoted CSS url().
+const iconFiles = import.meta.glob<string>([
+  "../node_modules/@tldraw/assets/icons/icon/*.svg",
+  "!../node_modules/@tldraw/assets/icons/icon/0_merged.svg",
+], { eager: true, import: "default", query: "?raw" });
+const textEncoder = new TextEncoder();
+const assets = {
+  ...getAssetUrlsByImport(),
+  icons: Object.fromEntries(Object.entries(iconFiles).map(([path, svg]) => [
+    path.slice(path.lastIndexOf("/") + 1, -4),
+    `data:image/svg+xml;base64,${btoa(String.fromCharCode(...textEncoder.encode(svg)))}`,
+  ])),
+};
 const editorOptions = { maxPages: 1 };
 const mediaTypes: string[] = [];
 const embedDefinitions: [] = [];
 // Both the loading screen and the editor UI must use the built-in catalog.
 // The SDK loads other locales via fetch(), including inlined data URLs.
-const preferences = atom<TLUserPreferences>("canvas preferences", { id: crypto.randomUUID(), locale: "en" });
+const preferences = atom<TLUserPreferences>("canvas preferences", {
+  id: crypto.randomUUID(), locale: "en", colorScheme: "dark",
+});
 const user = createTLCurrentUser({
   userPreferences: preferences,
   setUserPreferences: (next) => preferences.set({ ...next, locale: "en" }),
@@ -167,10 +182,10 @@ function LiveCanvas() {
             setTestingCsp(false);
           }
         }}>
-          Test CSP (<code>connect-src 'none'</code>)
+          {testingCsp ? "Testing CSP…" : "Test CSP"}
         </button>
-        {lastCspTest && <span role="status" title={lastCspTest.detail}>
-          {lastCspTest.blocked ? "Direct access blocked" : "CSP test failed"}
+        {lastCspTest && <span className={lastCspTest.blocked ? "proof passed" : "proof failed"} role="status" title={lastCspTest.detail}>
+          {lastCspTest.blocked ? "CSP verified" : "CSP test failed"}
         </span>}
       </header>
       <section
