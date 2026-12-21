@@ -113,7 +113,7 @@ test("human selection reaches stateless tools, live voice context, and Mock Astr
   const voice = await bridge["executeTool"]({ name: "read_live_doc_selection", id: "voice", arguments: {} }, new AbortController().signal);
   assert.deepEqual(voice.selection, presence);
   assert.equal(voice.selectionSessionId, first.sessionId);
-  const context = JSON.parse(bridge["channelContext"]().split("\n")[1]);
+  const context = JSON.parse((await bridge["channelContext"]()).split("\n")[1]);
   assert.deepEqual(context.liveDoc.selection, presence);
 
   await bridge.sendUserPrompt("What am I highlighting?");
