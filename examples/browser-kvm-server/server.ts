@@ -75,12 +75,13 @@ export function createServer() {
   const sessionId = z.string().min(1).max(128).describe("Active browser-kvm channel sessionId returned by channels/open.");
   server.registerTool("browser_get_state", {
     title: "Inspect remote browser",
-    description: "Read live URL, title, controller, recent human and agent pointer activity, and accessibility landmarks.",
+    description: "Read live URL, title, controller, recent human and agent pointer activity, and accessibility landmarks. Controls in view include their center in viewport pixels.",
     inputSchema: z.object({ sessionId }),
     annotations: { readOnlyHint: true },
   }, async ({ sessionId }) => {
     const state = await requireSession(sessionId).inspect();
-    const controls = state.landmarks.map(({ role, name }) => name ? `${role}: ${name}` : role);
+    const controls = state.landmarks.map(({ role, name, x, y }) =>
+      `${role}${name ? `: ${name}` : ""}${x === undefined ? "" : ` at ${x}, ${y}`}`);
     return {
       content: [{ type: "text", text: [`${state.title || "Remote browser"} (${state.url}), control: ${state.controller}.`, ...controls].join("\n") }],
       structuredContent: state,

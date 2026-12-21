@@ -4,11 +4,13 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
-import { FPS, VIEWPORT, viewportPoint, type Command, type Cursor } from "./protocol.js";
+import { FPS, requirePoint, VIEWPORT, viewportPoint, type Command, type Cursor } from "./protocol.js";
 import { managedProcess } from "./process.js";
 
 export type BrowserPage = { url: string; title: string; canGoBack: boolean; canGoForward: boolean };
-export type Landmark = { role: string; name: string };
+export type Landmark = { role: string; name: string; x?: number; y?: number };
+export type Control = { role: string; name: string; x: number; y: number };
+/** The session resolves control names to viewport points before input reaches an engine. */
 export type RawInput = Exclude<Command, { type: "browser:set_control" }>;
 
 export interface BrowserEngine {
@@ -17,6 +19,10 @@ export interface BrowserEngine {
   input(command: RawInput, pointer: Cursor | null): Promise<void>;
   page(): Promise<BrowserPage>;
   landmarks(): Promise<Landmark[]>;
+  /** Finds a visible control by name and scrolls it into view. */
+  locate(name: string, textOnly: boolean): Promise<Control>;
+  /** The field that would receive typed text. */
+  focusedField(): Promise<Control | undefined>;
   close(): Promise<void>;
 }
 
@@ -147,6 +153,49 @@ const selectMenuScript = `{
   document.adoptedStyleSheets.push(sheet);
 }`;
 
+const textRoles = new Set(["textbox", "searchbox", "combobox", "spinbutton"]);
+const controlRoles = new Set([
+  ...textRoles, "link", "button", "listbox", "checkbox", "radio", "tab", "switch", "slider", "option",
+  "menuitem", "menuitemcheckbox", "menuitemradio",
+]);
+
+export function matchControls<T extends { role: string; name: string }>(controls: T[], name: string, textOnly: boolean): T[] {
+  const words = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  // People and models often say "the Name field" for a control named "Name".
+  const wanted = words(name);
+  const short = wanted.replace(/^the /, "").replace(/ (?:text ?box|text field|field|input|box|button|link|menu|dropdown)$/, "");
+  const allowed = controls.filter(({ role }) => (textOnly ? textRoles : controlRoles).has(role));
+  for (const test of [
+    (value: string) => value === wanted, (value: string) => value === short,
+    (value: string) => !!short && ` ${value} `.includes(` ${short} `),
+  ]) {
+    const found = allowed.filter((control) => test(words(control.name)));
+    if (found.length) return found;
+  }
+  return [];
+}
+
+export function missingControl(controls: { role: string; name: string }[], name: string, textOnly: boolean) {
+  const available = controls.filter(({ role, name }) => name && (textOnly ? textRoles : controlRoles).has(role))
+    .slice(0, 12).map((control) => `${control.role} "${control.name.slice(0, 40)}"`);
+  // Many sites hide a field behind a button or link of the same name.
+  const [opener] = textOnly ? matchControls(controls, name, false) : [];
+  if (opener) return new Error(`"${opener.name.slice(0, 60)}" is a ${opener.role}, not a text field. Click it first, then type into the field it opens.`);
+  return new Error(`No ${textOnly ? "text field" : "control"} named "${name.slice(0, 60)}". ${available.length ? `Available: ${available.join(", ")}.` : "None are available on this page."}`);
+}
+
+// Runs in the page. An embedded frame may hold a field that cannot be read from here, so it counts as one.
+const focusedFieldScript = `(() => {
+  let element = document.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  if (!element) return null;
+  const input = element.matches("input:not([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio],[type=range],[type=file],[type=image],[type=color])");
+  if (!(input || element.matches("textarea, iframe") || element.isContentEditable) || element.disabled || element.readOnly) return null;
+  const box = element.getBoundingClientRect();
+  const name = element.getAttribute("aria-label") || element.labels?.[0]?.textContent || element.placeholder || element.title || element.name || "";
+  return { role: "textbox", name: String(name).trim().slice(0, 180), x: box.x + box.width / 2, y: box.y + box.height / 2 };
+})()`;
+
 export async function openChromium(
   executable: string, startUrl: string, signal: AbortSignal,
   onFrame: (frame: Buffer) => void, onPageChange: () => void, onFailure: (message: string) => void,
@@ -264,6 +313,22 @@ export async function openChromium(
         }
       }
     }
+    async function accessibleNodes() {
+      const { nodes } = await send<{
+        nodes: { ignored: boolean; role?: { value: string }; name?: { value: string }; backendDOMNodeId?: number }[];
+      }>("Accessibility.getFullAXTree");
+      return nodes.flatMap(({ ignored, role, name, backendDOMNodeId }) => ignored || !role || backendDOMNodeId === undefined
+        ? [] : [{ role: role.value, name: String(name?.value ?? "").trim().slice(0, 180), node: backendDOMNodeId }]);
+    }
+    /** Center of a control in viewport pixels, or undefined when it is scrolled out of view. */
+    async function center(backendNodeId: number) {
+      const { quads } = await send<{ quads: number[][] }>("DOM.getContentQuads", { backendNodeId });
+      const quad = quads[0];
+      if (!quad) return;
+      const x = Math.round((quad[0] + quad[2] + quad[4] + quad[6]) / 4);
+      const y = Math.round((quad[1] + quad[3] + quad[5] + quad[7]) / 4);
+      if (x >= 0 && y >= 0 && x < VIEWPORT.width && y < VIEWPORT.height) return { x, y };
+    }
     async function keypress(key: string, code?: string, modifiers = 0) {
       const printable = Array.from(key).length === 1;
       const text = modifiers & 7 ? undefined : printable ? key : key === "Enter" ? "\r" : undefined;
@@ -298,7 +363,7 @@ export async function openChromium(
             await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...viewportPoint(command) });
             break;
           case "browser:click": {
-            const point = viewportPoint(command);
+            const point = viewportPoint(requirePoint(command));
             const buttons = { left: 1, right: 2, middle: 4 }[command.button];
             for (let clickCount = 1; clickCount <= command.count; clickCount++) {
               const params = { ...point, button: command.button, clickCount };
@@ -331,11 +396,27 @@ export async function openChromium(
         };
       },
       async landmarks() {
-        const { nodes } = await send<{ nodes: { ignored: boolean; role?: { value: string }; name?: { value: string } }[] }>(
-          "Accessibility.getFullAXTree", { depth: 8 },
-        );
-        return nodes.flatMap(({ ignored, role, name }) => ignored || !role || !accessibleRoles.has(role.value)
-          ? [] : [{ role: role.value, name: String(name?.value ?? "").slice(0, 180) }]).slice(0, 40);
+        const nodes = (await accessibleNodes()).filter(({ role }) => accessibleRoles.has(role)).slice(0, 40);
+        return Promise.all(nodes.map(async ({ role, name, node }) => ({
+          role, name, ...(controlRoles.has(role) ? await center(node).catch(() => undefined) : undefined),
+        })));
+      },
+      async locate(name, textOnly) {
+        const nodes = await accessibleNodes();
+        for (const { role, name: label, node } of matchControls(nodes, name, textOnly)) {
+          try {
+            await send("DOM.scrollIntoViewIfNeeded", { backendNodeId: node });
+            const point = await center(node);
+            if (point) return { role, name: label, ...point };
+          } catch {
+            // Hidden controls have no box. Try the next match.
+          }
+        }
+        throw missingControl(nodes, name, textOnly);
+      },
+      async focusedField() {
+        const { result } = await send<{ result: { value?: Control | null } }>("Runtime.evaluate", { expression: focusedFieldScript, returnByValue: true });
+        return result.value ?? undefined;
       },
       close,
     };

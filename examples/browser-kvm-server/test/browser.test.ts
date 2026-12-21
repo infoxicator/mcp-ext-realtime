@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { matchControls } from "../src/browser-engine.js";
 import { openFallback } from "../src/fallback.js";
 import {
   clientMessageSchema, receiptSchema, serverMessageSchema, VIEWPORT, viewportPoint, type CommandInput,
@@ -24,6 +25,20 @@ test("coordinates map normalized values and explicit CSS pixels to the captured 
   assert.deepEqual(viewportPoint({ x: 1, y: 1, space: "viewport" }), { x: 1, y: 1 });
   assert.deepEqual(viewportPoint({ x: 40, y: 120 }), { x: 40, y: 120 });
   assert.throws(() => viewportPoint({ x: 40, y: 120, space: "normalized" }), /Normalized/);
+});
+
+test("control names match the way people say them", () => {
+  const controls = [
+    { role: "heading", name: "Name" }, { role: "button", name: "Rename" }, { role: "textbox", name: "Full name *" },
+    { role: "textbox", name: "Name" }, { role: "button", name: "Reserve room" }, { role: "link", name: "Reserve room later" },
+  ];
+  const first = (name: string, textOnly = false) => matchControls(controls, name, textOnly)[0];
+  assert.equal(first("name", true), controls[3]);
+  assert.equal(first("the Name field", true), controls[3]);
+  assert.equal(first("full name", true), controls[2]);
+  assert.equal(first("Reserve room button"), controls[4]);
+  assert.equal(first("Reserve room", true), undefined);
+  assert.equal(first("field", true), undefined);
 });
 
 test("offline renderer redraws a deterministic canvas and accepts a booking", async () => {

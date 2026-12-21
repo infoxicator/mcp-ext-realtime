@@ -1,12 +1,16 @@
 import { type RtpPacket } from "werift";
-import { findChromium, openChromium, type BrowserEngine } from "./browser-engine.js";
+import { findChromium, openChromium, type BrowserEngine, type Control } from "./browser-engine.js";
 import { openFallback } from "./fallback.js";
 import {
-  clientMessageSchema, VIEWPORT, viewportPoint, type BrowserState, type Command, type Receipt,
+  clientMessageSchema, requirePoint, VIEWPORT, viewportPoint, type BrowserState, type Command, type Receipt,
 } from "./protocol.js";
 import { encodeVideo } from "./video.js";
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+const clampToViewport = ({ x, y }: { x: number; y: number }) => ({
+  x: Math.min(VIEWPORT.width, Math.max(0, x)), y: Math.min(VIEWPORT.height, Math.max(0, y)),
+});
 
 export class BrowserSession {
   private readonly runtime = new AbortController();
@@ -141,7 +145,36 @@ export class BrowserSession {
     return action;
   }
 
+  private async click(engine: BrowserEngine, command: Extract<Command, { type: "browser:click" }>) {
+    const point = viewportPoint(requirePoint(command));
+    await engine.input(command, null);
+    const cursor = { ...point, timestamp: Date.now() };
+    this.state[command.actor === "human" ? "humanCursor" : "agentCursor"] = cursor;
+    this.state[command.actor === "human" ? "humanClick" : "agentClick"] = cursor;
+  }
+
+  private async type(engine: BrowserEngine, command: Extract<Command, { type: "browser:type" }>): Promise<Control | undefined> {
+    const { actor, target, x, y } = command;
+    if (target !== undefined || x !== undefined || y !== undefined) {
+      const point = target === undefined ? requirePoint(command) : { ...await engine.locate(target, true), space: "viewport" as const };
+      await this.click(engine, { type: "browser:click", actor, x: point.x, y: point.y, space: point.space, button: "left", count: 1 });
+    }
+    const field = await engine.focusedField();
+    // Chrome accepts text with nothing focused and drops it, which would look like success.
+    if (!field && command.text) {
+      const fields = (await engine.landmarks()).filter(({ role }) => role === "textbox" || role === "searchbox").map(({ name }) => `"${name}"`);
+      throw new Error(`No text field is focused, so nothing was typed. ${fields.length ? `Set target to one of: ${fields.join(", ")}.` : "This page shows no text fields."}`);
+    }
+    if (field && actor === "agent") {
+      this.state.agentCursor = { ...viewportPoint({ ...clampToViewport(field), space: "viewport" }), timestamp: Date.now() };
+      this.sendState();
+    }
+    await engine.input(command, null);
+    return field;
+  }
+
   private async execute(command: Command): Promise<Receipt> {
+    let control: Control | undefined;
     try {
       const timestamp = Date.now();
       if (this.runtime.signal.aborted) throw new Error(this.state.error ?? "Browser session closed.");
@@ -161,13 +194,21 @@ export class BrowserSession {
           return this.receipt(command);
         }
 
-        await engine.input(command, this.state[cursor]);
+        if (command.type === "browser:click") {
+          if (command.target !== undefined) {
+            control = await engine.locate(command.target, false);
+            command = { ...command, x: control.x, y: control.y, space: "viewport" };
+          }
+          await this.click(engine, command);
+        } else if (command.type === "browser:type") control = await this.type(engine, command);
+        else await engine.input(command, this.state[cursor]);
         this.runtime.signal.throwIfAborted();
         if (command.actor === "human" && this.state.controller === "agent") this.state.controller = "human";
-        if (command.type === "browser:click" || command.type === "browser:move") {
-          const point = { ...viewportPoint(command), timestamp };
-          this.state[cursor] = point;
-          if (command.type === "browser:click") this.state[command.actor === "human" ? "humanClick" : "agentClick"] = point;
+        if (command.type === "browser:move") this.state[cursor] = { ...viewportPoint(command), timestamp };
+        // The agent has no physical pointer, so show where its scrolling lands.
+        if (command.type === "browser:scroll" && command.actor === "agent") {
+          const point = command.x === undefined ? this.state.agentCursor ?? { x: VIEWPORT.width / 2, y: VIEWPORT.height / 2 } : viewportPoint(requirePoint(command));
+          this.state.agentCursor = { x: point.x, y: point.y, timestamp };
         }
         if (["browser:navigate", "browser:back", "browser:forward", "browser:reload"].includes(command.type)) {
           await this.refreshPage().catch(() => {});
@@ -175,16 +216,17 @@ export class BrowserSession {
       }
       this.state.lastInput = { type: command.type, actor: command.actor, timestamp };
       this.sendState();
-      return this.receipt(command);
+      return this.receipt(command, undefined, control);
     } catch (error) {
       return this.receipt(command, messageOf(error));
     }
   }
 
-  private receipt(command: Command, error?: string): Receipt {
+  private receipt(command: Command, error?: string, control?: Control): Receipt {
     const receipt: Receipt = {
       type: "browser:action_receipt", id: command.id, action: command.type, actor: command.actor,
-      ok: error === undefined, error: error?.slice(0, 300), timestamp: Date.now(),
+      ok: error === undefined, error: error?.slice(0, 700), timestamp: Date.now(),
+      ...(control && { control: { role: control.role, name: control.name } }),
     };
     this.publish(receipt);
     return receipt;
