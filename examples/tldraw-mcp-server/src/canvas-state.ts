@@ -1,0 +1,210 @@
+import { createTLSchema, type TLShape } from "@tldraw/tlschema";
+import { getIndexAbove, type IndexKey } from "@tldraw/utils";
+import {
+  applyRecordEdit, clientMessage, editedId, isDrawingShape, PAGE_ID,
+  type Action, type CanvasEvent, type CanvasRecord, type Presence,
+} from "./canvas-protocol.js";
+import { createFocusedShape, describeShape, nativeId, patchFocusedShape } from "./focused-shapes.js";
+
+const schema = createTLSchema();
+type Records = Map<CanvasRecord["id"], CanvasRecord>;
+type Send = (event: CanvasEvent) => void;
+type Source = { actor: Presence["actor"]; sessionId?: string; changeId?: string };
+
+export class CanvasState {
+  private records: Records = new Map();
+  private revision = 0;
+  private readonly clients = new Map<string, Send>();
+  private readonly presence = new Map<string, Presence>();
+
+  connect(sessionId: string, send: Send): void {
+    this.clients.set(sessionId, send);
+    send(this.snapshot());
+  }
+
+  disconnect(sessionId: string): void {
+    this.clients.delete(sessionId);
+    for (const actor of ["human", "agent"] as const) {
+      if (this.presence.delete(`${actor}:${sessionId}`)) {
+        this.broadcast({ type: "tldraw:presence", actor, sessionId, cursor: null, selectedIds: [] });
+      }
+    }
+  }
+
+  inspect(ids?: string[]) {
+    const filter = ids && new Set(ids.map(nativeId));
+    const shapes = Array.from(this.records.values())
+      .filter((record): record is TLShape => record.typeName === "shape" && (!filter || filter.has(record.id)))
+      .map(describeShape);
+    return { revision: this.revision, shapes };
+  }
+
+  apply(actions: Action[], source: Source = { actor: "agent" }) {
+    const next = new Map(this.records);
+    for (const action of actions) {
+      const id = nativeId(action.shapeId);
+      const current = next.get(id);
+      switch (action.op) {
+        case "create": {
+          if (current) throw new Error(`Shape "${action.shapeId}" already exists`);
+          let last: IndexKey | undefined;
+          for (const record of next.values()) {
+            if (record.typeName === "shape" && record.parentId === PAGE_ID && (!last || record.index > last)) {
+              last = record.index;
+            }
+          }
+          next.set(id, createFocusedShape(action, getIndexAbove(last)));
+          break;
+        }
+        case "update":
+          if (current?.typeName !== "shape") throw new Error(`Unknown shape "${action.shapeId}"`);
+          next.set(id, patchFocusedShape(current, action));
+          break;
+        case "delete":
+          next.delete(id);
+          removeDependents(next, new Set([id]));
+          break;
+      }
+    }
+    return this.commit(next, source);
+  }
+
+  receive(sessionId: string, payload: unknown): void {
+    const send = this.clients.get(sessionId);
+    if (!send) return;
+    const parsed = clientMessage.safeParse(payload);
+    if (!parsed.success) {
+      const changeId = payload && typeof payload === "object" && "changeId" in payload &&
+        typeof payload.changeId === "string" ? payload.changeId.slice(0, 100) : undefined;
+      send({ type: "tldraw:error", message: "Invalid tldraw channel message", changeId });
+      return;
+    }
+    const message = parsed.data;
+    const changeId = "changeId" in message ? message.changeId : undefined;
+    try {
+      switch (message.type) {
+        case "tldraw:sync":
+          send(this.snapshot());
+          break;
+        case "tldraw:apply_ops":
+        case "tldraw:exec":
+          this.apply(message.actions, { actor: "agent", sessionId, changeId });
+          break;
+        case "tldraw:clear":
+          this.commit(new Map(), { actor: "agent", sessionId, changeId });
+          break;
+        case "tldraw:diff": {
+          const next = new Map(this.records);
+          const removed = new Set<CanvasRecord["id"]>();
+          for (const edit of message.edits) {
+            const id = editedId(edit);
+            const current = next.get(id);
+            // A delayed edit cannot bring back a shape another peer deleted.
+            const record = applyRecordEdit(current, edit);
+            if (record) {
+              next.set(id, record);
+              removed.delete(id);
+            } else if (edit.op === "remove") {
+              next.delete(id);
+              removed.add(id);
+            }
+          }
+          removeDependents(next, removed);
+          this.commit(next, { actor: "human", sessionId, changeId });
+          break;
+        }
+        case "tldraw:presence":
+          this.setPresence({
+            actor: "human", sessionId, cursor: message.cursor,
+            selectedIds: message.selectedIds.filter((id) => this.records.get(id as CanvasRecord["id"])?.typeName === "shape"),
+          });
+          break;
+        case "tldraw:cursor":
+          this.setPresence({ actor: "agent", sessionId, cursor: message.cursor, selectedIds: [] });
+          break;
+      }
+    } catch (error) {
+      send({ type: "tldraw:error", changeId, message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  private snapshot(): CanvasEvent {
+    return { type: "tldraw:snapshot", revision: this.revision, records: [...this.records.values()], presence: [...this.presence.values()] };
+  }
+
+  private commit(next: Records, source: Source) {
+    const upserts = [...next.values()].filter((record) => this.records.get(record.id) !== record);
+    const removes = [...this.records.keys()].filter((id) => !next.has(id));
+    for (const record of upserts) {
+      if (record.typeName === "shape") {
+        schema.types.shape.validate(record);
+        if (!isDrawingShape(record)) throw new Error("Shared media and embeds are disabled in this canvas");
+        validateParent(next, record);
+      } else {
+        schema.types.binding.validate(record);
+        validateBinding(next, record);
+      }
+      const previous = this.records.get(record.id);
+      if (previous && (previous.type !== record.type || previous.typeName !== record.typeName)) {
+        throw new Error(`Cannot change the record type of "${record.id}"`);
+      }
+    }
+    this.records = next;
+    if (upserts.length || removes.length) this.revision++;
+    const patch = { type: "tldraw:patch", revision: this.revision, upserts, removes, ...source } as const;
+    this.broadcast(patch);
+    return patch;
+  }
+
+  private setPresence(presence: Presence): void {
+    const key = `${presence.actor}:${presence.sessionId}`;
+    if (presence.cursor || presence.selectedIds.length) this.presence.set(key, presence);
+    else this.presence.delete(key);
+    this.broadcast({ type: "tldraw:presence", ...presence });
+  }
+
+  private broadcast(event: CanvasEvent): void {
+    for (const send of this.clients.values()) send(event);
+  }
+}
+
+function removeDependents(records: Records, removed: Set<CanvasRecord["id"]>): void {
+  if (!removed.size) return;
+  const children = new Map<string, CanvasRecord["id"][]>();
+  for (const record of records.values()) {
+    if (record.typeName !== "shape") continue;
+    const siblings = children.get(record.parentId) ?? [];
+    siblings.push(record.id);
+    children.set(record.parentId, siblings);
+  }
+  for (const id of removed) {
+    records.delete(id);
+    for (const child of children.get(id) ?? []) removed.add(child);
+  }
+  for (const record of records.values()) {
+    if (record.typeName === "binding" && (removed.has(record.fromId) || removed.has(record.toId))) {
+      records.delete(record.id);
+    }
+  }
+}
+
+function validateParent(records: Records, shape: TLShape): void {
+  const ancestors = new Set([shape.id]);
+  let parentId = shape.parentId;
+  while (parentId !== PAGE_ID) {
+    const parent = records.get(parentId as CanvasRecord["id"]);
+    if (parent?.typeName !== "shape" || !["frame", "group"].includes(parent.type) || ancestors.has(parent.id)) {
+      throw new Error(`Invalid parent of "${shape.id}"`);
+    }
+    ancestors.add(parent.id);
+    parentId = parent.parentId;
+  }
+}
+
+function validateBinding(records: Records, binding: Extract<CanvasRecord, { typeName: "binding" }>): void {
+  const from = records.get(binding.fromId);
+  const to = records.get(binding.toId);
+  if (from?.typeName !== "shape" || from.type !== "arrow" || to?.typeName !== "shape" || from.id === to.id) {
+    throw new Error(`Invalid arrow binding "${binding.id}"`);
+  }
+}

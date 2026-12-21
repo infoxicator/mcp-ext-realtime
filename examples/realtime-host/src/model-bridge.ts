@@ -35,6 +35,7 @@ export type ModelProviderKind = keyof typeof modelModes;
 type Transport = "websocket" | "webrtc";
 type JsonObject = Record<string, unknown>;
 type AgentWork = { controller: AbortController; automatic: boolean };
+type TldrawShape = { id: string; type: unknown; parentId: unknown; x: number; y: number; props?: JsonObject };
 export const SECURITY_CAM_PROMPT = "Connect to my security cam feed and tell me what you see.";
 
 const AGENT_INSTRUCTIONS = [
@@ -222,6 +223,8 @@ function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
 
 /** Shares host-owned MCP sessions with the sandboxed app and the selected model. */
 export class LiveModelBridge {
+  private readonly tldrawShapes = new Map<string, TldrawShape>();
+  private readonly tldrawSelections = new Map<string, string[]>();
   private provider: ModelProviderKind = "mock-astra";
   private apiKey = "";
   private model = "";
@@ -389,6 +392,7 @@ export class LiveModelBridge {
       }),
     );
     // A fast WebSocket server can send its first snapshot before listeners are attached.
+    if (this.clientMessageTypes.has("tldraw:sync")) session.send({ type: "tldraw:sync" }, "model");
     if (this.provider !== "mock-astra") {
       if (this.clientMessageTypes.has("board:sync")) session.send({ type: "board:sync" }, "model");
       if (this.clientMessageTypes.has("ops:sync")) session.send({ type: "ops:sync" }, "model");
@@ -399,6 +403,7 @@ export class LiveModelBridge {
   }
 
   private isCollabBoardChannel(): boolean {
+    if (this.clientMessageTypes.has("tldraw:sync")) return false;
     if (this.clientMessageTypes.has("shape:upsert") && this.clientMessageTypes.has("cursor:move")) {
       return true;
     }
@@ -429,6 +434,11 @@ export class LiveModelBridge {
   private handleChannelPayload(payload: unknown): void {
     if (!this.session || typeof payload !== "object" || payload === null) return;
     const msg = payload as Record<string, any>;
+
+    if (this.clientMessageTypes.has("tldraw:sync")) {
+      this.handleTldrawEvent(msg);
+      return;
+    }
 
     if (msg.type === "telemetry:tick" || msg.type === "ops:telemetry") this.lastTelemetry = msg;
     else if (!["cursor:move", "collab:metrics", "board:snapshot", "scene:state"].includes(msg.type)) {
@@ -583,6 +593,46 @@ export class LiveModelBridge {
       }
       default:
         return;
+    }
+  }
+
+  private handleTldrawEvent(message: JsonObject): void {
+    if (message.type === "tldraw:presence") {
+      if (message.actor === "human" && typeof message.sessionId === "string" && Array.isArray(message.selectedIds)) {
+        const selected = message.selectedIds.filter((id): id is string => typeof id === "string");
+        if (selected.length) this.tldrawSelections.set(message.sessionId, selected);
+        else this.tldrawSelections.delete(message.sessionId);
+      }
+      return;
+    }
+    if (message.type === "tldraw:error" && typeof message.message === "string") {
+      this.append("system", message.message);
+      return;
+    }
+    const snapshot = message.type === "tldraw:snapshot";
+    if (!snapshot && message.type !== "tldraw:patch") return;
+    if (snapshot) {
+      this.tldrawShapes.clear();
+      this.tldrawSelections.clear();
+      if (Array.isArray(message.presence)) {
+        for (const presence of message.presence) {
+          this.handleTldrawEvent({ ...presence, type: "tldraw:presence" });
+        }
+      }
+    }
+    if (Array.isArray(message.removes)) {
+      for (const id of message.removes) this.tldrawShapes.delete(id);
+    }
+    const records = snapshot ? message.records : message.upserts;
+    if (!Array.isArray(records)) return;
+    const added = [];
+    for (const record of records) {
+      if (record?.typeName !== "shape" || typeof record.id !== "string") continue;
+      if (!this.tldrawShapes.has(record.id)) added.push(record.id);
+      this.tldrawShapes.set(record.id, record);
+    }
+    if (!snapshot && message.actor === "human" && added.length) {
+      this.scheduleAutomaticTurn(`The human added tldraw shapes ${added.join(", ")}.`);
     }
   }
 
@@ -1052,6 +1102,13 @@ export class LiveModelBridge {
       board: this.isCollabBoardChannel()
         ? { nodes: [...this.boardNodes.values()], edges: [...this.boardEdges.values()] }
         : undefined,
+      tldraw: this.clientMessageTypes.has("tldraw:sync") ? {
+        selectedIds: [...new Set([...this.tldrawSelections.values()].flat())].filter((id) => this.tldrawShapes.has(id)),
+        shapes: [...this.tldrawShapes.values()].map(({ id, type, parentId, x, y, props }) => ({
+          id, type, parentId, x, y, geo: props?.geo, w: props?.w, h: props?.h,
+          color: props?.color, text: props?.richText && JSON.stringify(props.richText).slice(0, 400),
+        })),
+      } : undefined,
       recentEvents: this.recentEvents,
     };
     return `Current host channel data:\n${JSON.stringify(context).slice(0, 10_000)}`;
@@ -1228,6 +1285,23 @@ export class LiveModelBridge {
     if (!this.session) return;
     const lower = prompt.toLowerCase();
 
+    if (this.clientMessageTypes.has("tldraw:sync")) {
+      if (/\b(add|create|draw)\b.*\b(sticky )?note\b/.test(lower)) {
+        const shapeId = `mock-${crypto.randomUUID()}`;
+        const offset = 96 + 32 * (this.tldrawShapes.size % 8);
+        const text = prompt.match(/[‘“"']([^’”"']+)[’”"']/)?.[1]?.slice(0, 4000) ?? "Agent was here";
+        this.sendModelAction({ type: "tldraw:cursor", cursor: { x: offset, y: offset } });
+        this.sendModelAction({
+          type: "tldraw:apply_ops",
+          actions: [{ op: "create", _type: "note", shapeId, x: offset, y: offset, color: "violet", text }],
+        });
+        this.append("model", "I sent a sticky note and cursor position to the live tldraw canvas.");
+      } else {
+        this.append("model", `The live tldraw canvas has ${this.tldrawShapes.size} shapes. Ask me to add a sticky note.`);
+      }
+      return;
+    }
+
     if (this.isCollabBoardChannel()) {
       this.enqueueBoardPrompt(prompt);
       return;
@@ -1300,6 +1374,8 @@ export class LiveModelBridge {
     this.boardPromptQueue.length = 0;
     this.boardNodes.clear();
     this.boardEdges.clear();
+    this.tldrawShapes.clear();
+    this.tldrawSelections.clear();
     this.boardLastReaction.clear();
     this.boardAgentEnabled = true;
     this.recentEvents = [];

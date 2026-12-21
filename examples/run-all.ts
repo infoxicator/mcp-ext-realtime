@@ -43,6 +43,13 @@ const DEMO_TARGETS: DemoTarget[] = [
     url: "http://localhost:3104/mcp",
     filter: "@mcp-realtime/nasa-video-server",
   },
+  {
+    name: "tldraw-mcp-server",
+    dir: path.join(__dirname, "tldraw-mcp-server"),
+    port: 3107,
+    url: "http://localhost:3107/mcp",
+    filter: "@mcp-realtime/tldraw-mcp-server",
+  },
 ];
 
 function isImplemented(target: DemoTarget): boolean {
