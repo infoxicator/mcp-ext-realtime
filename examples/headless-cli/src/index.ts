@@ -68,16 +68,22 @@ async function runHeadlessWebRTC(
 
   const iceServers = (target.iceServers ?? []).flatMap((entry) => {
     const urls = Array.isArray(entry.urls) ? entry.urls : [entry.urls];
-    return urls.map((url) => ({
-      urls: url,
-      ...(entry.username ? { username: entry.username } : {}),
-      ...(entry.credential ? { credential: entry.credential } : {}),
-    }));
+    return urls
+      .filter((rawUrl) => !rawUrl.startsWith("turns:"))
+      .map((rawUrl) => rawUrl.split("?")[0])
+      .filter((url) => url.startsWith("stun:") || url.startsWith("turn:"))
+      .map((url) => ({
+        urls: url,
+        ...(entry.username ? { username: entry.username } : {}),
+        ...(entry.credential ? { credential: entry.credential } : {}),
+      }));
   });
+  const hasTurn = iceServers.some((s) => s.urls.startsWith("turn:"));
 
   const pc = new RTCPeerConnection({
     codecs: { video: [useVP8()] },
     iceServers,
+    forceTurnTCP: false,
     bundlePolicy: "max-bundle",
   });
 
@@ -112,11 +118,16 @@ async function runHeadlessWebRTC(
     });
   }
 
+  const rawOfferSdp = pc.localDescription!.sdp;
+  const offerSdp = hasTurn && /\styp (?:srflx|relay)\b/.test(rawOfferSdp)
+    ? rawOfferSdp.split(/\r?\n/).filter((l) => !/^a=candidate:.*\styp host\b/.test(l)).join("\r\n")
+    : rawOfferSdp;
+
   const opened = await openChannel(client, {
     channelId: target.id,
     transport: "webrtc",
     params: target.defaultParams,
-    offerSdp: pc.localDescription!.sdp,
+    offerSdp,
     dataChannelLabel: label,
   });
 
@@ -125,7 +136,10 @@ async function runHeadlessWebRTC(
     throw new Error(`Expected webrtc open result, got ${opened.transport}`);
   }
 
-  await pc.setRemoteDescription({ type: "answer", sdp: opened.answerSdp });
+  const answerSdp = hasTurn && /\styp (?:srflx|relay)\b/.test(opened.answerSdp)
+    ? opened.answerSdp.split(/\r?\n/).filter((l) => !/^a=candidate:.*\styp host\b/.test(l)).join("\r\n")
+    : opened.answerSdp;
+  await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
   console.log(`[headless-cli] WebRTC negotiated! sessionId=${opened.sessionId}`);
 
   const statsTimer = setInterval(() => {

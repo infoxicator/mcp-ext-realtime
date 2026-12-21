@@ -190,6 +190,22 @@ export async function resolveServerWebRtcConfig(): Promise<ServerWebRtcConfig> {
 }
 
 /**
+ * Strips private `typ host` ICE candidates when TURN relay is active and public (`srflx`/`relay`)
+ * candidates are present. Prevents `werift`'s `TurnProtocol` from getting poisoned by `403 Forbidden`
+ * errors when Cloudflare/coturn TURN servers reject `CreatePermission`/`ChannelBind` for RFC1918
+ * or container-private IPs (e.g. `10.0.0.1`, `192.168.x.x`, `fd00::`, `.local`).
+ */
+export function sanitizeSdpForRemoteTurn(sdp: string, hasTurn: boolean): string {
+  if (!hasTurn) return sdp;
+  const lines = sdp.split(/\r?\n/);
+  const hasPublicCandidate = lines.some(
+    (line) => /^a=candidate:/.test(line) && /\styp (?:srflx|relay|prflx)\b/.test(line),
+  );
+  if (!hasPublicCandidate) return sdp;
+  return lines.filter((line) => !/^a=candidate:.*\styp host\b/.test(line)).join("\r\n");
+}
+
+/**
  * Waits briefly for `werift` ICE gathering to finish when remote STUN/TURN servers are configured,
  * ensuring the returned SDP answer includes `srflx` / `relay` candidates for NAT traversal.
  */

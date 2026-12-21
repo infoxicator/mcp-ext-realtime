@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   resolveServerWebRtcConfig,
+  sanitizeSdpForRemoteTurn,
   waitForWeriftIceGathering,
   type WebRTCOpenContext,
   type WebRTCOpenResponse,
@@ -218,7 +219,9 @@ export async function openCamera(
   });
 
   try {
-    await peer.setRemoteDescription({ type: "offer", sdp: context.offerSdp });
+    const hasTurn = webrtcConfig.iceServers.some((s) => s.urls.startsWith("turn:"));
+    const offerSdp = sanitizeSdpForRemoteTurn(context.offerSdp, hasTurn);
+    await peer.setRemoteDescription({ type: "offer", sdp: offerSdp });
     if (!transceiver.codecs.some((codec) => codec.mimeType.toLowerCase() === "video/vp8") || !peer.sctpTransport) {
       throw new Error("The WebRTC offer must include VP8 video and a DataChannel.");
     }
@@ -226,7 +229,8 @@ export async function openCamera(
     if (webrtcConfig.iceServers.length > 0) {
       await waitForWeriftIceGathering(peer, 1500);
     }
-    const answerSdp = peer.localDescription?.sdp;
+    const rawAnswerSdp = peer.localDescription?.sdp;
+    const answerSdp = rawAnswerSdp ? sanitizeSdpForRemoteTurn(rawAnswerSdp, hasTurn) : undefined;
     if (closed || !answerSdp || transceiver.currentDirection !== "sendonly") {
       throw new Error("The WebRTC offer must accept outgoing camera video.");
     }

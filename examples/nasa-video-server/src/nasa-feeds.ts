@@ -141,7 +141,7 @@ function configuredSource(): NasaSource | undefined {
 
 const youtubeSource = cached(async (): Promise<NasaSource> => {
   const { stdout } = await exec("yt-dlp", [
-    "--no-playlist", "--match-filter", "is_live", "--socket-timeout", "8",
+    "--js-runtimes", "node", "--no-playlist", "--match-filter", "is_live", "--socket-timeout", "8",
     "-f", "best[protocol^=m3u8][height<=720]/best[protocol^=m3u8]",
     "--print", "%(title)s", "--print", "%(url)s", NASA_LIVE,
   ], { timeout: 15_000, killSignal: "SIGKILL" });
