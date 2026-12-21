@@ -72,10 +72,10 @@ hostApp.post("/api/agent/turn", async (req, res) => {
   try {
     res.json(await runAgentTurn(request, apiKey));
   } catch (err) {
-    const status = err instanceof Error && /^Upstream HTTP \d{3}$/.test(err.message)
+    const detail = err instanceof Error && /^Upstream HTTP \d{3}/.test(err.message)
       ? ` (${err.message})`
       : "";
-    res.status(502).json({ error: `${provider.label} agent request failed${status}. Check the API key and model ID.` });
+    res.status(502).json({ error: `${provider.label} agent request failed${detail}.` });
   }
 });
 

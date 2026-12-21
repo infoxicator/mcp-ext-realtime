@@ -7,7 +7,7 @@ import {
   type AgentTurnResult,
 } from "./src/agent-protocol";
 
-async function postJson<T>(url: string, headers: Record<string, string>, body: unknown): Promise<T> {
+async function postJson<T>(url: string, headers: Record<string, string>, body: unknown, redact?: string): Promise<T> {
   const response = await fetch(url, {
     method: "POST",
     headers: { ...headers, "Content-Type": "application/json" },
@@ -15,73 +15,137 @@ async function postJson<T>(url: string, headers: Record<string, string>, body: u
     signal: AbortSignal.timeout(45_000),
   });
   if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`Upstream HTTP ${response.status}`);
+    const errBody = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+    const rawDetail = typeof errBody?.error?.message === "string" ? errBody.error.message : "";
+    const detail = (redact ? rawDetail.replaceAll(redact, "[redacted]") : rawDetail).slice(0, 280);
+    throw new Error(`Upstream HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
   }
   return response.json() as Promise<T>;
 }
 
-interface OpenAIReply {
-  choices: Array<{
-    message: {
-      content: string | null;
-      tool_calls?: Array<{ type: string; id: string; function: { name: string; arguments: string } }>;
-    };
-  }>;
+interface OpenAIResponsesReply {
+  output_text?: string;
+  output?: Array<
+    | {
+        type: "message";
+        content?: Array<{ type?: string; text?: string }>;
+      }
+    | {
+        type: "function_call";
+        call_id?: string;
+        id?: string;
+        name?: string;
+        arguments?: string;
+      }
+    | { type: string }
+  >;
 }
 
+type OpenAIInputPart =
+  | { type: "input_text"; text: string }
+  | { type: "input_image"; image_url: string };
+
+type OpenAIInputItem =
+  | { type: "message"; role: "user"; content: OpenAIInputPart[] }
+  | { type: "message"; role: "assistant"; content: Array<{ type: "output_text"; text: string }> }
+  | { type: "function_call"; call_id: string; name: string; arguments: string }
+  | { type: "function_call_output"; call_id: string; output: string };
+
 async function openAITurn(request: AgentTurnRequest, apiKey: string, model: string): Promise<AgentTurnResult> {
-  const messages: Array<Record<string, unknown>> = [
-    { role: "system", content: request.systemPrompt },
-    ...request.messages.map((message) => {
-      if (message.role === "tool") {
-        return { role: "tool", tool_call_id: message.toolCallId, content: message.content };
-      }
-      if (message.role === "user" || !message.toolCalls?.length) {
-        return { role: message.role, content: message.content };
-      }
-      return {
+  const input: OpenAIInputItem[] = [];
+  for (const message of request.messages) {
+    if (message.role === "tool") {
+      input.push({
+        type: "function_call_output",
+        call_id: message.toolCallId,
+        output: message.content,
+      });
+      continue;
+    }
+    if (message.role === "user") {
+      input.push({
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: message.content }],
+      });
+      continue;
+    }
+    if (message.content) {
+      input.push({
+        type: "message",
         role: "assistant",
-        content: message.content || null,
-        tool_calls: message.toolCalls.map((call) => ({
-          type: "function",
-          id: call.id,
-          function: { name: call.name, arguments: JSON.stringify(call.arguments) },
-        })),
-      };
-    }),
-  ];
-  if (request.channelContext || request.imageBase64) {
-    const latest = messages.at(-1);
-    const text = latest?.role === "user" ? latest.content : "";
-    const content = [
-      { type: "text", text: [text, request.channelContext].filter(Boolean).join("\n\n") || "Current camera frame." },
-      ...(request.imageBase64 ? [{
-        type: "image_url",
-        image_url: { url: `data:image/jpeg;base64,${request.imageBase64}` },
-      }] : []),
-    ];
-    if (latest?.role === "user") latest.content = content;
-    else messages.push({ role: "user", content });
+        content: [{ type: "output_text", text: message.content }],
+      });
+    }
+    for (const call of message.toolCalls ?? []) {
+      input.push({
+        type: "function_call",
+        call_id: call.id,
+        name: call.name,
+        arguments: JSON.stringify(call.arguments),
+      });
+    }
   }
-  const response = await postJson<OpenAIReply>(
-    "https://api.openai.com/v1/chat/completions",
+
+  if (request.channelContext || request.imageBase64) {
+    const contextParts: OpenAIInputPart[] = [];
+    if (request.channelContext) contextParts.push({ type: "input_text", text: request.channelContext });
+    else if (request.imageBase64) contextParts.push({ type: "input_text", text: "Current camera frame." });
+    if (request.imageBase64) {
+      contextParts.push({
+        type: "input_image",
+        image_url: `data:image/jpeg;base64,${request.imageBase64}`,
+      });
+    }
+    const latest = input.at(-1);
+    if (latest?.type === "message" && latest.role === "user") {
+      latest.content.push(...contextParts);
+    } else {
+      input.push({ type: "message", role: "user", content: contextParts });
+    }
+  }
+
+  const response = await postJson<OpenAIResponsesReply>(
+    "https://api.openai.com/v1/responses",
     { Authorization: `Bearer ${apiKey}` },
     {
       model,
-      messages,
-      tools: request.tools.length ? request.tools.map((tool) => ({ type: "function", function: tool })) : undefined,
+      instructions: request.systemPrompt,
+      input,
+      tools: request.tools.length
+        ? request.tools.map((tool) => ({
+            type: "function",
+            name: tool.name,
+            description: tool.description,
+            parameters: tool.parameters,
+            strict: false,
+          }))
+        : undefined,
     },
+    apiKey,
   );
-  const message = response.choices[0]?.message;
-  if (!message) throw new Error("No response from OpenAI");
+
+  const output = response.output ?? [];
+  const textParts: string[] = [];
+  const toolCalls: AgentTurnResult["toolCalls"] = [];
+  for (const item of output) {
+    if (item.type === "message" && "content" in item && Array.isArray(item.content)) {
+      for (const part of item.content) {
+        if ((part.type === "output_text" || part.type === "text") && typeof part.text === "string") {
+          textParts.push(part.text);
+        }
+      }
+    } else if (item.type === "function_call" && "name" in item && typeof item.name === "string") {
+      toolCalls.push({
+        id: item.call_id || item.id || randomUUID(),
+        name: item.name,
+        arguments: functionArguments(item.arguments ?? "{}"),
+      });
+    }
+  }
   return {
-    text: message.content ?? "",
-    toolCalls: (message.tool_calls ?? []).filter((call) => call.type === "function").map((call) => ({
-      id: call.id,
-      name: call.function.name,
-      arguments: functionArguments(call.function.arguments),
-    })),
+    text: textParts.join("\n") || response.output_text || "",
+    toolCalls,
   };
 }
 
@@ -136,6 +200,7 @@ async function anthropicTurn(request: AgentTurnRequest, apiKey: string, model: s
         name, description, input_schema: parameters,
       })) : undefined,
     },
+    apiKey,
   );
   return {
     text: response.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n"),
