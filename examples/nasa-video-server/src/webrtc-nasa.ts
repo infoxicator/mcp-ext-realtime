@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  getServerWebRtcConfig,
+  resolveServerWebRtcConfig,
   waitForWeriftIceGathering,
   type WebRTCOpenContext,
   type WebRTCOpenResponse,
@@ -43,10 +43,11 @@ export async function openNasa(
     timestamp: Date.now(),
   };
 
-  const webrtcConfig = getServerWebRtcConfig();
+  const webrtcConfig = await resolveServerWebRtcConfig();
   const peer = new RTCPeerConnection({
     codecs: { video: [useVP8()] },
     iceServers: webrtcConfig.iceServers,
+    iceTransportPolicy: webrtcConfig.iceTransportPolicy,
     icePortRange: webrtcConfig.icePortRange,
     iceAdditionalHostAddresses: webrtcConfig.iceAdditionalHostAddresses,
     forceTurnTCP: webrtcConfig.forceTurnTCP,

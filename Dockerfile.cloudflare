@@ -1,0 +1,56 @@
+# Shared linux/amd64 container image for Cloudflare Containers hosting all 3 live-video
+# stateless 2026-07-28 MCP servers (nasa-video-server, tokyo-traffic-server, watering-hole-server).
+# Select which server runs at container startup via the `SERVER_DIR` environment variable.
+
+FROM node:22-bookworm-slim
+
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      ffmpeg \
+      python3 \
+      unzip \
+    && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
+    && chmod a+rx /usr/local/bin/yt-dlp \
+    && rm -rf /var/lib/apt/lists/* \
+    && corepack enable
+
+WORKDIR /app
+
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
+COPY packages/ext-channels/package.json packages/ext-channels/package.json
+COPY examples/nasa-video-server/package.json examples/nasa-video-server/package.json
+COPY examples/tokyo-traffic-server/package.json examples/tokyo-traffic-server/package.json
+COPY examples/watering-hole-server/package.json examples/watering-hole-server/package.json
+
+RUN pnpm install \
+      --filter "@mcp-realtime/ext-channels" \
+      --filter "@mcp-realtime/nasa-video-server" \
+      --filter "@mcp-realtime/tokyo-traffic-server" \
+      --filter "@mcp-realtime/watering-hole-server" \
+      --no-frozen-lockfile \
+      --config.minimum-release-age=0 \
+      --config.strict-dep-builds=false
+
+COPY packages/ext-channels packages/ext-channels
+COPY examples/nasa-video-server examples/nasa-video-server
+COPY examples/tokyo-traffic-server examples/tokyo-traffic-server
+COPY examples/watering-hole-server examples/watering-hole-server
+
+RUN pnpm --filter "@mcp-realtime/ext-channels" build \
+ && pnpm --filter "@mcp-realtime/nasa-video-server" build \
+ && pnpm --filter "@mcp-realtime/tokyo-traffic-server" build \
+ && pnpm --filter "@mcp-realtime/watering-hole-server" build
+
+ENV NODE_ENV=production
+ENV PORT=8080
+ENV SERVER_DIR=nasa-video-server
+ENV WEBRTC_USE_STUN=1
+ENV WEBRTC_FORCE_TURN_TCP=1
+
+EXPOSE 8080/tcp
+
+CMD ["sh", "-c", "exec node examples/${SERVER_DIR}/dist/main.js"]

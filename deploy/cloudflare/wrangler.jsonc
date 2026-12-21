@@ -1,0 +1,54 @@
+{
+  "name": "mcp-realtime-cameras",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-21",
+  "observability": {
+    "enabled": true
+  },
+  "containers": [
+    {
+      "class_name": "NasaVideoContainer",
+      "image": "../../Dockerfile.cloudflare",
+      "instance_type": "standard-1",
+      "max_instances": 2
+    },
+    {
+      "class_name": "TokyoTrafficContainer",
+      "image": "../../Dockerfile.cloudflare",
+      "instance_type": "standard-1",
+      "max_instances": 2
+    },
+    {
+      "class_name": "WateringHoleContainer",
+      "image": "../../Dockerfile.cloudflare",
+      "instance_type": "standard-1",
+      "max_instances": 2
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "NASA_CONTAINER",
+        "class_name": "NasaVideoContainer"
+      },
+      {
+        "name": "TOKYO_CONTAINER",
+        "class_name": "TokyoTrafficContainer"
+      },
+      {
+        "name": "WATERING_HOLE_CONTAINER",
+        "class_name": "WateringHoleContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "NasaVideoContainer",
+        "TokyoTrafficContainer",
+        "WateringHoleContainer"
+      ]
+    }
+  ]
+}

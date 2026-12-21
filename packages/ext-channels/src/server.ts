@@ -33,6 +33,8 @@ export interface ServerWebRtcConfig {
   iceServers: Array<{ urls: string; username?: string; credential?: string }>;
   /** ICE servers advertised to browser/CLI clients in `channels/list` and `channels/open`. */
   clientIceServers?: IceServerConfig[];
+  /** Optional ICE transport policy (`"all"` or `"relay"`). */
+  iceTransportPolicy?: "all" | "relay";
   /** Optional UDP port range `[min, max]` for containerized/firewalled deployments. */
   icePortRange?: [number, number];
   /** Optional static public IP(s) for 1:1 NAT environments (e.g. Fly.io / VPS). */
@@ -70,9 +72,13 @@ function toWeriftIceServers(servers: IceServerConfig[]): Array<{ urls: string; u
   const flat: Array<{ urls: string; username?: string; credential?: string }> = [];
   for (const entry of servers) {
     const urls = Array.isArray(entry.urls) ? entry.urls : [entry.urls];
-    for (const url of urls) {
+    for (const rawUrl of urls) {
+      // werift parses `stun:host:port` and `turn:host:port` (not `turns:` or `?transport=...`).
+      if (rawUrl.startsWith("turns:")) continue;
+      const cleanUrl = rawUrl.split("?")[0];
+      if (!cleanUrl.startsWith("stun:") && !cleanUrl.startsWith("turn:")) continue;
       flat.push({
-        urls: url,
+        urls: cleanUrl,
         ...(entry.username ? { username: entry.username } : {}),
         ...(entry.credential ? { credential: entry.credential } : {}),
       });
@@ -81,37 +87,104 @@ function toWeriftIceServers(servers: IceServerConfig[]): Array<{ urls: string; u
   return flat;
 }
 
+let cachedCloudflareTurn: { iceServers: IceServerConfig[]; expiresAt: number } | undefined;
+let pendingCloudflareTurn: Promise<IceServerConfig[] | undefined> | undefined;
+
+async function fetchCloudflareTurnIceServers(): Promise<IceServerConfig[] | undefined> {
+  const keyId = process.env.CF_TURN_KEY_ID?.trim();
+  const apiToken = process.env.CF_TURN_API_TOKEN?.trim();
+  if (!keyId || !apiToken) return undefined;
+
+  if (cachedCloudflareTurn && Date.now() < cachedCloudflareTurn.expiresAt) {
+    return cachedCloudflareTurn.iceServers;
+  }
+  if (pendingCloudflareTurn) return pendingCloudflareTurn;
+
+  pendingCloudflareTurn = (async () => {
+    try {
+      const ttl = 86_400; // 24 hours
+      const res = await fetch(
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ttl }),
+          signal: AbortSignal.timeout(5000),
+        },
+      );
+      if (!res.ok) {
+        throw new Error(`Cloudflare TURN API returned HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { iceServers?: unknown };
+      const rawList = Array.isArray(data.iceServers) ? data.iceServers : data.iceServers ? [data.iceServers] : [];
+      const parsed = IceServerConfigSchema.array().parse(rawList);
+      if (parsed.length > 0) {
+        cachedCloudflareTurn = {
+          iceServers: parsed,
+          expiresAt: Date.now() + 12 * 3600_000, // Refresh well before 24h TTL
+        };
+        return parsed;
+      }
+      return undefined;
+    } catch (err) {
+      console.error("[ext-channels] Cloudflare TURN credential generation failed:", (err as Error).message);
+      return cachedCloudflareTurn?.iceServers;
+    } finally {
+      pendingCloudflareTurn = undefined;
+    }
+  })();
+
+  return pendingCloudflareTurn;
+}
+
 /**
  * Resolves server-side and client-side WebRTC ICE/STUN/TURN settings from environment variables.
  * - Localhost default: empty `iceServers` for zero-latency offline development.
- * - Remote deployment (`PUBLIC_URL`, `FLY_APP_NAME`, `WEBRTC_PUBLIC_IP`, `WEBRTC_ICE_SERVERS`,
- *   or `WEBRTC_USE_STUN=1`): enables STUN/TURN, optional UDP port range, and public IP advertisement.
+ * - Remote deployment (`PUBLIC_URL`, `FLY_APP_NAME`, `CF_TURN_KEY_ID`, `WEBRTC_PUBLIC_IP`,
+ *   `WEBRTC_ICE_SERVERS`, or `WEBRTC_USE_STUN=1`): enables STUN/TURN, optional UDP port range,
+ *   and public IP advertisement.
  */
-export function getServerWebRtcConfig(): ServerWebRtcConfig {
-  const configured = parseIceServersEnv(process.env.WEBRTC_ICE_SERVERS);
+export function getServerWebRtcConfig(dynamicIceServers?: IceServerConfig[]): ServerWebRtcConfig {
+  const configured = dynamicIceServers ?? parseIceServersEnv(process.env.WEBRTC_ICE_SERVERS);
   const clientConfigured = parseIceServersEnv(process.env.WEBRTC_CLIENT_ICE_SERVERS);
   const isRemote = Boolean(
     configured ||
     process.env.PUBLIC_URL?.trim() ||
     process.env.FLY_APP_NAME?.trim() ||
+    process.env.CF_TURN_KEY_ID?.trim() ||
     process.env.WEBRTC_PUBLIC_IP?.trim() ||
     process.env.WEBRTC_USE_STUN === "1" ||
     process.env.WEBRTC_USE_STUN === "true",
   );
   const effectiveServers: IceServerConfig[] =
-    configured ?? (isRemote ? [{ urls: "stun:stun.l.google.com:19302" }] : []);
+    configured ?? (isRemote ? [{ urls: "stun:stun.cloudflare.com:3478" }, { urls: "stun:stun.l.google.com:19302" }] : []);
   const publicIps = process.env.WEBRTC_PUBLIC_IP
     ?.split(",")
     .map((ip) => ip.trim())
     .filter(Boolean);
+  const policyEnv = process.env.WEBRTC_ICE_TRANSPORT_POLICY?.trim();
+  const iceTransportPolicy = policyEnv === "relay" ? "relay" : policyEnv === "all" ? "all" : undefined;
 
   return {
     iceServers: toWeriftIceServers(effectiveServers),
     clientIceServers: clientConfigured ?? (effectiveServers.length > 0 ? effectiveServers : undefined),
+    iceTransportPolicy,
     icePortRange: parsePortRangeEnv(process.env.WEBRTC_ICE_PORT_RANGE),
     iceAdditionalHostAddresses: publicIps && publicIps.length > 0 ? publicIps : undefined,
     forceTurnTCP: process.env.WEBRTC_FORCE_TURN_TCP === "1" || process.env.WEBRTC_FORCE_TURN_TCP === "true",
   };
+}
+
+/**
+ * Async version of `getServerWebRtcConfig()` that also mints short-lived Cloudflare Realtime TURN
+ * credentials automatically when `CF_TURN_KEY_ID` and `CF_TURN_API_TOKEN` are configured.
+ */
+export async function resolveServerWebRtcConfig(): Promise<ServerWebRtcConfig> {
+  const cfTurn = await fetchCloudflareTurnIceServers();
+  return getServerWebRtcConfig(cfTurn);
 }
 
 /**
@@ -291,6 +364,16 @@ export class ChannelRegistry {
 
   listDescriptors(): ChannelDescriptor[] {
     const { clientIceServers } = getServerWebRtcConfig();
+    return Array.from(this.descriptors.values()).map((descriptor) => {
+      if (descriptor.transports.includes("webrtc") && !descriptor.iceServers && clientIceServers?.length) {
+        return { ...descriptor, iceServers: clientIceServers };
+      }
+      return descriptor;
+    });
+  }
+
+  async listDescriptorsAsync(): Promise<ChannelDescriptor[]> {
+    const { clientIceServers } = await resolveServerWebRtcConfig();
     return Array.from(this.descriptors.values()).map((descriptor) => {
       if (descriptor.transports.includes("webrtc") && !descriptor.iceServers && clientIceServers?.length) {
         return { ...descriptor, iceServers: clientIceServers };
@@ -549,7 +632,7 @@ export class ChannelRegistry {
             result: ChannelsListResultSchema,
           },
           async () => ({
-            channels: registry.listDescriptors(),
+            channels: await registry.listDescriptorsAsync(),
           }),
         );
 
@@ -671,9 +754,9 @@ export async function startRealtimeMcpServer(
     }),
   );
 
-  app.get("/health", (req: Request, res: Response) => {
+  app.get("/health", async (req: Request, res: Response) => {
     const base = configuredPublicUrl ?? requestBaseUrl(req, options.port);
-    const webrtc = getServerWebRtcConfig();
+    const webrtc = await resolveServerWebRtcConfig();
     res.json({
       ok: true,
       name: options.name,
@@ -684,7 +767,8 @@ export async function startRealtimeMcpServer(
       mcpUrl: `${base}/mcp`,
       wsUrl: toWsUrl(base, wsPath),
       webrtcRemoteReady: webrtc.iceServers.length > 0 || Boolean(webrtc.iceAdditionalHostAddresses?.length),
-      channels: options.registry.listDescriptors(),
+      cloudflareTurnConfigured: Boolean(process.env.CF_TURN_KEY_ID?.trim() && process.env.CF_TURN_API_TOKEN?.trim()),
+      channels: await options.registry.listDescriptorsAsync(),
     });
   });
 
