@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { ChannelRegistry } from "@mcp-realtime/ext-channels/server";
+import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -8,7 +8,7 @@ import {
   cameraClientMessageSchema,
   cameraIdSchema,
   cameraServerMessageSchema,
-  CHANNEL_ID,
+  SOURCE_ID,
   DEFAULT_CAMERA,
   describeCamera,
 } from "./src/camera.js";
@@ -19,10 +19,10 @@ const name = "security-cam-server";
 const source = readCameraSource(process.env.SOURCE ?? "sim");
 const appHtml = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
 
-export const registry = new ChannelRegistry();
+export const registry = new RealtimeRegistry();
 
-registry.registerWebRTCChannel({
-  id: CHANNEL_ID,
+registry.registerWebRTCSource({
+  id: SOURCE_ID,
   title: "Security camera feed",
   description: "Live camera video with bidirectional scene updates and camera controls.",
   transports: ["webrtc"],
@@ -38,7 +38,7 @@ registry.registerWebRTCChannel({
   },
 }, {
   onOpen: (context) => openCamera(context, source, async () => {
-    await registry.closeChannel(context.sessionId);
+    await registry.closeConnection(context.connectionId);
   }),
 });
 
@@ -57,11 +57,11 @@ export function createServer() {
     return {
       content: [{
         type: "text",
-        text: `Open WebRTC channel "${CHANNEL_ID}" with cameraId "${cameraId}" to view ${camera.name}.`,
+        text: `Open WebRTC source "${SOURCE_ID}" with cameraId "${cameraId}" to view ${camera.name}.`,
       }],
       structuredContent: {
         camera,
-        channelId: CHANNEL_ID,
+        sourceId: SOURCE_ID,
         transport: "webrtc",
         params: { cameraId },
       },

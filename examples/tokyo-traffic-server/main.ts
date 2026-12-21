@@ -1,5 +1,5 @@
-import { startRealtimeMcpServer } from "@mcp-realtime/ext-channels/server";
-import { createServer, registry, stopOpeningChannels, warmFeeds } from "./server.js";
+import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
+import { createServer, registry, stopOpening, warmFeeds } from "./server.js";
 
 await startRealtimeMcpServer({
   name: "tokyo-traffic-server",
@@ -8,6 +8,6 @@ await startRealtimeMcpServer({
   createMcpServer: createServer,
 });
 
-process.prependOnceListener("SIGINT", stopOpeningChannels);
-process.prependOnceListener("SIGTERM", stopOpeningChannels);
+process.prependOnceListener("SIGINT", stopOpening);
+process.prependOnceListener("SIGTERM", stopOpening);
 warmFeeds();

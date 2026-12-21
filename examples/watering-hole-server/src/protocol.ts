@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const APP_URI = "ui://watering-hole/mcp-app.html";
 export const APP_NAME = "Namibia Watering Hole";
-export const CHANNEL_ID = "watering-hole-cam";
+export const SOURCE_ID = "watering-hole-cam";
 export const CONTROL_LABEL = "mcp-control";
 export const TIME_ZONE = "Africa/Windhoek";
 export const TIME_ABBR = "CAT";

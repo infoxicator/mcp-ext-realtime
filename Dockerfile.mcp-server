@@ -26,15 +26,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
-COPY packages/ext-channels/package.json packages/ext-channels/package.json
+COPY packages/ext-realtime/package.json packages/ext-realtime/package.json
 COPY examples/${SERVER_DIR}/package.json examples/${SERVER_DIR}/package.json
 
-RUN pnpm install --filter "@mcp-realtime/ext-channels" --filter "@mcp-realtime/${SERVER_DIR}..." --no-frozen-lockfile --config.minimum-release-age=0 --config.strict-dep-builds=false
+RUN pnpm install --filter "@mcp-realtime/ext-realtime" --filter "@mcp-realtime/${SERVER_DIR}..." --no-frozen-lockfile --config.minimum-release-age=0 --config.strict-dep-builds=false
 
-COPY packages/ext-channels packages/ext-channels
+COPY packages/ext-realtime packages/ext-realtime
 COPY examples/${SERVER_DIR} examples/${SERVER_DIR}
 
-RUN pnpm --filter "@mcp-realtime/ext-channels" build \
+RUN pnpm --filter "@mcp-realtime/ext-realtime" build \
  && pnpm --filter "@mcp-realtime/${SERVER_DIR}" build
 
 ENV NODE_ENV=production

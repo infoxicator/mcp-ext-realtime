@@ -5,7 +5,7 @@ import {
   waitForWeriftIceGathering,
   type WebRTCOpenContext,
   type WebRTCOpenResponse,
-} from "@mcp-realtime/ext-channels/server";
+} from "@mcp-realtime/ext-realtime/server";
 import { MediaStreamTrack, RTCPeerConnection, useVP8, type RTCDataChannel } from "werift";
 import { getTelemetry, offlineVideo, resolveFeed, type NasaSource } from "./nasa-feeds.js";
 import { createRtpForwarder, streamVideo } from "./nasa-video.js";
@@ -95,7 +95,7 @@ export async function openNasa(
 
   const end = () => {
     if (closed) return;
-    void close().then(closeSession).catch((error) => console.error("[nasa-video-server] Channel cleanup:", error));
+    void close().then(closeSession).catch((error) => console.error("[nasa-video-server] Source cleanup:", error));
   };
 
   const broadcast = () => {
@@ -195,12 +195,12 @@ export async function openNasa(
     broadcast();
   };
 
-  peer.onDataChannel.subscribe((channel) => {
-    if (closed || channel.label !== label || control) {
-      channel.close();
+  peer.onDataChannel.subscribe((dataChannel) => {
+    if (closed || dataChannel.label !== label || control) {
+      dataChannel.close();
       return;
     }
-    control = channel;
+    control = dataChannel;
     const start = () => {
       if (closed || heartbeat) return;
       clearTimeout(handshakeTimeout);
@@ -212,12 +212,12 @@ export async function openNasa(
         void refreshTelemetry();
       }, 2000);
     };
-    channel.onMessage.subscribe(handleMessage);
-    channel.stateChange.subscribe((state) => {
+    dataChannel.onMessage.subscribe(handleMessage);
+    dataChannel.stateChange.subscribe((state) => {
       if (state === "open") start();
       if (state === "closed") end();
     });
-    if (channel.readyState === "open") start();
+    if (dataChannel.readyState === "open") start();
   });
 
   peer.connectionStateChange.subscribe((state) => {

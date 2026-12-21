@@ -2,14 +2,14 @@
   "name": "@mcp-realtime/headless-cli",
   "version": "0.1.0",
   "type": "module",
-  "description": "Headless CLI client proving MCP servers with Host-Owned Realtime Channels work identically with zero iframe UI.",
+  "description": "Headless CLI client proving MCP servers with Host-Owned Realtime Connections work identically with zero iframe UI.",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "tsx src/index.ts"
   },
   "dependencies": {
-    "@mcp-realtime/ext-channels": "workspace:*",
+    "@mcp-realtime/ext-realtime": "workspace:*",
     "@modelcontextprotocol/client": "^2.6.0",
     "werift": "^0.22.0",
     "ws": "^8.18.3",

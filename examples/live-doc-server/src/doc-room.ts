@@ -12,7 +12,7 @@ type Session = {
   color: string;
   send: (event: DocServerMessage) => void;
 };
-type Cursor = Pick<DocPresence, "sessionId" | "docId" | "actor" | "name" | "color" | "updatedAt"> & {
+type Cursor = Pick<DocPresence, "connectionId" | "docId" | "actor" | "name" | "color" | "updatedAt"> & {
   anchor: Y.RelativePosition;
   head: Y.RelativePosition;
 };
@@ -102,19 +102,19 @@ export class DocRoom {
     return [...this.docs.values()].map((doc) => this.summary(doc));
   }
 
-  private setCursor(doc: RoomDoc, sessionId: string, actor: Cursor["actor"], color: string,
+  private setCursor(doc: RoomDoc, connectionId: string, actor: Cursor["actor"], color: string,
     anchor: Y.RelativePosition, head: Y.RelativePosition,
   ): void {
     // Insertion order breaks ties between cursor updates in the same millisecond.
-    this.cursors.delete(sessionId);
-    this.cursors.set(sessionId, {
-      docId: doc.id, sessionId, actor, color, anchor, head, updatedAt: Date.now(),
+    this.cursors.delete(connectionId);
+    this.cursors.set(connectionId, {
+      docId: doc.id, connectionId, actor, color, anchor, head, updatedAt: Date.now(),
       name: { human: "Human", collaborator: "Collaborator", agent: "Agent" }[actor],
     });
   }
 
-  private setAgentCursor(doc: RoomDoc, sessionId: string, start: number, end: number): void {
-    this.setCursor(doc, sessionId, "agent", agentColor,
+  private setAgentCursor(doc: RoomDoc, connectionId: string, start: number, end: number): void {
+    this.setCursor(doc, connectionId, "agent", agentColor,
       wirePosition(doc, undefined, start, 0), wirePosition(doc, undefined, end, start === end ? 0 : -1));
   }
 
@@ -262,22 +262,22 @@ export class DocRoom {
     if (changed) this.publishPresence(doc);
   }
 
-  getState(id?: string, sessionId?: string) {
-    const doc = this.getDoc(id ?? this.sessions.get(sessionId ?? "")?.docId ?? this.activeDocId);
+  getState(id?: string, connectionId?: string) {
+    const doc = this.getDoc(id ?? this.sessions.get(connectionId ?? "")?.docId ?? this.activeDocId);
     const text = doc.text.toString();
     const presence = this.presence(doc);
     return {
       ...this.summary(doc), text, numberedText: numberedLines(text.split("\n")), documents: this.catalog(), presence,
-      selection: this.humanCursor(presence, sessionId) ?? null,
+      selection: this.humanCursor(presence, connectionId) ?? null,
     };
   }
 
-  private humanCursor(presence: DocPresence[], sessionId?: string): DocPresence | undefined {
-    return [...presence].reverse().find((peer) => peer.actor !== "agent" && (!sessionId || peer.sessionId === sessionId));
+  private humanCursor(presence: DocPresence[], connectionId?: string): DocPresence | undefined {
+    return [...presence].reverse().find((peer) => peer.actor !== "agent" && (!connectionId || peer.connectionId === connectionId));
   }
 
-  applyEdit(edit: DocEdit, sessionId?: string, agentId = "agent") {
-    const targetSession = edit.operation === "replace_selection" ? edit.selectionSessionId ?? sessionId : sessionId;
+  applyEdit(edit: DocEdit, connectionId?: string, agentId = "agent") {
+    const targetSession = edit.operation === "replace_selection" ? edit.selectionConnectionId ?? connectionId : connectionId;
     const doc = this.getDoc(edit.docId ?? this.sessions.get(targetSession ?? "")?.docId ?? this.activeDocId);
     const before = doc.text.toString();
     let start: number;

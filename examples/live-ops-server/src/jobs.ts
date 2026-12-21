@@ -1,6 +1,6 @@
 import type { ProcessPreset } from "./ops-protocol.js";
 
-// Each preset is a fixed Node program. Channel input is passed only to stdin.
+// Each preset is a fixed Node program. Source input is passed only to stdin.
 const setup = `
 const input = require("node:readline").createInterface({ input: process.stdin });
 input.on("line", (line) => console.log("[stdin] " + line));

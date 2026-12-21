@@ -14,7 +14,7 @@
     "test:smoke": "node --import tsx --test test/smoke.ts"
   },
   "dependencies": {
-    "@mcp-realtime/ext-channels": "workspace:*",
+    "@mcp-realtime/ext-realtime": "workspace:*",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "lucide-react": "^0.511.0",

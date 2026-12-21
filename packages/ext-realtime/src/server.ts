@@ -10,17 +10,17 @@ import cors from "cors";
 import type { Express, Request, Response } from "express";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
-  CHANNEL_EXTENSION_ID,
-  CHANNEL_METHODS,
-  ChannelsCloseParamsSchema,
-  ChannelsCloseResultSchema,
-  ChannelsListParamsSchema,
-  ChannelsListResultSchema,
-  ChannelsOpenParamsSchema,
-  ChannelsOpenResultSchema,
+  REALTIME_EXTENSION_ID,
+  REALTIME_METHODS,
+  RealtimeCloseParamsSchema,
+  RealtimeCloseResultSchema,
+  RealtimeListParamsSchema,
+  RealtimeListResultSchema,
+  RealtimeOpenParamsSchema,
+  RealtimeOpenResultSchema,
   IceServerConfigSchema,
-  type ChannelDescriptor,
-  type ChannelsOpenResult,
+  type RealtimeSource,
+  type RealtimeOpenResult,
   type IceServerConfig,
   type WebRTCOpenResult,
   type WebSocketOpenResult,
@@ -33,7 +33,7 @@ import {
 export interface ServerWebRtcConfig {
   /** ICE servers passed to server-side `werift` `RTCPeerConnection`. */
   iceServers: Array<{ urls: string; username?: string; credential?: string }>;
-  /** ICE servers advertised to browser/CLI clients in `channels/list` and `channels/open`. */
+  /** ICE servers advertised to browser/CLI clients in `realtime/list` and `realtime/open`. */
   clientIceServers?: IceServerConfig[];
   /** Optional ICE transport policy (`"all"` or `"relay"`). */
   iceTransportPolicy?: "all" | "relay";
@@ -52,7 +52,7 @@ function parseIceServersEnv(raw?: string): IceServerConfig[] | undefined {
     const parsed = IceServerConfigSchema.array().parse(JSON.parse(trimmed));
     return parsed.length > 0 ? parsed : undefined;
   } catch (err) {
-    console.warn("[ext-channels] Ignoring invalid WEBRTC_ICE_SERVERS JSON:", (err as Error).message);
+    console.warn("[ext-realtime] Ignoring invalid WEBRTC_ICE_SERVERS JSON:", (err as Error).message);
     return undefined;
   }
 }
@@ -132,7 +132,7 @@ async function fetchCloudflareTurnIceServers(): Promise<IceServerConfig[] | unde
       }
       return undefined;
     } catch (err) {
-      console.error("[ext-channels] Cloudflare TURN credential generation failed:", (err as Error).message);
+      console.error("[ext-realtime] Cloudflare TURN credential generation failed:", (err as Error).message);
       return cachedCloudflareTurn?.iceServers;
     } finally {
       pendingCloudflareTurn = undefined;
@@ -236,12 +236,12 @@ export async function waitForWeriftIceGathering(
 }
 
 // ============================================================================
-// WebSocket Channel Handler Types
+// WebSocket Source Handler Types
 // ============================================================================
 
-export interface WebSocketChannelContext {
-  sessionId: string;
-  channelId: string;
+export interface WebSocketSourceContext {
+  connectionId: string;
+  sourceId: string;
   params: Record<string, unknown>;
   socket: WebSocket;
   /**
@@ -254,32 +254,32 @@ export interface WebSocketChannelContext {
   close: (code?: number, reason?: string) => void;
 }
 
-export interface WebSocketChannelHandlers {
-  /** Optional hook during `channels/open` to validate params or attach initial metadata. */
+export interface WebSocketSourceHandlers {
+  /** Optional hook during `realtime/open` to validate params or attach initial metadata. */
   onOpen?: (args: {
-    sessionId: string;
-    channelId: string;
+    connectionId: string;
+    sourceId: string;
     params: Record<string, unknown>;
   }) => Promise<Record<string, unknown> | void> | Record<string, unknown> | void;
   /** Called once the Host upgrades the WebSocket with a valid single-use ticket. */
-  onConnect: (ctx: WebSocketChannelContext) => void | Promise<void>;
+  onConnect: (ctx: WebSocketSourceContext) => void | Promise<void>;
   /** Called for each message (parsed JSON or raw binary `Uint8Array`) received from the Host. */
   onMessage?: (
-    ctx: WebSocketChannelContext,
+    ctx: WebSocketSourceContext,
     payload: unknown,
     meta: { isBinary: boolean },
   ) => void | Promise<void>;
-  /** Called when the WebSocket disconnects or `channels/close` is invoked. */
-  onClose?: (ctx: WebSocketChannelContext) => void | Promise<void>;
+  /** Called when the WebSocket disconnects or `realtime/close` is invoked. */
+  onClose?: (ctx: WebSocketSourceContext) => void | Promise<void>;
 }
 
 // ============================================================================
-// WebRTC Channel Handler Types
+// WebRTC Source Handler Types
 // ============================================================================
 
 export interface WebRTCOpenContext {
-  sessionId: string;
-  channelId: string;
+  connectionId: string;
+  sourceId: string;
   offerSdp: string;
   dataChannelLabel?: string;
   params: Record<string, unknown>;
@@ -293,7 +293,7 @@ export interface WebRTCOpenResponse {
   onClose?: () => void | Promise<void>;
 }
 
-export interface WebRTCChannelHandlers {
+export interface WebRTCSourceHandlers {
   onOpen: (ctx: WebRTCOpenContext) => Promise<WebRTCOpenResponse>;
 }
 
@@ -303,38 +303,38 @@ export interface WebRTCChannelHandlers {
 
 interface PendingTicket {
   ticket: string;
-  sessionId: string;
-  channelId: string;
+  connectionId: string;
+  sourceId: string;
   params: Record<string, unknown>;
   expiresAt: number;
 }
 
 interface ActiveSession {
-  sessionId: string;
-  channelId: string;
+  connectionId: string;
+  sourceId: string;
   transport: "websocket" | "webrtc";
   createdAt: number;
   close: () => Promise<void> | void;
 }
 
-export interface ChannelRegistryOptions {
-  /** Public WebSocket base URL advertised in `channels/open` (e.g. `ws://localhost:3102/channel/ws`). */
+export interface RealtimeRegistryOptions {
+  /** Public WebSocket base URL advertised in `realtime/open` (e.g. `ws://localhost:3102/realtime/ws`). */
   wsPublicUrl?: string;
   /** Single-use ticket TTL in milliseconds (default: 30 seconds). */
   ticketTtlMs?: number;
 }
 
-export class ChannelRegistry {
-  private readonly descriptors = new Map<string, ChannelDescriptor>();
-  private readonly wsHandlers = new Map<string, WebSocketChannelHandlers>();
-  private readonly webrtcHandlers = new Map<string, WebRTCChannelHandlers>();
+export class RealtimeRegistry {
+  private readonly descriptors = new Map<string, RealtimeSource>();
+  private readonly wsHandlers = new Map<string, WebSocketSourceHandlers>();
+  private readonly webrtcHandlers = new Map<string, WebRTCSourceHandlers>();
   private readonly pendingTickets = new Map<string, PendingTicket>();
   private readonly activeSessions = new Map<string, ActiveSession>();
   private wsPublicUrl: string;
   private readonly ticketTtlMs: number;
 
-  constructor(options: ChannelRegistryOptions = {}) {
-    this.wsPublicUrl = options.wsPublicUrl ?? "ws://localhost:3001/channel/ws";
+  constructor(options: RealtimeRegistryOptions = {}) {
+    this.wsPublicUrl = options.wsPublicUrl ?? "ws://localhost:3001/realtime/ws";
     this.ticketTtlMs = options.ticketTtlMs ?? 30_000;
   }
 
@@ -342,9 +342,9 @@ export class ChannelRegistry {
     this.wsPublicUrl = url;
   }
 
-  registerWebSocketChannel(
-    descriptor: Omit<ChannelDescriptor, "transports"> & { transports?: Array<"websocket" | "webrtc"> },
-    handlers: WebSocketChannelHandlers,
+  registerWebSocketSource(
+    descriptor: Omit<RealtimeSource, "transports"> & { transports?: Array<"websocket" | "webrtc"> },
+    handlers: WebSocketSourceHandlers,
   ): void {
     const existing = this.descriptors.get(descriptor.id);
     const transports = new Set<"websocket" | "webrtc">(existing?.transports ?? []);
@@ -361,9 +361,9 @@ export class ChannelRegistry {
     this.wsHandlers.set(descriptor.id, handlers);
   }
 
-  registerWebRTCChannel(
-    descriptor: Omit<ChannelDescriptor, "transports"> & { transports?: Array<"websocket" | "webrtc"> },
-    handlers: WebRTCChannelHandlers,
+  registerWebRTCSource(
+    descriptor: Omit<RealtimeSource, "transports"> & { transports?: Array<"websocket" | "webrtc"> },
+    handlers: WebRTCSourceHandlers,
   ): void {
     const existing = this.descriptors.get(descriptor.id);
     const transports = new Set<"websocket" | "webrtc">(existing?.transports ?? []);
@@ -380,7 +380,7 @@ export class ChannelRegistry {
     this.webrtcHandlers.set(descriptor.id, handlers);
   }
 
-  listDescriptors(): ChannelDescriptor[] {
+  listDescriptors(): RealtimeSource[] {
     const { clientIceServers } = getServerWebRtcConfig();
     return Array.from(this.descriptors.values()).map((descriptor) => {
       if (descriptor.transports.includes("webrtc") && !descriptor.iceServers && clientIceServers?.length) {
@@ -390,7 +390,7 @@ export class ChannelRegistry {
     });
   }
 
-  async listDescriptorsAsync(): Promise<ChannelDescriptor[]> {
+  async listDescriptorsAsync(): Promise<RealtimeSource[]> {
     const { clientIceServers } = await resolveServerWebRtcConfig();
     return Array.from(this.descriptors.values()).map((descriptor) => {
       if (descriptor.transports.includes("webrtc") && !descriptor.iceServers && clientIceServers?.length) {
@@ -400,41 +400,41 @@ export class ChannelRegistry {
     });
   }
 
-  async openChannel(args: {
-    channelId: string;
+  async openSource(args: {
+    sourceId: string;
     transport: "websocket" | "webrtc";
     params?: Record<string, unknown>;
     offerSdp?: string;
     dataChannelLabel?: string;
-  }): Promise<ChannelsOpenResult> {
-    const descriptor = this.descriptors.get(args.channelId);
+  }): Promise<RealtimeOpenResult> {
+    const descriptor = this.descriptors.get(args.sourceId);
     if (!descriptor) {
-      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown channelId: ${args.channelId}`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown sourceId: ${args.sourceId}`);
     }
     if (!descriptor.transports.includes(args.transport)) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
-        `Channel "${args.channelId}" does not support transport "${args.transport}" (supported: ${descriptor.transports.join(", ")})`,
+        `Source "${args.sourceId}" does not support transport "${args.transport}" (supported: ${descriptor.transports.join(", ")})`,
       );
     }
 
-    const sessionId = `ch_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const connectionId = `rt_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     const params = { ...(descriptor.defaultParams ?? {}), ...(args.params ?? {}) };
 
     if (args.transport === "websocket") {
-      const handler = this.wsHandlers.get(args.channelId);
+      const handler = this.wsHandlers.get(args.sourceId);
       if (!handler) {
-        throw new Error(`No WebSocket handler registered for "${args.channelId}"`);
+        throw new Error(`No WebSocket handler registered for "${args.sourceId}"`);
       }
 
-      const meta = (await handler.onOpen?.({ sessionId, channelId: args.channelId, params })) ?? undefined;
+      const meta = (await handler.onOpen?.({ connectionId, sourceId: args.sourceId, params })) ?? undefined;
       const ticket = crypto.randomBytes(24).toString("base64url");
       const expiresAtMs = Date.now() + this.ticketTtlMs;
 
       this.pendingTickets.set(ticket, {
         ticket,
-        sessionId,
-        channelId: args.channelId,
+        connectionId,
+        sourceId: args.sourceId,
         params,
         expiresAt: expiresAtMs,
       });
@@ -446,8 +446,8 @@ export class ChannelRegistry {
       }
 
       const result: WebSocketOpenResult = {
-        sessionId,
-        channelId: args.channelId,
+        connectionId,
+        sourceId: args.sourceId,
         transport: "websocket",
         url: this.wsPublicUrl,
         ticket,
@@ -458,25 +458,25 @@ export class ChannelRegistry {
     }
 
     // WebRTC negotiation (single HTTP round-trip SDP offer/answer)
-    const webrtcHandler = this.webrtcHandlers.get(args.channelId);
+    const webrtcHandler = this.webrtcHandlers.get(args.sourceId);
     if (!webrtcHandler) {
-      throw new Error(`No WebRTC handler registered for "${args.channelId}"`);
+      throw new Error(`No WebRTC handler registered for "${args.sourceId}"`);
     }
     if (!args.offerSdp) {
-      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `WebRTC channels/open requires "offerSdp"`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `WebRTC realtime/open requires "offerSdp"`);
     }
 
     const response = await webrtcHandler.onOpen({
-      sessionId,
-      channelId: args.channelId,
+      connectionId,
+      sourceId: args.sourceId,
       offerSdp: args.offerSdp,
       dataChannelLabel: args.dataChannelLabel,
       params,
     });
 
-    this.activeSessions.set(sessionId, {
-      sessionId,
-      channelId: args.channelId,
+    this.activeSessions.set(connectionId, {
+      connectionId,
+      sourceId: args.sourceId,
       transport: "webrtc",
       createdAt: Date.now(),
       close: async () => {
@@ -485,8 +485,8 @@ export class ChannelRegistry {
     });
 
     const result: WebRTCOpenResult = {
-      sessionId,
-      channelId: args.channelId,
+      connectionId,
+      sourceId: args.sourceId,
       transport: "webrtc",
       answerSdp: response.answerSdp,
       iceServers: response.iceServers,
@@ -497,24 +497,24 @@ export class ChannelRegistry {
     return result;
   }
 
-  async closeChannel(sessionId: string): Promise<boolean> {
-    // Also revoke any unredeemed ticket for this sessionId
+  async closeConnection(connectionId: string): Promise<boolean> {
+    // Also revoke any unredeemed ticket for this connectionId
     for (const [ticket, pending] of this.pendingTickets.entries()) {
-      if (pending.sessionId === sessionId) {
+      if (pending.connectionId === connectionId) {
         this.pendingTickets.delete(ticket);
       }
     }
 
-    const active = this.activeSessions.get(sessionId);
+    const active = this.activeSessions.get(connectionId);
     if (!active) return false;
-    this.activeSessions.delete(sessionId);
+    this.activeSessions.delete(connectionId);
     await active.close();
     return true;
   }
 
   async closeAllSessions(): Promise<void> {
     const ids = Array.from(this.activeSessions.keys());
-    await Promise.allSettled(ids.map((id) => this.closeChannel(id)));
+    await Promise.allSettled(ids.map((id) => this.closeConnection(id)));
   }
 
   /**
@@ -527,23 +527,23 @@ export class ChannelRegistry {
     // Always single-use
     this.pendingTickets.delete(ticket);
     if (entry.expiresAt < Date.now()) return null;
-    if (expectedSessionId && entry.sessionId !== expectedSessionId) return null;
+    if (expectedSessionId && entry.connectionId !== expectedSessionId) return null;
     return entry;
   }
 
   /**
-   * Binds an upgraded WebSocket to its registered channel handler.
+   * Binds an upgraded WebSocket to its registered source handler.
    */
   attachWebSocket(socket: WebSocket, pending: PendingTicket): void {
-    const handler = this.wsHandlers.get(pending.channelId);
+    const handler = this.wsHandlers.get(pending.sourceId);
     if (!handler) {
-      socket.close(1011, "Unknown channel handler");
+      socket.close(1011, "Unknown source handler");
       return;
     }
 
-    const ctx: WebSocketChannelContext = {
-      sessionId: pending.sessionId,
-      channelId: pending.channelId,
+    const ctx: WebSocketSourceContext = {
+      connectionId: pending.connectionId,
+      sourceId: pending.sourceId,
       params: pending.params,
       socket,
       send: (payload: unknown) => {
@@ -556,7 +556,7 @@ export class ChannelRegistry {
           socket.send(JSON.stringify(payload));
         }
       },
-      close: (code = 1000, reason = "Channel closed") => {
+      close: (code = 1000, reason = "Source closed") => {
         if (socket.readyState === socket.OPEN || socket.readyState === socket.CONNECTING) {
           socket.close(code, reason);
         }
@@ -567,17 +567,17 @@ export class ChannelRegistry {
     const cleanup = async () => {
       if (closed) return;
       closed = true;
-      this.activeSessions.delete(pending.sessionId);
+      this.activeSessions.delete(pending.connectionId);
       await handler.onClose?.(ctx);
     };
 
-    this.activeSessions.set(pending.sessionId, {
-      sessionId: pending.sessionId,
-      channelId: pending.channelId,
+    this.activeSessions.set(pending.connectionId, {
+      connectionId: pending.connectionId,
+      sourceId: pending.sourceId,
       transport: "websocket",
       createdAt: Date.now(),
       close: async () => {
-        ctx.close(1000, "Closed via channels/close");
+        ctx.close(1000, "Closed via realtime/close");
         await cleanup();
       },
     });
@@ -609,32 +609,32 @@ export class ChannelRegistry {
         const parsed = JSON.parse(text);
         await handler.onMessage?.(ctx, parsed, { isBinary: false });
       } catch (err) {
-        console.error(`[ext-channels] WS message error (${pending.channelId}):`, err);
+        console.error(`[ext-realtime] WS message error (${pending.sourceId}):`, err);
       }
     });
 
     socket.on("close", () => {
-      cleanup().catch((err) => console.error("[ext-channels] WS close cleanup error:", err));
+      cleanup().catch((err) => console.error("[ext-realtime] WS close cleanup error:", err));
     });
 
     socket.on("error", (err) => {
-      console.error(`[ext-channels] WS socket error (${pending.channelId}):`, err);
+      console.error(`[ext-realtime] WS socket error (${pending.sourceId}):`, err);
     });
 
     Promise.resolve(handler.onConnect(ctx)).catch((err) => {
-      console.error(`[ext-channels] WS onConnect error (${pending.channelId}):`, err);
+      console.error(`[ext-realtime] WS onConnect error (${pending.sourceId}):`, err);
       ctx.close(1011, "Handler initialization failed");
     });
   }
 
   /**
-   * Returns an official MCP SDK v2 `ServerExtension` advertising `io.modelcontextprotocol/channels`
-   * and serving `channels/list`, `channels/open`, and `channels/close` on stateless HTTP MCP requests.
+   * Returns an official MCP SDK v2 `ServerExtension` advertising `io.modelcontextprotocol/realtime`
+   * and serving `realtime/list`, `realtime/open`, and `realtime/close` on stateless HTTP MCP requests.
    */
   createServerExtension(): ServerExtension {
     const registry = this;
     return {
-      id: CHANNEL_EXTENSION_ID,
+      id: REALTIME_EXTENSION_ID,
       setup(ctx) {
         const supportedTransports = Array.from(
           new Set(registry.listDescriptors().flatMap((d) => d.transports)),
@@ -645,34 +645,34 @@ export class ChannelRegistry {
         });
 
         ctx.setRequestHandler(
-          CHANNEL_METHODS.LIST,
+          REALTIME_METHODS.LIST,
           {
-            params: ChannelsListParamsSchema,
-            result: ChannelsListResultSchema,
+            params: RealtimeListParamsSchema,
+            result: RealtimeListResultSchema,
           },
           async () => ({
-            channels: await registry.listDescriptorsAsync(),
+            sources: await registry.listDescriptorsAsync(),
           }),
         );
 
         ctx.setRequestHandler(
-          CHANNEL_METHODS.OPEN,
+          REALTIME_METHODS.OPEN,
           {
-            params: ChannelsOpenParamsSchema,
-            result: ChannelsOpenResultSchema,
+            params: RealtimeOpenParamsSchema,
+            result: RealtimeOpenResultSchema,
           },
-          async (params) => registry.openChannel(params),
+          async (params) => registry.openSource(params),
         );
 
         ctx.setRequestHandler(
-          CHANNEL_METHODS.CLOSE,
+          REALTIME_METHODS.CLOSE,
           {
-            params: ChannelsCloseParamsSchema,
-            result: ChannelsCloseResultSchema,
+            params: RealtimeCloseParamsSchema,
+            result: RealtimeCloseResultSchema,
           },
-          async ({ sessionId }) => ({
-            sessionId,
-            closed: await registry.closeChannel(sessionId),
+          async ({ connectionId }) => ({
+            connectionId,
+            closed: await registry.closeConnection(connectionId),
           }),
         );
       },
@@ -681,7 +681,7 @@ export class ChannelRegistry {
 }
 
 // ============================================================================
-// Stateless MCP 2026-07-28 HTTP Server + WebSocket Channel Upgrade Server
+// Stateless MCP 2026-07-28 HTTP Server + WebSocket Source Upgrade Server
 // ============================================================================
 
 export interface StartRealtimeMcpServerOptions {
@@ -695,11 +695,11 @@ export interface StartRealtimeMcpServerOptions {
   legacy?: "stateless" | "reject";
   /** Response shaping for modern 2026-07-28 exchanges (`'auto'` returns pure JSON for stateless RPCs). */
   responseMode?: "auto" | "json" | "sse";
-  registry: ChannelRegistry;
+  registry: RealtimeRegistry;
   createMcpServer: () => McpServer;
   /** Optional callback to add extra Express routes (e.g. demo debug endpoints). */
   configureApp?: (app: Express) => void;
-  /** Await demo-owned resources after channel sessions close and before the server exits. */
+  /** Await demo-owned resources after source sessions close and before the server exits. */
   onShutdown?: () => void | Promise<void>;
 }
 
@@ -758,7 +758,7 @@ export async function startRealtimeMcpServer(
   options: StartRealtimeMcpServerOptions,
 ): Promise<RunningRealtimeMcpServer> {
   const host = options.host ?? "0.0.0.0";
-  const wsPath = options.wsPath ?? "/channel/ws";
+  const wsPath = options.wsPath ?? "/realtime/ws";
   const configuredPublicUrl = resolveConfiguredPublicUrl(options);
   const initialHttpBase = configuredPublicUrl ?? `http://localhost:${options.port}`;
   options.registry.setWsPublicUrl(toWsUrl(initialHttpBase, wsPath));
@@ -789,7 +789,7 @@ export async function startRealtimeMcpServer(
       wsUrl: toWsUrl(base, wsPath),
       webrtcRemoteReady: webrtc.iceServers.length > 0 || Boolean(webrtc.iceAdditionalHostAddresses?.length),
       cloudflareTurnConfigured: Boolean(process.env.CF_TURN_KEY_ID?.trim() && process.env.CF_TURN_API_TOKEN?.trim()),
-      channels: await options.registry.listDescriptorsAsync(),
+      sources: await options.registry.listDescriptorsAsync(),
     });
   });
 
@@ -836,8 +836,8 @@ export async function startRealtimeMcpServer(
       }
 
       const ticket = url.searchParams.get("ticket");
-      const sessionId = url.searchParams.get("sessionId");
-      const pending = options.registry.consumeWebSocketTicket(ticket, sessionId);
+      const connectionId = url.searchParams.get("connectionId");
+      const pending = options.registry.consumeWebSocketTicket(ticket, connectionId);
 
       if (!pending) {
         socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
@@ -855,7 +855,7 @@ export async function startRealtimeMcpServer(
   });
 
   console.log(`[${options.name}] MCP Stateless HTTP (2026-07-28, legacy=${legacyMode}): ${initialHttpBase}/mcp`);
-  console.log(`[${options.name}] Channel WS: ${toWsUrl(initialHttpBase, wsPath)}`);
+  console.log(`[${options.name}] Source WS: ${toWsUrl(initialHttpBase, wsPath)}`);
 
   const close = async () => {
     await options.registry.closeAllSessions();

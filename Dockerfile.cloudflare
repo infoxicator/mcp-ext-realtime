@@ -21,13 +21,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
-COPY packages/ext-channels/package.json packages/ext-channels/package.json
+COPY packages/ext-realtime/package.json packages/ext-realtime/package.json
 COPY examples/nasa-video-server/package.json examples/nasa-video-server/package.json
 COPY examples/tokyo-traffic-server/package.json examples/tokyo-traffic-server/package.json
 COPY examples/watering-hole-server/package.json examples/watering-hole-server/package.json
 
 RUN pnpm install \
-      --filter "@mcp-realtime/ext-channels" \
+      --filter "@mcp-realtime/ext-realtime" \
       --filter "@mcp-realtime/nasa-video-server" \
       --filter "@mcp-realtime/tokyo-traffic-server" \
       --filter "@mcp-realtime/watering-hole-server" \
@@ -35,12 +35,12 @@ RUN pnpm install \
       --config.minimum-release-age=0 \
       --config.strict-dep-builds=false
 
-COPY packages/ext-channels packages/ext-channels
+COPY packages/ext-realtime packages/ext-realtime
 COPY examples/nasa-video-server examples/nasa-video-server
 COPY examples/tokyo-traffic-server examples/tokyo-traffic-server
 COPY examples/watering-hole-server examples/watering-hole-server
 
-RUN pnpm --filter "@mcp-realtime/ext-channels" build \
+RUN pnpm --filter "@mcp-realtime/ext-realtime" build \
  && pnpm --filter "@mcp-realtime/nasa-video-server" build \
  && pnpm --filter "@mcp-realtime/tokyo-traffic-server" build \
  && pnpm --filter "@mcp-realtime/watering-hole-server" build

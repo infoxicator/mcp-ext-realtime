@@ -11,7 +11,7 @@ test("OpenAI agent uses the Responses API for gpt-6.2-sol with vision and tools"
     return new Response(JSON.stringify({
       output: [
         { type: "message", content: [{ type: "output_text", text: "Checking the browser." }] },
-        { type: "function_call", call_id: "call_1", name: "channel_send", arguments: "{\"payload\":{\"type\":\"browser:click\",\"x\":0.5,\"y\":0.5}}" },
+        { type: "function_call", call_id: "call_1", name: "realtime_send", arguments: "{\"payload\":{\"type\":\"browser:click\",\"x\":0.5,\"y\":0.5}}" },
       ],
     }), { status: 200, headers: { "Content-Type": "application/json" } });
   }) as typeof fetch;
@@ -26,8 +26,8 @@ test("OpenAI agent uses the Responses API for gpt-6.2-sol with vision and tools"
         { role: "assistant", content: "", toolCalls: [{ id: "call_0", name: "mcp_list_servers", arguments: {} }] },
         { role: "tool", toolCallId: "call_0", name: "mcp_list_servers", content: "{\"servers\":[]}" },
       ],
-      tools: [{ name: "channel_send", description: "Send live action", parameters: { type: "object", properties: {} } }],
-      channelContext: "Current host channel data:\n{}",
+      tools: [{ name: "realtime_send", description: "Send live action", parameters: { type: "object", properties: {} } }],
+      sourceContext: "Current host source data:\n{}",
       imageBase64: "abc123",
     }, "sk-test");
 
@@ -36,7 +36,7 @@ test("OpenAI agent uses the Responses API for gpt-6.2-sol with vision and tools"
     assert.equal(captured.body.instructions, "Be helpful.");
     assert.deepEqual(captured.body.tools, [{
       type: "function",
-      name: "channel_send",
+      name: "realtime_send",
       description: "Send live action",
       parameters: { type: "object", properties: {} },
       strict: false,
@@ -46,13 +46,13 @@ test("OpenAI agent uses the Responses API for gpt-6.2-sol with vision and tools"
     assert.equal(items[2]?.type, "function_call_output");
     assert.equal(items[3]?.type, "message");
     assert.deepEqual(items[3]?.content, [
-      { type: "input_text", text: "Current host channel data:\n{}" },
+      { type: "input_text", text: "Current host source data:\n{}" },
       { type: "input_image", image_url: "data:image/jpeg;base64,abc123" },
     ]);
     assert.equal(result.text, "Checking the browser.");
     assert.deepEqual(result.toolCalls, [{
       id: "call_1",
-      name: "channel_send",
+      name: "realtime_send",
       arguments: { payload: { type: "browser:click", x: 0.5, y: 0.5 } },
     }]);
   } finally {

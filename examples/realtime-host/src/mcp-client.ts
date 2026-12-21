@@ -1,14 +1,14 @@
 import {
-  createChannelsClientExtension,
-  listChannels,
-  openWebRTCChannelSession,
-  openWebSocketChannelSession,
-  type HostChannelSession,
-} from "@mcp-realtime/ext-channels/client";
+  createRealtimeClientExtension,
+  listSources,
+  openWebRTCConnection,
+  openWebSocketConnection,
+  type RealtimeConnection,
+} from "@mcp-realtime/ext-realtime/client";
 import {
-  CHANNEL_EXTENSION_ID,
-  type ChannelDescriptor,
-} from "@mcp-realtime/ext-channels/protocol";
+  REALTIME_EXTENSION_ID,
+  type RealtimeSource,
+} from "@mcp-realtime/ext-realtime/protocol";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -23,7 +23,7 @@ export interface WireLogEntry {
   timestamp: number;
   serverName: string;
   method: string;
-  direction: "control-http" | "channel-ws" | "channel-webrtc" | "model";
+  direction: "control-http" | "realtime-ws" | "realtime-webrtc" | "model";
   summary: string;
   detail?: unknown;
 }
@@ -35,10 +35,10 @@ export interface ConnectedServer {
   status: "online" | "offline";
   error?: string;
   client?: Client;
-  supportsChannels: boolean;
+  supportsRealtime: boolean;
   tools: Tool[];
   resources: Resource[];
-  channels: ChannelDescriptor[];
+  sources: RealtimeSource[];
 }
 
 export interface UiResourcePayload {
@@ -59,7 +59,7 @@ export async function probeAndConnectServer(
 ): Promise<ConnectedServer> {
   const client = new Client(HOST_IMPLEMENTATION, {
     versionNegotiation: { mode: "auto" },
-    extensions: [createChannelsClientExtension()],
+    extensions: [createRealtimeClientExtension()],
   });
 
   try {
@@ -71,7 +71,7 @@ export async function probeAndConnectServer(
     const version = info?.version ?? "0.0.0";
     const protocolVersion = transport.protocolVersion ?? "2026-07-28";
     const serverCaps = client.getServerCapabilities() as Record<string, any> | undefined;
-    const supportsChannels = Boolean(serverCaps?.extensions?.[CHANNEL_EXTENSION_ID]);
+    const supportsRealtime = Boolean(serverCaps?.extensions?.[REALTIME_EXTENSION_ID]);
 
     onWireLog({
       id: crypto.randomUUID(),
@@ -79,7 +79,7 @@ export async function probeAndConnectServer(
       serverName: name,
       method: protocolVersion >= "2026-07-28" ? "server/discover" : "initialize (legacy)",
       direction: "control-http",
-      summary: `Connected stateless MCP ${protocolVersion} (${supportsChannels ? "io.modelcontextprotocol/channels advertised" : "no channels extension"})`,
+      summary: `Connected stateless MCP ${protocolVersion} (${supportsRealtime ? "io.modelcontextprotocol/realtime advertised" : "no sources extension"})`,
       detail: { protocolVersion, capabilities: serverCaps },
     });
 
@@ -88,17 +88,17 @@ export async function probeAndConnectServer(
       client.listResources().catch(() => ({ resources: [] as Resource[] })),
     ]);
 
-    let channels: ChannelDescriptor[] = [];
-    if (supportsChannels) {
-      channels = await listChannels(client);
+    let sources: RealtimeSource[] = [];
+    if (supportsRealtime) {
+      sources = await listSources(client);
       onWireLog({
         id: crypto.randomUUID(),
         timestamp: Date.now(),
         serverName: name,
-        method: "channels/list",
+        method: "realtime/list",
         direction: "control-http",
-        summary: `Discovered ${channels.length} realtime channel(s): ${channels.map((c) => `${c.id} [${c.transports.join("/")}]`).join(", ")}`,
-        detail: channels,
+        summary: `Discovered ${sources.length} realtime source(s): ${sources.map((c) => `${c.id} [${c.transports.join("/")}]`).join(", ")}`,
+        detail: sources,
       });
     }
 
@@ -108,10 +108,10 @@ export async function probeAndConnectServer(
       version,
       status: "online",
       client,
-      supportsChannels,
+      supportsRealtime,
       tools: toolsRes.tools,
       resources: resourcesRes.resources,
-      channels,
+      sources,
     };
   } catch (err) {
     return {
@@ -120,10 +120,10 @@ export async function probeAndConnectServer(
       version: "-",
       status: "offline",
       error: err instanceof Error ? err.message : String(err),
-      supportsChannels: false,
+      supportsRealtime: false,
       tools: [],
       resources: [],
-      channels: [],
+      sources: [],
     };
   }
 }
@@ -176,13 +176,13 @@ export async function invokeServerTool(
   return (await server.client.callTool({ name: toolName, arguments: args })) as CallToolResult;
 }
 
-export async function openHostChannel(
+export async function openHostSource(
   server: ConnectedServer,
-  descriptor: ChannelDescriptor,
+  descriptor: RealtimeSource,
   preferredTransport: "websocket" | "webrtc",
   params: Record<string, unknown> | undefined,
   onWireLog: (entry: WireLogEntry) => void,
-): Promise<HostChannelSession> {
+): Promise<RealtimeConnection> {
   if (!server.client) throw new Error("Server not connected");
 
   const transport = descriptor.transports.includes(preferredTransport)
@@ -193,29 +193,29 @@ export async function openHostChannel(
     id: crypto.randomUUID(),
     timestamp: Date.now(),
     serverName: server.name,
-    method: `channels/open (${descriptor.id})`,
+    method: `realtime/open (${descriptor.id})`,
     direction: "control-http",
-    summary: `Negotiating host-owned ${transport.toUpperCase()} channel via stateless HTTP`,
-    detail: { channelId: descriptor.id, transport, params },
+    summary: `Negotiating host-owned ${transport.toUpperCase()} source via stateless HTTP`,
+    detail: { sourceId: descriptor.id, transport, params },
   });
 
   const session =
     transport === "webrtc"
-      ? await openWebRTCChannelSession(server.client, descriptor.id, {
+      ? await openWebRTCConnection(server.client, descriptor.id, {
           params,
           receiveVideo: descriptor.media.includes("video"),
           receiveAudio: descriptor.media.includes("audio"),
           iceServers: descriptor.iceServers,
         })
-      : await openWebSocketChannelSession(server.client, descriptor.id, { params });
+      : await openWebSocketConnection(server.client, descriptor.id, { params });
 
   onWireLog({
     id: crypto.randomUUID(),
     timestamp: Date.now(),
     serverName: server.name,
     method: `${transport.toUpperCase()} connected`,
-    direction: transport === "webrtc" ? "channel-webrtc" : "channel-ws",
-    summary: `Host owns session ${session.sessionId} (iframe has zero credentials / connect-src 'none')`,
+    direction: transport === "webrtc" ? "realtime-webrtc" : "realtime-ws",
+    summary: `Host owns session ${session.connectionId} (iframe has zero credentials / connect-src 'none')`,
     detail: session.meta,
   });
 

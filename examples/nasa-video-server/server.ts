@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { ChannelRegistry } from "@mcp-realtime/ext-channels/server";
+import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getTelemetry, offlineVideo, resolveFeed, warmFeeds } from "./src/nasa-feeds.js";
 import {
-  APP_URI, CHANNEL_ID, clientMessageSchema, DEFAULT_FEED, feedIdSchema, feedTitles, sceneStateSchema,
+  APP_URI, SOURCE_ID, clientMessageSchema, DEFAULT_FEED, feedIdSchema, feedTitles, sceneStateSchema,
 } from "./src/protocol.js";
 import { openNasa } from "./src/webrtc-nasa.js";
 
@@ -13,15 +13,15 @@ const name = "nasa-video-server";
 const appHtml = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
 
 export { warmFeeds };
-export const registry = new ChannelRegistry();
+export const registry = new RealtimeRegistry();
 let shuttingDown = false;
 
-export function stopOpeningChannels() {
+export function stopOpening() {
   shuttingDown = true;
 }
 
 const descriptor = {
-  id: CHANNEL_ID,
+  id: SOURCE_ID,
   title: "NASA live video and ISS telemetry",
   description: "NASA video with independent ISS orbital telemetry and bidirectional feed controls.",
   transports: ["webrtc"],
@@ -35,13 +35,13 @@ const descriptor = {
     frameRateFps: 1,
     samplePrompt: "Connect to the NASA ISS video feed, tell me what you see, and report where the ISS is right now.",
   },
-} satisfies Parameters<ChannelRegistry["registerWebRTCChannel"]>[0];
+} satisfies Parameters<RealtimeRegistry["registerWebRTCSource"]>[0];
 
-registry.registerWebRTCChannel(descriptor, {
+registry.registerWebRTCSource(descriptor, {
   onOpen: async (context) => {
     if (shuttingDown) throw new Error("NASA video server is shutting down.");
     const response = await openNasa(context, async () => {
-      await registry.closeChannel(context.sessionId);
+      await registry.closeConnection(context.connectionId);
     });
     if (shuttingDown) {
       await response.onClose?.();
@@ -71,11 +71,11 @@ export function createServer() {
     return {
       content: [{
         type: "text",
-        text: `Open WebRTC channel "${CHANNEL_ID}" with feedId "${feedId}" for ${feedTitles[feedId]}. ${positionSummary(iss)}`,
+        text: `Open WebRTC source "${SOURCE_ID}" with feedId "${feedId}" for ${feedTitles[feedId]}. ${positionSummary(iss)}`,
       }],
       structuredContent: {
         feed: { id: feedId, name: feedTitles[feedId] },
-        channelId: CHANNEL_ID,
+        sourceId: SOURCE_ID,
         transport: "webrtc",
         params: { feedId },
         iss, crew, crewSource,

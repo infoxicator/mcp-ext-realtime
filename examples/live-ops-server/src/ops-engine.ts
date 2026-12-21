@@ -1,12 +1,12 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import os from "node:os";
 import { createInterface } from "node:readline";
-import type { WebSocketChannelContext, WebSocketChannelHandlers } from "@mcp-realtime/ext-channels/server";
+import type { WebSocketSourceContext, WebSocketSourceHandlers } from "@mcp-realtime/ext-realtime/server";
 import systeminformation from "systeminformation";
 import { jobScripts } from "./jobs.js";
 import {
   opsCommandSchema,
-  TELEMETRY_CHANNEL,
+  TELEMETRY_SOURCE,
   type OpsEvent,
   type OpsMessage,
   type OpsStatus,
@@ -49,7 +49,7 @@ interface RunningJob {
 }
 
 export class OpsEngine {
-  private readonly sessions = new Map<string, WebSocketChannelContext>();
+  private readonly sessions = new Map<string, WebSocketSourceContext>();
   private status: OpsStatus = "nominal";
   private seq = 0;
   private tempC = 47;
@@ -70,15 +70,15 @@ export class OpsEngine {
     this.telemetryTimer = setInterval(() => this.tick(), 50).unref();
   }
 
-  readonly handlers: WebSocketChannelHandlers = {
+  readonly handlers: WebSocketSourceHandlers = {
     onConnect: (ctx) => {
-      this.sessions.set(ctx.sessionId, ctx);
+      this.sessions.set(ctx.connectionId, ctx);
       this.sync(ctx);
     },
     onMessage: (ctx, payload) => this.handleCommand(ctx, payload),
-    onClose: async ({ sessionId }) => {
-      this.sessions.delete(sessionId);
-      if (this.job?.owner === sessionId) {
+    onClose: async ({ connectionId }) => {
+      this.sessions.delete(connectionId);
+      if (this.job?.owner === connectionId) {
         const { finished } = this.job;
         this.stopJob("SIGTERM");
         await finished;
@@ -137,7 +137,7 @@ export class OpsEngine {
       fault,
     };
     for (const ctx of this.sessions.values()) {
-      if (ctx.channelId === TELEMETRY_CHANNEL && ctx.socket.bufferedAmount < 64 * 1024) {
+      if (ctx.sourceId === TELEMETRY_SOURCE && ctx.socket.bufferedAmount < 64 * 1024) {
         ctx.send(tick);
       }
     }
@@ -147,7 +147,7 @@ export class OpsEngine {
     for (const ctx of this.sessions.values()) ctx.send(message);
   }
 
-  private sync(ctx: WebSocketChannelContext): void {
+  private sync(ctx: WebSocketSourceContext): void {
     ctx.send({ type: "ops:snapshot", status: this.status, process: this.processState } satisfies OpsMessage);
   }
 
@@ -155,12 +155,12 @@ export class OpsEngine {
     this.broadcast({ type: "ops:event", timestamp: Date.now(), event, actor, reason });
   }
 
-  private reject(ctx: WebSocketChannelContext, message: string): void {
+  private reject(ctx: WebSocketSourceContext, message: string): void {
     ctx.send({ type: "ops:error", message } satisfies OpsMessage);
   }
 
-  private handleCommand(ctx: WebSocketChannelContext, payload: unknown): void {
-    if (!this.sessions.has(ctx.sessionId)) return;
+  private handleCommand(ctx: WebSocketSourceContext, payload: unknown): void {
+    if (!this.sessions.has(ctx.connectionId)) return;
     const decoded = opsCommandSchema.safeParse(payload);
     if (!decoded.success) {
       this.reject(ctx, "Unknown command or invalid fields.");
@@ -173,7 +173,7 @@ export class OpsEngine {
         this.sync(ctx);
         break;
       case "ops:inject_fault":
-        if (ctx.channelId !== TELEMETRY_CHANNEL) {
+        if (ctx.sourceId !== TELEMETRY_SOURCE) {
           this.reject(ctx, "Open ops-telemetry to inject a thermal spike.");
         } else if (this.status === "estop") {
           this.reject(ctx, "Reset to nominal before injecting a thermal spike.");
@@ -221,7 +221,7 @@ export class OpsEngine {
     }
   }
 
-  private startJob(ctx: WebSocketChannelContext, preset: ProcessPreset): void {
+  private startJob(ctx: WebSocketSourceContext, preset: ProcessPreset): void {
     const child = spawn(process.execPath, ["-e", jobScripts[preset]], {
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -230,7 +230,7 @@ export class OpsEngine {
     };
     const job: RunningJob = {
       child,
-      owner: ctx.sessionId,
+      owner: ctx.connectionId,
       preset,
       stopping: false,
       finished: new Promise<void>((resolve) => {

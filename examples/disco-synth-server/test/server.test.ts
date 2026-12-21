@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { listChannels } from "@mcp-realtime/ext-channels/client";
-import { startRealtimeMcpServer } from "@mcp-realtime/ext-channels/server";
+import { listSources } from "@mcp-realtime/ext-realtime/client";
+import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
 import { createStudio, SERVER_NAME } from "../server.js";
-import { CHANNEL_ID, RESOURCE_URI } from "../src/protocol.js";
+import { SOURCE_ID, RESOURCE_URI } from "../src/protocol.js";
 import { connectClient, Listener } from "./client.js";
 
 async function start(t: TestContext) {
@@ -23,10 +23,10 @@ async function start(t: TestContext) {
   return client;
 }
 
-test("advertises the channel and links the app to the open tool", async (t) => {
+test("advertises the source and links the app to the open tool", async (t) => {
   const client = await start(t);
-  const channel = (await listChannels(client)).find(({ id }) => id === CHANNEL_ID);
-  assert.deepEqual([channel?.transports, channel?.direction, channel?.media, channel?.appUri],
+  const source = (await listSources(client)).find(({ id }) => id === SOURCE_ID);
+  assert.deepEqual([source?.transports, source?.direction, source?.media, source?.appUri],
     [["websocket"], "bidirectional", ["data"], RESOURCE_URI]);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), ["disco_apply_patch", "disco_get_state", "open_disco_studio"]);
@@ -53,7 +53,7 @@ test("every listener receives the same edits and clock", async (t) => {
   await Promise.all([first, second, late].map(({ session }) => session.close()));
 });
 
-test("a stateless patch reaches live listeners and is readable without a channel", async (t) => {
+test("a stateless patch reaches live listeners and is readable without a source", async (t) => {
   const client = await start(t);
   const listener = await Listener.open(client);
   const result = await client.callTool({ name: "disco_apply_patch", arguments: {

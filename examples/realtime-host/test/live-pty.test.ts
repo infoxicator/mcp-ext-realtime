@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ChannelDataListener, HostChannelSession } from "@mcp-realtime/ext-channels/client";
+import type { RealtimeDataListener, RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
 import type { PtyMessage, PtyState } from "../../live-ops-server/src/pty-protocol";
 import { LiveModelBridge, type ModelFeedEntry } from "../src/model-bridge";
 
@@ -13,10 +13,10 @@ test("the model sees clean terminal text, types into the PTY, and interrupts a r
   });
 
   const sends: Array<{ payload: unknown; sender?: string }> = [];
-  const listeners = new Set<ChannelDataListener>();
+  const listeners = new Set<RealtimeDataListener>();
   const entries: ModelFeedEntry[] = [];
-  const session: HostChannelSession = {
-    sessionId: "test-pty", channelId: "ops-pty", transport: "websocket", state: "open", mediaStream: null,
+  const session: RealtimeConnection = {
+    connectionId: "test-pty", sourceId: "ops-pty", transport: "websocket", state: "open", mediaStream: null,
     send: (payload, sender) => { sends.push({ payload, sender }); },
     onData(listener) {
       listeners.add(listener);
@@ -36,7 +36,7 @@ test("the model sees clean terminal text, types into the PTY, and interrupts a r
     onStatusChange() {},
     getServers: () => [],
     callTool: async () => assert.fail("Unexpected stateless tool call"),
-    openChannel: async () => assert.fail("Unexpected channel open"),
+    openSource: async () => assert.fail("Unexpected source open"),
   });
   t.after(() => bridge.detachSession());
   bridge.attachSession(session);
@@ -52,14 +52,14 @@ test("the model sees clean terminal text, types into the PTY, and interrupts a r
   assert.equal(entries.at(-1)?.text, "Deploy? [y/N]");
   assert.deepEqual(sends, [{ payload: { type: "pty:sync" }, sender: "model" }]);
 
-  const inspected = await bridge["executeTool"]({ id: "inspect", name: "channel_inspect", arguments: {} }, new AbortController().signal);
+  const inspected = await bridge["executeTool"]({ id: "inspect", name: "realtime_inspect", arguments: {} }, new AbortController().signal);
   assert.equal(inspected.screen, "Deploy? [y/N]");
   assert.equal(inspected.state, state);
   await bridge.sendUserPrompt("answer y");
   assert.deepEqual(sends.at(-1), { payload: { type: "pty:input", data: "y\r", actor: "agent" }, sender: "model" });
 
   const sent = await bridge["executeTool"]({
-    id: "send", name: "channel_send", arguments: { payload: { type: "pty:input", data: "n\r", actor: "human" } },
+    id: "send", name: "realtime_send", arguments: { payload: { type: "pty:input", data: "n\r", actor: "human" } },
   }, new AbortController().signal);
   assert.equal(sent.sent, true);
   assert.deepEqual(sends.at(-1), { payload: { type: "pty:input", data: "n\r", actor: "agent" }, sender: "model" });
@@ -68,12 +68,12 @@ test("the model sees clean terminal text, types into the PTY, and interrupts a r
   emit({ type: "pty:output", seq: 2, data: "RUNAWAY FAULT", plain: "RUNAWAY FAULT", ts: 3 });
   emit({ type: "pty:alert", kind: "runaway", message: "RUNAWAY FAULT", runId: 2, ts: 4 });
   assert.deepEqual(sends.at(-1), { payload: { type: "pty:signal", signal: "SIGINT", actor: "agent" }, sender: "model" });
-  const context = JSON.parse((await bridge["channelContext"]()).split("\n")[1]).pty;
+  const context = JSON.parse((await bridge["sourceContext"]()).split("\n")[1]).pty;
   assert.equal(context.screen, "RUNAWAY FAULT");
   assert.equal(context.state.runId, 2);
 
   emit({ type: "pty:output", seq: 3, data: "\x1b[?1049h\x1b[H\x1b[2Jframe 1\r\nload 1", plain: "frame 1\r\nload 1", ts: 5 });
   emit({ type: "pty:output", seq: 4, data: "\x1b[1;7H2\x1b[2;6H9", plain: "29", ts: 6 });
-  const redrawn = await bridge["executeTool"]({ id: "frame", name: "channel_inspect", arguments: {} }, new AbortController().signal);
+  const redrawn = await bridge["executeTool"]({ id: "frame", name: "realtime_inspect", arguments: {} }, new AbortController().signal);
   assert.equal(redrawn.screen, "frame 2\nload 9", "the model sees the redrawn screen, not a log of updates");
 });

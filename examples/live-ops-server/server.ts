@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFile } from "node:fs/promises";
-import { ChannelRegistry } from "@mcp-realtime/ext-channels/server";
+import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -9,18 +9,18 @@ import {
   APP_URI,
   opsClientMessageSchema,
   opsServerMessageSchema,
-  PROCESS_CHANNEL,
-  PROCESS_CHANNEL_ALIAS,
-  TELEMETRY_CHANNEL,
+  PROCESS_SOURCE,
+  PROCESS_SOURCE_ALIAS,
+  TELEMETRY_SOURCE,
 } from "./src/ops-protocol.js";
 import {
-  PTY_CHANNEL, ptyCommandSchema, ptyInputFields, ptyMessageSchema, ptySignalSchema,
+  PTY_SOURCE, ptyCommandSchema, ptyInputFields, ptyMessageSchema, ptySignalSchema,
 } from "./src/pty-protocol.js";
 import { PtySessionManager } from "./src/pty-session.js";
 
 export const SERVER_NAME = "live-ops-server";
 export const engine = new OpsEngine();
-export const registry = new ChannelRegistry();
+export const registry = new RealtimeRegistry();
 export const ptyRequest = new AsyncLocalStorage<boolean>();
 
 function requireLocalPtyRequest(): void {
@@ -29,8 +29,8 @@ function requireLocalPtyRequest(): void {
 
 export const ptyManager = new PtySessionManager(requireLocalPtyRequest);
 
-registry.registerWebSocketChannel({
-  id: PTY_CHANNEL,
+registry.registerWebSocketSource({
+  id: PTY_SOURCE,
   title: "Live Interactive Terminal (PTY)",
   description: "Share a real terminal with a human or model. Start a shell or demo, stream keystrokes, resize, and signal foreground jobs.",
   transports: ["websocket"],
@@ -45,8 +45,8 @@ registry.registerWebSocketChannel({
   },
 }, ptyManager.handlers);
 
-registry.registerWebSocketChannel({
-  id: TELEMETRY_CHANNEL,
+registry.registerWebSocketSource({
+  id: TELEMETRY_SOURCE,
   title: "Live Ops Telemetry",
   description: "20 Hz reactor telemetry, host CPU and memory, and full-duplex controls.",
   transports: ["websocket"],
@@ -61,7 +61,7 @@ registry.registerWebSocketChannel({
   },
 }, engine.handlers);
 
-for (const id of [PROCESS_CHANNEL, PROCESS_CHANNEL_ALIAS]) registry.registerWebSocketChannel({
+for (const id of [PROCESS_SOURCE, PROCESS_SOURCE_ALIAS]) registry.registerWebSocketSource({
   id,
   title: "Live Ops Processes",
   description: "Start an allowlisted job, stream stdout and stderr, write stdin, and send Ctrl-C.",
@@ -81,16 +81,16 @@ export function createServer(): McpServer {
 
   registerAppTool(server, "open_ops_console", {
     title: "Open Live Ops Console",
-    description: "Show the host system summary and discover the Live Ops channels, including the interactive terminal.",
+    description: "Show the host system summary and discover the Live Ops sources, including the interactive terminal.",
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
     _meta: { ui: { resourceUri: APP_URI } },
   }, async () => {
     const system = getSystemInfo();
-    const channels = registry.listDescriptors().map(({ id }) => id);
+    const sources = registry.listDescriptors().map(({ id }) => id);
     return {
-      content: [{ type: "text", text: `${system.hostname} · ${system.platform} · ${system.cpuCores} logical CPUs · ${(system.totalMemoryBytes / 2 ** 30).toFixed(1)} GiB RAM. Channels: ${channels.join(", ")}.` }],
-      structuredContent: { system, channels, channelId: PTY_CHANNEL },
+      content: [{ type: "text", text: `${system.hostname} · ${system.platform} · ${system.cpuCores} logical CPUs · ${(system.totalMemoryBytes / 2 ** 30).toFixed(1)} GiB RAM. Sources: ${sources.join(", ")}.` }],
+      structuredContent: { system, sources, sourceId: PTY_SOURCE },
     };
   });
 
@@ -107,32 +107,32 @@ export function createServer(): McpServer {
     };
   });
 
-  const sessionId = z.string().regex(/^ch_[a-f0-9]{16}$/).optional().describe("Select a particular open ops-pty channel session.");
+  const connectionId = z.string().regex(/^rt_[a-f0-9]{16}$/).optional().describe("Select a particular open ops-pty source session.");
   server.registerTool("pty_get_screen", {
     title: "Read Live Terminal",
     description: "Read what is on the terminal screen as plain text, with recent scrollback and process state. Uses the latest running terminal by default.",
-    inputSchema: z.object({ sessionId }),
+    inputSchema: z.object({ connectionId }),
     annotations: { readOnlyHint: true },
-  }, async ({ sessionId }) => ptyTool(() => ptyManager.select(sessionId).screen()));
+  }, async ({ connectionId }) => ptyTool(() => ptyManager.select(connectionId).screen()));
 
   server.registerTool("pty_send_input", {
     title: "Type in Live Terminal",
     description: "Send raw keystrokes as the agent in an open PTY. Include a carriage return to press Enter.",
-    inputSchema: z.object({ sessionId, ...ptyInputFields }),
-  }, async ({ sessionId, ...input }) => ptyTool(() => {
-    const session = ptyManager.select(sessionId, true);
+    inputSchema: z.object({ connectionId, ...ptyInputFields }),
+  }, async ({ connectionId, ...input }) => ptyTool(() => {
+    const session = ptyManager.select(connectionId, true);
     session.input({ ...input, actor: "agent" });
-    return { sent: true, sessionId: session.id };
+    return { sent: true, connectionId: session.id };
   }));
 
   server.registerTool("pty_send_signal", {
     title: "Send Live Terminal Signal",
     description: "Send SIGINT (Ctrl-C), SIGTERM, or terminal EOF to the foreground process of an open PTY.",
-    inputSchema: z.object({ sessionId, signal: ptySignalSchema }),
-  }, async ({ sessionId, signal }) => ptyTool(() => {
-    const session = ptyManager.select(sessionId, true);
+    inputSchema: z.object({ connectionId, signal: ptySignalSchema }),
+  }, async ({ connectionId, signal }) => ptyTool(() => {
+    const session = ptyManager.select(connectionId, true);
     session.signal({ signal, actor: "agent" });
-    return { sent: true, sessionId: session.id };
+    return { sent: true, connectionId: session.id };
   }));
 
   const htmlUrl = new URL(

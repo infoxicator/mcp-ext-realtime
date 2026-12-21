@@ -2,7 +2,7 @@
  * Manifest V3 Service Worker for MCP Channels Polyfill.
  *
  * Executes all stateless Streamable HTTP MCP JSON-RPC calls (`initialize`,
- * `notifications/initialized`, `channels/list`, `channels/open`, `channels/close`)
+ * `notifications/initialized`, `realtime/list`, `realtime/open`, `realtime/close`)
  * from the extension origin so `chatgpt.com` CSP (`connect-src`) and PNA/CORS
  * restrictions never block local (`http://localhost:3101/mcp`) or remote HTTPS MCP servers.
  */

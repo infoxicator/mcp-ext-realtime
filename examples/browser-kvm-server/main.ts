@@ -1,5 +1,5 @@
-import { startRealtimeMcpServer } from "@mcp-realtime/ext-channels/server";
-import { createServer, name, port, registry, stopOpeningChannels } from "./server.js";
+import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
+import { createServer, name, port, registry, stopOpening } from "./server.js";
 import { playgroundHtml } from "./src/playground.js";
 import { PLAYGROUND_PATH } from "./src/protocol.js";
 
@@ -16,5 +16,5 @@ await startRealtimeMcpServer({
     });
   },
 });
-process.prependOnceListener("SIGINT", stopOpeningChannels);
-process.prependOnceListener("SIGTERM", stopOpeningChannels);
+process.prependOnceListener("SIGINT", stopOpening);
+process.prependOnceListener("SIGTERM", stopOpening);

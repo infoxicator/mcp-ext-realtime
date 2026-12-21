@@ -91,7 +91,7 @@ async function call(method: string, params: Record<string, unknown>) {
 }
 
 function headless() {
-  const client = launch("../headless-cli/src/index.ts", ["--url", url, "--channel", "browser-kvm"]);
+  const client = launch("../headless-cli/src/index.ts", ["--url", url, "--source", "browser-kvm"]);
   const messages = () => client.logs().split("\n").flatMap((line): (BrowserState | Receipt)[] => {
     const payload = line.match(/← \(DataChannel\) (\{.*\})$/)?.[1];
     if (!payload) return [];
@@ -121,14 +121,14 @@ test("headless Chrome streams VP8, accepts browser input and tears down on close
   t.after(async () => { server.child.kill("SIGTERM"); await server.exited; });
   await until(() => server.logs().includes("MCP Stateless HTTP") || undefined, "stateless MCP server startup", server.logs);
   const opened = await call("tools/call", { name: "open_browser_kvm", arguments: {} });
-  assert.equal(opened.structuredContent.channelId, "browser-kvm");
+  assert.equal(opened.structuredContent.sourceId, "browser-kvm");
   const resource = await call("resources/read", { uri: APP_URI });
   assert.deepEqual(resource.contents[0]._meta.ui.csp.connectDomains, []);
   assert.ok(resource.contents[0].text.includes("Remote browser viewport"));
 
   const client = headless();
   t.after(async () => { client.child.kill("SIGINT"); await client.exited; });
-  const { sessionId } = await client.state(({ engine, title }) => engine === "chromium" && title.includes("Fieldwork Studio"));
+  const { connectionId } = await client.state(({ engine, title }) => engine === "chromium" && title.includes("Fieldwork Studio"));
   const active = await until(() => runningBrowser(server.child), "Chrome and FFmpeg subprocesses", server.logs);
   const rtp = await client.packets();
   const destination = `${origin}/playground?smoke=1`;
@@ -141,7 +141,7 @@ test("headless Chrome streams VP8, accepts browser input and tears down on close
   await client.send({ type: "browser:key", key: "Enter", actor: "agent" }, false);
   await client.send({ type: "browser:type", text: "Jamie Smoke", submit: true, actor: "human" });
 
-  const args = { sessionId };
+  const args = { connectionId };
   const inspected = await until(async () => {
     const result = await call("tools/call", { name: "browser_get_state", arguments: args });
     const data = result.structuredContent;
@@ -167,7 +167,7 @@ test("headless Chrome streams VP8, accepts browser input and tears down on close
 
   const second = headless();
   t.after(async () => { second.child.kill("SIGINT"); await second.exited; });
-  const { sessionId: secondSession } = await second.state(({ engine }) => engine === "chromium");
+  const { connectionId: secondSession } = await second.state(({ engine }) => engine === "chromium");
   const secondActive = await until(() => runningBrowser(server.child), "second browser and encoder", server.logs);
   await second.packets();
 
@@ -182,7 +182,7 @@ test("headless Chrome streams VP8, accepts browser input and tears down on close
   assert.ok(agentCursor!.y > 255 && agentCursor!.y < 325, JSON.stringify(agentCursor));
   await second.send({ type: "browser:click", target: "Reserve room", actor: "agent" });
   const booked = await until(async () => {
-    const { structuredContent } = await call("tools/call", { name: "browser_get_state", arguments: { sessionId: secondSession } });
+    const { structuredContent } = await call("tools/call", { name: "browser_get_state", arguments: { connectionId: secondSession } });
     return structuredContent.landmarks.some(({ name }: { name: string }) => name.includes("reserved for Ada")) ? structuredContent : undefined;
   }, "agent booking by control name", second.logs);
   const button = booked.landmarks.find(({ name }: { name: string }) => name === "Reserve room");
@@ -207,7 +207,7 @@ test("headless Chrome streams VP8, accepts browser input and tears down on close
     await delay(300);
   };
   const latest = (path: string) => until(async () => {
-    const result = await call("tools/call", { name: "browser_get_state", arguments: { sessionId: secondSession } });
+    const result = await call("tools/call", { name: "browser_get_state", arguments: { connectionId: secondSession } });
     return result.structuredContent.url === home + path || undefined;
   }, `feed to show ${path}`, second.logs);
   for (const [path, y] of [["/script", 90], ["/link", 30], ["/blank-first", 150]] as const) {

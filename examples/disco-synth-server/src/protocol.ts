@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CHORD_SYMBOL, KEY_SYMBOL, NOTE_SYMBOL } from "./music.js";
 
-export const CHANNEL_ID = "disco-synth-studio";
+export const SOURCE_ID = "disco-synth-studio";
 export const RESOURCE_URI = "ui://disco-synth/mcp-app.html";
 export const STUDIO_TITLE = "Live 3D Disco Synth & Voice Jam Studio";
 export const SAMPLE_PROMPT = "Switch to phaser organ, add tambourine, and play D minor 7 for two bars, then F major 7, then G7.";

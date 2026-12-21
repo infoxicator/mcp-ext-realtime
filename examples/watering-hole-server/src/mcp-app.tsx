@@ -1,4 +1,4 @@
-import { useAppChannel } from "@mcp-realtime/ext-channels/react";
+import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 import { Activity as ActivityIcon, Bookmark, Camera, Binoculars, PawPrint, ShieldCheck, Thermometer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -83,7 +83,7 @@ function CameraApp() {
     },
   });
 
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useAppChannel({
+  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
     onData(payload, meta) {
       if (meta.sender !== "server") return;
       const parsed = serverMessageSchema.safeParse(payload);
@@ -136,13 +136,13 @@ function CameraApp() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const onChannel = state === "open" && !!attached;
-  const active = onChannel ? scene : undefined;
+  const onSource = state === "open" && !!attached;
+  const active = onSource ? scene : undefined;
   const canControl = !!active;
   const attachedCamera = metadata.safeParse(attached?.meta);
   const cameraId = active?.cameraId ?? (attachedCamera.success ? attachedCamera.data.cameraId : toolData?.camera.id) ?? DEFAULT_CAMERA;
   const camera = cameras[cameraId];
-  const conditions = (onChannel ? telemetry : null) ?? toolData?.telemetry;
+  const conditions = (onSource ? telemetry : null) ?? toolData?.telemetry;
   const connection = { idle: "Waiting for host", connecting: "Connecting", open: "Connected", closed: "Disconnected", error: "Connection error" }[state];
   const streaming = !!active && active.source !== "loading" && active.source !== "unavailable";
 
@@ -176,7 +176,7 @@ function CameraApp() {
       <header>
         <span className="header-icon"><Binoculars size={23} /></span>
         <h1>{APP_NAME}</h1>
-        <span className="connection" data-open={onChannel}><span />{connection}</span>
+        <span className="connection" data-open={onSource}><span />{connection}</span>
       </header>
 
       <div className="layout">

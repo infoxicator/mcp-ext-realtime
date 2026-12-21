@@ -1,23 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AppChannelClient,
-  type AppChannelAttachedInfo,
-  type AppChannelVideoFrame,
+  RealtimeAppClient,
+  type RealtimeAppInfo,
+  type RealtimeVideoFrame,
   type CspExfilTestResult,
 } from "./app-bridge.js";
-import type { ChannelConnectionState } from "./protocol.js";
+import type { RealtimeConnectionState } from "./protocol.js";
 
-export interface UseAppChannelOptions {
+export interface UseRealtimeAppOptions {
   onData?: (
     payload: unknown,
     meta: { sender: "server" | "model" | "host"; timestamp: number; isBinary?: boolean },
   ) => void;
-  onVideoFrame?: (frame: AppChannelVideoFrame) => void;
+  onVideoFrame?: (frame: RealtimeVideoFrame) => void;
 }
 
-export interface UseAppChannelReturn {
-  attached: AppChannelAttachedInfo | null;
-  state: ChannelConnectionState;
+export interface UseRealtimeAppReturn {
+  attached: RealtimeAppInfo | null;
+  state: RealtimeConnectionState;
   error?: string;
   send: (payload: unknown) => void;
   runCspExfilTest: () => Promise<CspExfilTestResult>;
@@ -25,23 +25,23 @@ export interface UseAppChannelReturn {
 }
 
 /**
- * React hook for sandboxed MCP Apps (`SEP-1865`) to consume a Host-Owned Realtime Channel
+ * React hook for sandboxed MCP Apps (`SEP-1865`) to consume a Host-Owned Realtime Connection
  * over `AppBridge` while maintaining `connect-src 'none'`.
  */
-export function useAppChannel(options: UseAppChannelOptions = {}): UseAppChannelReturn {
-  const clientRef = useRef<AppChannelClient | null>(null);
+export function useRealtimeApp(options: UseRealtimeAppOptions = {}): UseRealtimeAppReturn {
+  const clientRef = useRef<RealtimeAppClient | null>(null);
   const onDataRef = useRef(options.onData);
   const onVideoFrameRef = useRef(options.onVideoFrame);
   onDataRef.current = options.onData;
   onVideoFrameRef.current = options.onVideoFrame;
 
-  const [attached, setAttached] = useState<AppChannelAttachedInfo | null>(null);
-  const [state, setState] = useState<ChannelConnectionState>("idle");
+  const [attached, setAttached] = useState<RealtimeAppInfo | null>(null);
+  const [state, setState] = useState<RealtimeConnectionState>("idle");
   const [error, setError] = useState<string | undefined>(undefined);
   const [lastCspTest, setLastCspTest] = useState<CspExfilTestResult | null>(null);
 
   useEffect(() => {
-    const client = new AppChannelClient();
+    const client = new RealtimeAppClient();
     clientRef.current = client;
 
     const u1 = client.onAttach((info) => setAttached(info));
@@ -79,7 +79,7 @@ export function useAppChannel(options: UseAppChannelOptions = {}): UseAppChannel
       blocked: false,
       fetchBlocked: false,
       wsBlocked: false,
-      detail: "Channel client not ready",
+      detail: "Source client not ready",
     };
     setLastCspTest(res);
     return res;

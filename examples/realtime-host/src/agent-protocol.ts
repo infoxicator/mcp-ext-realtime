@@ -43,7 +43,7 @@ export const agentTurnRequestSchema = z.object({
   messages: z.array(messageSchema).min(1),
   tools: z.array(toolSchema),
   imageBase64: z.string().min(1).optional(),
-  channelContext: z.string().optional(),
+  sourceContext: z.string().optional(),
 });
 
 export type AgentTurnRequest = z.infer<typeof agentTurnRequestSchema>;
@@ -62,8 +62,8 @@ export function functionArguments(value: unknown): Record<string, unknown> {
 }
 
 export const BROWSER_INSTRUCTIONS = [
-  "On browser-kvm, act with channel_send. Name the control in target, for example {\"type\":\"browser:type\",\"target\":\"Name\",\"text\":\"Ada\"} or {\"type\":\"browser:click\",\"target\":\"Reserve room\"}. Typing with a target also clicks into the field.",
-  "Use channel_inspect to read the page address, controls with their positions, and who has control. Use x and y only for things without a name.",
+  "On browser-kvm, act with realtime_send. Name the control in target, for example {\"type\":\"browser:type\",\"target\":\"Name\",\"text\":\"Ada\"} or {\"type\":\"browser:click\",\"target\":\"Reserve room\"}. Typing with a target also clicks into the field.",
+  "Use realtime_inspect to read the page address, controls with their positions, and who has control. Use x and y only for things without a name.",
   "If the human has control and the user asks you to act, send browser:set_control with controller shared first.",
   "Say an action is done only when its receipt has ok: true. After an error, use the controls it lists and try again.",
 ].join(" ");

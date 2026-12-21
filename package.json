@@ -3,12 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Proof-of-concept for Host-Owned MCP Realtime Channels (WebSocket + WebRTC) paired with MCP Apps (SEP-1865) and remote multimodal model feeds.",
+  "description": "Proof-of-concept for Host-Owned MCP Realtime Connections (WebSocket + WebRTC) paired with MCP Apps (SEP-1865) and remote multimodal model feeds.",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "build:ext": "pnpm --filter @mcp-realtime/ext-channels build",
+    "build:ext": "pnpm --filter @mcp-realtime/ext-realtime build",
     "build:host": "pnpm --filter @mcp-realtime/realtime-host build",
     "build:cli": "pnpm --filter @mcp-realtime/headless-cli build",
     "build:live-doc": "pnpm --filter @mcp-realtime/live-doc-server build",

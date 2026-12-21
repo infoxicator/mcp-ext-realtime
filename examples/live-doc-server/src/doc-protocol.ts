@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-export const CHANNEL_ID = "live-crdt-doc";
+export const SOURCE_ID = "live-crdt-doc";
 export const RESOURCE_URI = "ui://live-doc/mcp-app.html";
 export const SAMPLE_PROMPT = "What am I highlighting? Tighten the highlighted text while I keep editing.";
-export const DEFAULT_DOC_ID = "mcp-channels-sep.md";
+export const DEFAULT_DOC_ID = "mcp-realtime-sep.md";
 
 export const docId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/)
-  .describe("Document file name, e.g. mcp-channels-sep.md");
+  .describe("Document file name, e.g. mcp-realtime-sep.md");
 const offset = z.number().int().nonnegative().describe("Zero-based UTF-16 offset");
 const text = z.string().max(100_000).describe("New text, including an empty string to delete");
 const peerId = z.string().min(1).max(128);
@@ -16,7 +16,7 @@ const actor = z.enum(["human", "collaborator", "agent"]);
 
 const edits = {
   replace_selection: z.object({
-    text, selectionSessionId: peerId.optional(),
+    text, selectionConnectionId: peerId.optional(),
     expectedText: z.string().min(1).optional().describe("Only replace if the active selection still contains this exact text"),
   }),
   replace_match: z.object({
@@ -59,7 +59,7 @@ export const docSummary = z.object({
 export type DocSummary = z.infer<typeof docSummary>;
 
 export const docPresence = z.object({
-  sessionId: peerId, actor, name: z.string(), color: z.string(), docId,
+  connectionId: peerId, actor, name: z.string(), color: z.string(), docId,
   anchor: offset, head: offset, line: z.number(), column: z.number(),
   selectionStart: offset, selectionEnd: offset, selectedText: z.string(),
   surroundingContext: z.string(), updatedAt: z.number(),

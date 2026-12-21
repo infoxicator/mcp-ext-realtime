@@ -1,4 +1,4 @@
-import { useAppChannel } from "@mcp-realtime/ext-channels/react";
+import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Crosshair, Focus, Lightbulb,
@@ -48,7 +48,7 @@ function SecurityCamera() {
     },
   });
 
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useAppChannel({
+  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
     onData(payload, meta) {
       if (meta.sender !== "server") return;
       const next = sceneStateSchema.safeParse(payload);

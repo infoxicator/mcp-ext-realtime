@@ -5,10 +5,10 @@ import { access } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import {
-  createChannelsClientExtension, listChannels, openChannel, openWebSocketChannelSession, type HostChannelSession,
-} from "@mcp-realtime/ext-channels/client";
+  createRealtimeClientExtension, listSources, openSource, openWebSocketConnection, type RealtimeConnection,
+} from "@mcp-realtime/ext-realtime/client";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { PTY_CHANNEL, ptyMessageSchema, type PtyMessage, type PtyState } from "../src/pty-protocol.js";
+import { PTY_SOURCE, ptyMessageSchema, type PtyMessage, type PtyState } from "../src/pty-protocol.js";
 
 const url = new URL(`http://localhost:${process.env.PTY_TEST_PORT ?? 13103}/mcp`);
 
@@ -31,7 +31,7 @@ function processExists(pid: number) {
   }
 }
 
-function collect(session: HostChannelSession) {
+function collect(session: RealtimeConnection) {
   let messages: PtyMessage[] = [];
   let transcript = { data: "", plain: "" };
   let wake: (() => void) | undefined;
@@ -102,32 +102,32 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   });
   await until(() => {
     assert.equal(server.exitCode, null, serverOutput());
-    return serverOutput().includes("Channel WS:");
+    return serverOutput().includes("Source WS:");
   }, `server startup on port ${url.port}`);
 
   const connect = async (origin?: string) => {
     const client = new Client(
       { name: "live-pty-test", version: "1.0.0" },
-      { versionNegotiation: { mode: "auto" }, extensions: [createChannelsClientExtension()] },
+      { versionNegotiation: { mode: "auto" }, extensions: [createRealtimeClientExtension()] },
     );
     await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: origin ? { Origin: origin } : {} } }));
     t.after(() => client.close());
     return client;
   };
   const client = await connect("http://localhost:8080");
-  const descriptors = await listChannels(client);
-  assert.equal(descriptors[0].id, PTY_CHANNEL);
+  const descriptors = await listSources(client);
+  assert.equal(descriptors[0].id, PTY_SOURCE);
   assert.equal(descriptors[0].appUri, "ui://live-ops/mcp-app.html");
   for (const id of ["ops-telemetry", "ops-process", "ops-processes"]) {
     assert.ok(descriptors.some((descriptor) => descriptor.id === id), id);
   }
   await assert.rejects(() => connect("https://example.com"), /server denied access/);
 
-  for (const [channelId, transport] of [["missing", "websocket"], [PTY_CHANNEL, "webrtc"]] as const) {
-    await assert.rejects(openChannel(client, { channelId, transport, offerSdp: "x" }), { code: -32602 });
+  for (const [sourceId, transport] of [["missing", "websocket"], [PTY_SOURCE, "webrtc"]] as const) {
+    await assert.rejects(openSource(client, { sourceId, transport, offerSdp: "x" }), { code: -32602 });
   }
 
-  const session = await openWebSocketChannelSession(client, PTY_CHANNEL);
+  const session = await openWebSocketConnection(client, PTY_SOURCE);
   const events = collect(session);
   const start = (preset?: PtyState["preset"]) => {
     events.clear();
@@ -176,7 +176,7 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   await start("deploy-wizard");
   const prompt = await events.next("pty:alert", (message) => message.kind === "prompt");
   assert.match(prompt.message, /Deploy to staging\? \[y\/N\]/);
-  const screen = await client.callTool({ name: "pty_get_screen", arguments: { sessionId: session.sessionId } });
+  const screen = await client.callTool({ name: "pty_get_screen", arguments: { connectionId: session.connectionId } });
   assert.ok(!screen.isError);
   const content = screen.structuredContent as { screen: string };
   assert.match(content.screen, /Deploy to staging/);
@@ -189,7 +189,7 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
 
   const runaway = await start("runaway-worker");
   await events.next("pty:alert", (message) => message.kind === "runaway");
-  const signaled = await client.callTool({ name: "pty_send_signal", arguments: { signal: "SIGINT", sessionId: session.sessionId } });
+  const signaled = await client.callTool({ name: "pty_send_signal", arguments: { signal: "SIGINT", connectionId: session.connectionId } });
   assert.ok(!signaled.isError);
   await waitOutput("Worker interrupted (SIGINT).");
   const stopped = await events.next("pty:state", (state) => state.exitCode === 130);
@@ -207,16 +207,16 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   session.send({ type: "pty:resize", cols: 80, rows: 25 });
   await waitOutput("80×25");
   await waitOutput("Live system metrics"); // Another frame has been drawn over the resized one.
-  const monitor = await client.callTool({ name: "pty_get_screen", arguments: { sessionId: session.sessionId } });
+  const monitor = await client.callTool({ name: "pty_get_screen", arguments: { connectionId: session.connectionId } });
   const frame = (monitor.structuredContent as { screen: string }).screen;
   assert.equal(frame.match(/Live system metrics/g)?.length, 1, "Redraws replace the previous frame");
   assert.match(frame, /TTY +80×25/);
   session.send({ type: "pty:signal", signal: "SIGTERM" });
   await events.next("pty:state", (state) => state.exitCode === 143);
 
-  // The actual CLI uses the same MCP + WS channel and can run a prompt with no App resource.
+  // The actual CLI uses the same MCP + WS source and can run a prompt with no App resource.
   const cli = spawn(process.execPath, [
-    "--import", "tsx", "src/index.ts", "--url", url.href, "--channel", PTY_CHANNEL,
+    "--import", "tsx", "src/index.ts", "--url", url.href, "--source", PTY_SOURCE,
     "--terminal", "--duration", "1", "--send",
     JSON.stringify({ type: "pty:start", preset: "deploy-wizard", cols: 80, rows: 24 }),
   ], { cwd: new URL("../../headless-cli/", import.meta.url) });
@@ -233,10 +233,10 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   const childPid = Number((await waitOutput(/BACKGROUND_PID=\d+\r\n/)).data.match(/BACKGROUND_PID=(\d+)/)![1]);
   assert.ok(processExists(childPid));
   await session.close();
-  await until(() => !processExists(beforeClose.pid!) && !processExists(childPid), "channel process cleanup");
+  await until(() => !processExists(beforeClose.pid!) && !processExists(childPid), "source process cleanup");
   await until(() => access(beforeClose.cwd!).then(() => false, () => true), "workspace removal");
 
-  const finalSession = await openWebSocketChannelSession(client, PTY_CHANNEL);
+  const finalSession = await openWebSocketConnection(client, PTY_SOURCE);
   const finalEvents = collect(finalSession);
   finalSession.send({ type: "pty:start", preset: "runaway-worker", cols: 80, rows: 24 });
   const final = await finalEvents.next("pty:state", (state) => state.running);

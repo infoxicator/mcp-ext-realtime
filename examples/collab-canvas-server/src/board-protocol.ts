@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const CHANNEL_ID = "collab-canvas";
+export const SOURCE_ID = "collab-canvas";
 export const RESOURCE_URI = "ui://collab-canvas/mcp-app.html";
 export const SAMPLE_PROMPT = "Add a Redis cache and Postgres database and connect them to the API.";
 export const BOARD_WIDTH = 1120;

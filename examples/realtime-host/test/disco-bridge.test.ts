@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  createChannelsClientExtension, listChannels, openWebSocketChannelSession,
-} from "@mcp-realtime/ext-channels/client";
-import { startRealtimeMcpServer } from "@mcp-realtime/ext-channels/server";
+  createRealtimeClientExtension, listSources, openWebSocketConnection,
+} from "@mcp-realtime/ext-realtime/client";
+import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { CHANNEL_ID } from "@mcp-realtime/disco-synth-server/protocol";
+import { SOURCE_ID } from "@mcp-realtime/disco-synth-server/protocol";
 import { createStudio, SERVER_NAME } from "../../disco-synth-server/server";
 import { LiveModelBridge } from "../src/model-bridge";
 
@@ -17,7 +17,7 @@ test("the model learns whether the studio accepted each live command", async (t)
     onStatusChange() {},
     getServers: () => [],
     callTool: async () => assert.fail("Unexpected model tool call"),
-    openChannel: async () => assert.fail("Unexpected model channel open"),
+    openSource: async () => assert.fail("Unexpected model source open"),
   });
   const studio = createStudio();
   const server = await startRealtimeMcpServer({
@@ -25,7 +25,7 @@ test("the model learns whether the studio accepted each live command", async (t)
   });
   const client = new Client(
     { name: "disco-bridge-test", version: "1.0.0" },
-    { versionNegotiation: { mode: "auto" }, extensions: [createChannelsClientExtension()] },
+    { versionNegotiation: { mode: "auto" }, extensions: [createRealtimeClientExtension()] },
   );
   t.after(async () => {
     bridge.detachSession();
@@ -37,13 +37,13 @@ test("the model learns whether the studio accepted each live command", async (t)
   const address = server.httpServer.address();
   assert.ok(address && typeof address !== "string");
   await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${address.port}/mcp`)));
-  const descriptor = (await listChannels(client)).find(({ id }) => id === CHANNEL_ID);
+  const descriptor = (await listSources(client)).find(({ id }) => id === SOURCE_ID);
   assert.ok(descriptor);
-  bridge.attachSession(await openWebSocketChannelSession(client, CHANNEL_ID), descriptor);
+  bridge.attachSession(await openWebSocketConnection(client, SOURCE_ID), descriptor);
   const send = (payload: object) =>
-    bridge["executeTool"]({ id: "call", name: "channel_send", arguments: { payload } } as never, new AbortController().signal);
+    bridge["executeTool"]({ id: "call", name: "realtime_send", arguments: { payload } } as never, new AbortController().signal);
 
-  const accepted = { sent: true, confirmed: true, channelId: CHANNEL_ID };
+  const accepted = { sent: true, confirmed: true, sourceId: SOURCE_ID };
   assert.deepEqual(await send({ type: "synth:transport", bpm: 126 }), accepted);
   // Commands in flight together must each get their own verdict.
   const [tooFast, organ, empty, badChord] = await Promise.all([

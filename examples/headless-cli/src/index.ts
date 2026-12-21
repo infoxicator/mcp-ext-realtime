@@ -1,5 +1,5 @@
 /**
- * Headless MCP Realtime Channels CLI Client (WebSocket + WebRTC).
+ * Headless MCP Realtime CLI Client (WebSocket + WebRTC).
  *
  * Proves that the exact same MCP servers (security-cam-server, collab-canvas-server, live-ops-server)
  * work identically in a zero-UI headless environment (CLI / voice device / automation daemon)
@@ -8,18 +8,18 @@
  *
  * Usage:
  *   pnpm cli --url http://localhost:3101/mcp --send '{"type":"ptz:move","direction":"left","actor":"model"}' --duration 4
- *   pnpm cli --url http://localhost:3102/mcp --channel collab-canvas --duration 3
- *   pnpm cli --url http://localhost:3103/mcp --channel ops-telemetry --duration 4
+ *   pnpm cli --url http://localhost:3102/mcp --source collab-canvas --duration 3
+ *   pnpm cli --url http://localhost:3103/mcp --source ops-telemetry --duration 4
  */
 
 import {
-  closeChannel,
-  createChannelsClientExtension,
-  listChannels,
-  openChannel,
-  openWebSocketChannelSession,
-} from "@mcp-realtime/ext-channels/client";
-import { CHANNEL_EXTENSION_ID, type ChannelDescriptor } from "@mcp-realtime/ext-channels/protocol";
+  closeConnection,
+  createRealtimeClientExtension,
+  listSources,
+  openSource,
+  openWebSocketConnection,
+} from "@mcp-realtime/ext-realtime/client";
+import { REALTIME_EXTENSION_ID, type RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import readline from "node:readline";
 import { RTCPeerConnection, useVP8 } from "werift";
@@ -32,7 +32,7 @@ function parseArgs(argv: string[]) {
   };
   return {
     url: get("--url") ?? "http://localhost:3103/mcp",
-    channelId: get("--channel"),
+    sourceId: get("--source"),
     transport: get("--transport") as "websocket" | "webrtc" | undefined,
     durationSec: Number(get("--duration") ?? "0"),
     sendJson: get("--send"),
@@ -61,10 +61,10 @@ function summarizeSchemaOps(schema?: Record<string, unknown>): string[] {
 
 async function runHeadlessWebRTC(
   client: Client,
-  target: ChannelDescriptor,
+  target: RealtimeSource,
   args: ReturnType<typeof parseArgs>,
 ): Promise<void> {
-  console.log(`[headless-cli] Opening host-owned WebRTC channel (werift): ${target.id}...`);
+  console.log(`[headless-cli] Opening host-owned WebRTC connection (werift): ${target.id}...`);
 
   const iceServers = (target.iceServers ?? []).flatMap((entry) => {
     const urls = Array.isArray(entry.urls) ? entry.urls : [entry.urls];
@@ -123,8 +123,8 @@ async function runHeadlessWebRTC(
     ? rawOfferSdp.split(/\r?\n/).filter((l) => !/^a=candidate:.*\styp host\b/.test(l)).join("\r\n")
     : rawOfferSdp;
 
-  const opened = await openChannel(client, {
-    channelId: target.id,
+  const opened = await openSource(client, {
+    sourceId: target.id,
     transport: "webrtc",
     params: target.defaultParams,
     offerSdp,
@@ -140,7 +140,7 @@ async function runHeadlessWebRTC(
     ? opened.answerSdp.split(/\r?\n/).filter((l) => !/^a=candidate:.*\styp host\b/.test(l)).join("\r\n")
     : opened.answerSdp;
   await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
-  console.log(`[headless-cli] WebRTC negotiated! sessionId=${opened.sessionId}`);
+  console.log(`[headless-cli] WebRTC negotiated! connectionId=${opened.connectionId}`);
 
   const statsTimer = setInterval(() => {
     console.log(
@@ -181,13 +181,13 @@ async function runHeadlessWebRTC(
       clearInterval(statsTimer);
       rl.close();
       console.log(
-        `\n[headless-cli] Closing WebRTC channel ${opened.sessionId} (total VP8 RTP packets=${rtpPackets}, bytes=${rtpBytes})...`,
+        `\n[headless-cli] Closing WebRTC source ${opened.connectionId} (total VP8 RTP packets=${rtpPackets}, bytes=${rtpBytes})...`,
       );
       try {
         dc.close();
       } catch {}
       await pc.close().catch(() => {});
-      await closeChannel(client, opened.sessionId).catch(() => {});
+      await closeConnection(client, opened.connectionId).catch(() => {});
       resolve();
     };
 
@@ -201,17 +201,17 @@ async function runHeadlessWebRTC(
 
 async function runHeadlessWebSocket(
   client: Client,
-  target: ChannelDescriptor,
+  target: RealtimeSource,
   args: ReturnType<typeof parseArgs>,
 ): Promise<void> {
-  if (args.terminal && target.id !== "ops-pty") throw new Error("--terminal requires --channel ops-pty.");
-  console.log(`[headless-cli] Opening host-owned WebSocket channel: ${target.id}...`);
-  const session = await openWebSocketChannelSession(client, target.id, {
+  if (args.terminal && target.id !== "ops-pty") throw new Error("--terminal requires --source ops-pty.");
+  console.log(`[headless-cli] Opening host-owned WebSocket connection: ${target.id}...`);
+  const session = await openWebSocketConnection(client, target.id, {
     params: target.defaultParams,
     WebSocketCtor: WebSocket as any,
   });
 
-  console.log(`[headless-cli] Connected! sessionId=${session.sessionId}`);
+  console.log(`[headless-cli] Connected! connectionId=${session.connectionId}`);
   if (args.terminal) {
     try {
       await runPtyTerminal(session, args);
@@ -220,7 +220,7 @@ async function runHeadlessWebSocket(
     }
     return;
   }
-  console.log(`[headless-cli] Type JSON + Enter to send on the channel, or Ctrl-C to close.\n`);
+  console.log(`[headless-cli] Type JSON + Enter to send on the source, or Ctrl-C to close.\n`);
 
   session.onData((payload, meta) => {
     if (meta.isBinary && payload instanceof Uint8Array) {
@@ -257,7 +257,7 @@ async function runHeadlessWebSocket(
       if (done) return;
       done = true;
       rl.close();
-      console.log(`\n[headless-cli] Closing channel ${session.sessionId}...`);
+      console.log(`\n[headless-cli] Closing source ${session.connectionId}...`);
       await session.close();
       resolve();
     };
@@ -270,7 +270,7 @@ async function runHeadlessWebSocket(
 }
 
 async function runPtyTerminal(
-  session: Awaited<ReturnType<typeof openWebSocketChannelSession>>,
+  session: Awaited<ReturnType<typeof openWebSocketConnection>>,
   args: ReturnType<typeof parseArgs>,
 ): Promise<void> {
   const { stdin, stdout } = process;
@@ -349,7 +349,7 @@ async function main() {
     { name: "mcp-realtime-headless-cli", version: "0.1.0" },
     {
       versionNegotiation: { mode: "auto" },
-      extensions: [createChannelsClientExtension()],
+      extensions: [createRealtimeClientExtension()],
     },
   );
 
@@ -362,13 +362,13 @@ async function main() {
     `[headless-cli] Server: ${info?.name ?? "unknown"} v${info?.version ?? "?"} (protocol=${transport.protocolVersion ?? "unknown"})`,
   );
   console.log(
-    `[headless-cli] Extension ${CHANNEL_EXTENSION_ID}:`,
-    JSON.stringify(caps?.extensions?.[CHANNEL_EXTENSION_ID] ?? null),
+    `[headless-cli] Extension ${REALTIME_EXTENSION_ID}:`,
+    JSON.stringify(caps?.extensions?.[REALTIME_EXTENSION_ID] ?? null),
   );
 
-  const channels = await listChannels(client);
-  console.log(`[headless-cli] channels/list (${channels.length}):`);
-  for (const ch of channels) {
+  const sources = await listSources(client);
+  console.log(`[headless-cli] realtime/list (${sources.length}):`);
+  for (const ch of sources) {
     const clientOps = summarizeSchemaOps(ch.clientMessageSchema);
     const serverOps = summarizeSchemaOps(ch.serverMessageSchema);
     console.log(
@@ -381,14 +381,14 @@ async function main() {
     }
   }
 
-  if (args.listOnly || channels.length === 0) {
+  if (args.listOnly || sources.length === 0) {
     await client.close();
     return;
   }
 
   const target =
-    (args.channelId ? channels.find((c) => c.id === args.channelId) : undefined) ??
-    channels[0];
+    (args.sourceId ? sources.find((c) => c.id === args.sourceId) : undefined) ??
+    sources[0];
 
   const chosenTransport =
     args.transport && target.transports.includes(args.transport)

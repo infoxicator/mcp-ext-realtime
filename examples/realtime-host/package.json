@@ -2,7 +2,7 @@
   "name": "@mcp-realtime/realtime-host",
   "version": "0.1.0",
   "type": "module",
-  "description": "Realtime MCP Host Playground (modeled on ext-apps/examples/basic-host) with Host-Owned WS/WebRTC Channels, locked-down SEP-1865 sandbox, and Live Multimodal Model Bridge (GPT-6.3 Astra / Gemini Live / Mock).",
+  "description": "Realtime MCP Host Playground (modeled on ext-apps/examples/basic-host) with Host-Owned WS/WebRTC Connections, locked-down SEP-1865 sandbox, and Live Multimodal Model Bridge (GPT-6.3 Astra / Gemini Live / Mock).",
   "scripts": {
     "build:ui": "INPUT=index.html vite build && INPUT=sandbox.html vite build",
     "build": "tsc --noEmit && pnpm run build:ui",
@@ -14,7 +14,7 @@
   "dependencies": {
     "@google/genai": "^1.0.0",
     "@mcp-realtime/disco-synth-server": "workspace:*",
-    "@mcp-realtime/ext-channels": "workspace:*",
+    "@mcp-realtime/ext-realtime": "workspace:*",
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "cors": "^2.8.5",

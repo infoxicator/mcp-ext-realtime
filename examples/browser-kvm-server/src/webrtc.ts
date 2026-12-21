@@ -1,6 +1,6 @@
 import {
   resolveServerWebRtcConfig, waitForWeriftIceGathering, type WebRTCOpenContext, type WebRTCOpenResponse,
-} from "@mcp-realtime/ext-channels/server";
+} from "@mcp-realtime/ext-realtime/server";
 import { MediaStreamTrack, RTCPeerConnection, useVP8, type RTCDataChannel } from "werift";
 import { CONTROL_LABEL } from "./protocol.js";
 import { BrowserSession } from "./session.js";
@@ -28,7 +28,7 @@ export async function openBrowserWebRtc(
   let closing: Promise<void> | undefined;
   let closed = false;
 
-  const browser = new BrowserSession(context.sessionId, startUrl, (message) => {
+  const browser = new BrowserSession(context.connectionId, startUrl, (message) => {
     if (!closed && control?.readyState === "open") control.send(JSON.stringify(message));
   }, (packet) => {
     if (!closed) track.writeRtp(packet);
@@ -49,26 +49,26 @@ export async function openBrowserWebRtc(
   }
 
   function disconnected() {
-    if (!closed) void close().then(closeSession).catch((error) => console.error("[browser-kvm-server] Channel cleanup:", error));
+    if (!closed) void close().then(closeSession).catch((error) => console.error("[browser-kvm-server] Source cleanup:", error));
   }
 
-  peer.onDataChannel.subscribe((channel) => {
-    if (closed || channel.label !== label || control) {
-      channel.close();
+  peer.onDataChannel.subscribe((dataChannel) => {
+    if (closed || dataChannel.label !== label || control) {
+      dataChannel.close();
       return;
     }
-    control = channel;
+    control = dataChannel;
     const start = () => {
       if (closed) return;
       clearTimeout(handshakeTimeout);
       browser.start();
     };
-    channel.onMessage.subscribe((message) => browser.receive(message));
-    channel.stateChange.subscribe((state) => {
+    dataChannel.onMessage.subscribe((message) => browser.receive(message));
+    dataChannel.stateChange.subscribe((state) => {
       if (state === "open") start();
       if (state === "closed") disconnected();
     });
-    if (channel.readyState === "open") start();
+    if (dataChannel.readyState === "open") start();
   });
   peer.connectionStateChange.subscribe((state) => {
     if (state === "failed" || state === "disconnected" || state === "closed") disconnected();

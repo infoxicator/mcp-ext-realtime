@@ -1,6 +1,6 @@
 import { App, PostMessageTransport } from "@modelcontextprotocol/ext-apps";
-import { AppChannelClient } from "@mcp-realtime/ext-channels/app-bridge";
-import { CHANNEL_ID, type DocClientMessage, type DocPresence, type DocServerMessage, type DocSummary } from "./doc-protocol.js";
+import { RealtimeAppClient } from "@mcp-realtime/ext-realtime/app-bridge";
+import { SOURCE_ID, type DocClientMessage, type DocPresence, type DocServerMessage, type DocSummary } from "./doc-protocol.js";
 import { DocumentEditor } from "./editor.js";
 import "./styles.css";
 
@@ -27,7 +27,7 @@ let presence: DocPresence[] = [];
 let awaitingDocId: string | undefined;
 let syncedBytes = 0;
 let syncedSession: string | undefined;
-const channel = new AppChannelClient();
+const source = new RealtimeAppClient();
 const formatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 function showNotice(text: string) {
@@ -41,16 +41,16 @@ function countBytes(count: number) {
 }
 
 function send(message: DocClientMessage, size?: number) {
-  channel.send(message);
+  source.send(message);
   if (size) countBytes(size);
 }
 
 function activeSession(): string | undefined {
-  return channel.connectionState === "open" && channel.info?.channelId === CHANNEL_ID ? channel.info.sessionId : undefined;
+  return source.connectionState === "open" && source.info?.sourceId === SOURCE_ID ? source.info.connectionId : undefined;
 }
 
 function renderStatus() {
-  const state = channel.connectionState;
+  const state = source.connectionState;
   const connected = Boolean(activeSession());
   const ready = connected && !!editor && !awaitingDocId;
   editor?.setEnabled(ready);
@@ -60,7 +60,7 @@ function renderStatus() {
   connection.textContent = ready ? "Live · Yjs" : connected || state === "connecting" ? "Syncing…"
     : state === "closed" || state === "error" ? "Disconnected" : "Waiting for host";
   waiting.hidden = Boolean(editor);
-  waiting.textContent = connected ? "Syncing the shared document…" : "Open the realtime channel to start editing.";
+  waiting.textContent = connected ? "Syncing the shared document…" : "Open the realtime source to start editing.";
 }
 
 function renderCatalog() {
@@ -69,34 +69,34 @@ function renderCatalog() {
 }
 
 function renderPeers() {
-  const localId = channel.info?.sessionId;
+  const localId = source.info?.connectionId;
   editor?.setPresence(presence, localId ?? "");
   peers.replaceChildren(...presence.map((peer) => {
     const item = document.createElement("span");
     item.className = "peer";
     item.style.setProperty("--peer-color", peer.color);
-    item.textContent = peer.sessionId === localId ? "You" : peer.actor === "agent" ? peer.name : "Collaborator";
+    item.textContent = peer.connectionId === localId ? "You" : peer.actor === "agent" ? peer.name : "Collaborator";
     item.title = `Line ${peer.line}, column ${peer.column}`;
     return item;
   }));
 }
 
 function ensureSync() {
-  const sessionId = activeSession();
-  if (sessionId && syncedSession !== sessionId) {
-    syncedSession = sessionId;
+  const connectionId = activeSession();
+  if (connectionId && syncedSession !== connectionId) {
+    syncedSession = connectionId;
     awaitingDocId = undefined;
     send({ type: "doc:sync_request" });
   }
   renderStatus();
 }
 
-channel.onAttach(ensureSync);
-channel.onStateChange((_state, error) => {
+source.onAttach(ensureSync);
+source.onStateChange((_state, error) => {
   if (error) showNotice(error);
   ensureSync();
 });
-channel.onData((payload, { sender }) => {
+source.onData((payload, { sender }) => {
   if (sender !== "server" || !payload || typeof payload !== "object" || !("type" in payload)) return;
   const event = payload as DocServerMessage;
   switch (event.type) {
@@ -166,7 +166,7 @@ cspButton.addEventListener("click", async () => {
   cspButton.disabled = true;
   cspResult.textContent = "Testing direct access…";
   delete cspResult.dataset.blocked;
-  const result = await channel.runCspExfilTest();
+  const result = await source.runCspExfilTest();
   cspResult.dataset.blocked = String(result.blocked);
   cspResult.textContent = result.blocked ? "Direct fetch and WebSocket blocked" : "Direct network access was not blocked";
   cspResult.title = result.detail;
@@ -175,7 +175,7 @@ cspButton.addEventListener("click", async () => {
 
 app.onteardown = async () => {
   editor?.destroy();
-  channel.dispose();
+  source.dispose();
   return {};
 };
 void app.connect(new PostMessageTransport(window.parent, window.parent))

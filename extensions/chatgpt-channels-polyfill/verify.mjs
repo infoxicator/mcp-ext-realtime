@@ -6,7 +6,7 @@
  *  1. manifest.json MV3 validity & referenced files/icons exist
  *  2. JS syntax (`node --check`) on every script in the extension
  *  3. Unit checks on `mcp-http.js` SSE/JSON parsing & URL normalization
- *  4. Real stateless HTTP `initialize` -> `notifications/initialized` -> `channels/list`
+ *  4. Real stateless HTTP `initialize` -> `notifications/initialized` -> `realtime/list`
  *     round-trip against `examples/security-cam-server` on temporary port 13111
  */
 
@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  CHANNEL_EXTENSION_ID,
+  REALTIME_EXTENSION_ID,
   discoverMcpChannels,
   normalizeMcpServerUrl,
   parseSseJsonRpcMessages,
@@ -129,9 +129,9 @@ assert.throws(() => normalizeMcpServerUrl(""));
 console.log("  OK: SSE parser and URL normalization passed.");
 
 // ===========================================================================
-// 4. Real stateless HTTP initialize -> channels/list test vs security-cam-server
+// 4. Real stateless HTTP initialize -> realtime/list test vs security-cam-server
 // ===========================================================================
-logStep(`4. Running live stateless HTTP initialize -> channels/list against security-cam-server (port ${TEST_PORT})`);
+logStep(`4. Running live stateless HTTP initialize -> realtime/list against security-cam-server (port ${TEST_PORT})`);
 
 const builtEntry = path.join(repoRoot, "examples", "security-cam-server", "dist", "main.js");
 const tsEntry = path.join(repoRoot, "examples", "security-cam-server", "main.ts");
@@ -185,7 +185,7 @@ try {
   assert.equal(discovery.serverInfo?.name, "security-cam-server");
   assert.ok(
     discovery.channelsExtension,
-    `Server must advertise ${CHANNEL_EXTENSION_ID} capability`,
+    `Server must advertise ${REALTIME_EXTENSION_ID} capability`,
   );
   assert.ok(
     discovery.channelsExtension.transports?.includes("webrtc"),
@@ -193,7 +193,7 @@ try {
   );
 
   const camChannel = discovery.channels.find((c) => c.id === "security-cam-feed");
-  assert.ok(camChannel, 'channels/list must include "security-cam-feed"');
+  assert.ok(camChannel, 'realtime/list must include "security-cam-feed"');
   assert.ok(camChannel.transports.includes("webrtc"), "security-cam-feed must support webrtc");
   assert.ok(camChannel.media.includes("video"), "security-cam-feed must include video media");
   assert.equal(camChannel.defaultParams?.cameraId, "front-driveway");

@@ -1,11 +1,11 @@
-# MCP Realtime Channels PoC (WebSocket + WebRTC + MCP Apps)
+# MCP Realtime PoC (WebSocket + WebRTC + MCP Apps)
 
 Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprotocol/ext-apps) and built on the official MCP TypeScript SDK v2 (`@modelcontextprotocol/server`, `@modelcontextprotocol/client`, `@modelcontextprotocol/express`, `@modelcontextprotocol/node`) + `@modelcontextprotocol/ext-apps`.
 
 ## Core Thesis
 
 1. **Core MCP stays stateless HTTP** (`initialize` / `server/discover`, `tools/call`, `resources/read`).
-2. **A minimal stateless control-plane extension (`io.modelcontextprotocol/channels`)** adds `channels/list`, `channels/open`, and `channels/close` to negotiate a **Host-Owned full-duplex WebSocket or WebRTC channel**.
+2. **A minimal stateless control-plane extension (`io.modelcontextprotocol/realtime`)** adds `realtime/list`, `realtime/open`, and `realtime/close` to negotiate a **Host-Owned full-duplex WebSocket or WebRTC connection**.
 3. **Dual Fan-Out (Why Host-Owned Beats Private Iframe Sockets):**
    - The **Host** owns authentication/tickets and the single WS/WebRTC connection.
    - The Host fans that live stream out concurrently to:
@@ -18,11 +18,11 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 ```text
 .
 ├── packages/
-│   └── ext-channels/            # Experimental `io.modelcontextprotocol/channels` SDK (server, client, app-bridge, react)
+│   └── ext-realtime/            # Experimental `io.modelcontextprotocol/realtime` SDK (server, client, app-bridge, react)
 ├── examples/
 │   ├── run-all.ts               # One-command dev runner for realtime-host + all implemented demo servers
 │   ├── realtime-host/           # Dual-origin Host Playground (:8080 host + :8081 connect-src 'none' sandbox)
-│   ├── headless-cli/            # Zero-UI CLI proving UI-independent channel usage
+│   ├── headless-cli/            # Zero-UI CLI proving UI-independent source usage
 │   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — "Connect to my security cam feed and tell me what you see"
 │   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Human-Agent live whiteboard (no updateModelContext round-trip)
 │   ├── live-ops-server/         # Demo 3 (:3103, WebSocket) — Live PTY, telemetry and allowlisted jobs
@@ -50,7 +50,7 @@ Open **http://localhost:8080** in your browser.
 
 ### Live Document & Code Co-Editor
 
-Open the **Live document & code editor** channel in the playground. Pick the Realtime Channels SEP draft, the TypeScript router, or create a named document. Open the same document in a second tab to see collaborator carets and selections. Highlight a paragraph and ask “What am I highlighting?” in Mock Astra or a live call. Try `Replace the selection with "your text"` to see the Agent cursor mark the edit.
+Open the **Live document & code editor** source in the playground. Pick the Realtime SEP draft, the TypeScript router, or create a named document. Open the same document in a second tab to see collaborator carets and selections. Highlight a paragraph and ask “What am I highlighting?” in Mock Astra or a live call. Try `Replace the selection with "your text"` to see the Agent cursor mark the edit.
 
 The sandbox relays Yjs updates and cursor positions through the host WebSocket. The same room is available through the stateless `doc_get_state` and `doc_apply_edit` tools. Documents and presence live in memory for the lifetime of the server.
 
@@ -62,17 +62,17 @@ Run just the demo with `pnpm build:ext && pnpm live-doc`. After building the ext
 pnpm cli --url http://localhost:3101/mcp --send '{"type":"ptz:move","direction":"left","actor":"model"}' --duration 4
 
 # Demo 2 (WebSocket shared whiteboard room — pure server, agent ops from client/host):
-pnpm cli --url http://localhost:3102/mcp --channel collab-canvas --send '{"type":"cursor:move","actor":"agent","x":420,"y":180}' --duration 3
+pnpm cli --url http://localhost:3102/mcp --source collab-canvas --send '{"type":"cursor:move","actor":"agent","x":420,"y":180}' --duration 3
 
 # Demo 3 (live PTY and 20 Hz telemetry):
-pnpm cli --url http://localhost:3103/mcp --channel ops-pty --terminal
-pnpm cli --url http://localhost:3103/mcp --channel ops-telemetry --duration 3
+pnpm cli --url http://localhost:3103/mcp --source ops-pty --terminal
+pnpm cli --url http://localhost:3103/mcp --source ops-telemetry --duration 3
 
 # Disco Studio (WebSocket shared groove; edits land on the next beat or bar):
-pnpm cli --url http://localhost:3109/mcp --channel disco-synth-studio --send '{"type":"synth:patch","actor":"agent","prompt":"Phaser organ over A minor","bars":["Am7","Am7","Fmaj7","E7"],"stems":{"chords":{"timbre":"phaser-organ"}}}' --duration 4
+pnpm cli --url http://localhost:3109/mcp --source disco-synth-studio --send '{"type":"synth:patch","actor":"agent","prompt":"Phaser organ over A minor","bars":["Am7","Am7","Fmaj7","E7"],"stems":{"chords":{"timbre":"phaser-organ"}}}' --duration 4
 
 # Live co-editor (WebSocket edit, Yjs delta, and live Agent caret):
-pnpm cli --url http://localhost:3110/mcp --channel live-crdt-doc --send '{"type":"doc:insert","offset":0,"text":"Edited from the CLI\n"}' --duration 3
+pnpm cli --url http://localhost:3110/mcp --source live-crdt-doc --send '{"type":"doc:insert","offset":0,"text":"Edited from the CLI\n"}' --duration 3
 ```
 
 ### Pair Debugging in Live Ops
@@ -81,26 +81,26 @@ Open **Live Interactive Terminal (PTY)** in the host and choose a preset. **Depl
 
 The terminal uses `python3` and Bash on macOS and Linux. It starts in a disposable workspace with its own home directory and a scoped environment. It accepts MCP connections from loopback and runs commands with the Live Ops server user's permissions.
 
-The CLI terminal forwards keystrokes directly. Use **Ctrl-C** to interrupt and **Ctrl-]** to disconnect. For scripted use, omit `--terminal` and send newline-delimited channel commands. MCP clients can inspect and control an open terminal with `pty_get_screen`, `pty_send_input`, and `pty_send_signal`.
+The CLI terminal forwards keystrokes directly. Use **Ctrl-C** to interrupt and **Ctrl-]** to disconnect. For scripted use, omit `--terminal` and send newline-delimited source commands. MCP clients can inspect and control an open terminal with `pty_get_screen`, `pty_send_input`, and `pty_send_signal`.
 
 ### Disco Studio
-The server owns the transport, four-bar progression, stems, effects and transition queue. Each listener synthesizes audio locally with Web Audio inside the `connect-src 'none'` app, so the channel only carries musical state and beat pulses.
+The server owns the transport, four-bar progression, stems, effects and transition queue. Each listener synthesizes audio locally with Web Audio inside the `connect-src 'none'` app, so the source only carries musical state and beat pulses.
 
 - Run it alone with `pnpm disco`, or with every demo with `pnpm start`. Connect to `:3109` in the host, open **Disco Studio** and press **Start Audio**.
 - Ask for several changes in one prompt: *"Switch to phaser organ, add tambourine, D minor 7 to F major 7 to G"*. Mock Astra handles this without a key.
-- `disco_get_state` and `disco_apply_patch` read and change the same groove without opening a channel.
+- `disco_get_state` and `disco_apply_patch` read and change the same groove without opening a source.
 - `pnpm test:disco` runs the unit and integration tests. `pnpm smoke:disco` drives a real server process over WebSocket on port 13109 (run `pnpm build:demos` first).
 
 ### Live Remote Browser
 
-`pnpm start` includes the browser server on port 3108. In the host, select **Live Remote Browser** and open the `browser-kvm` channel. The session starts on an offline room-booking page. With Chrome or Chromium installed, the URL bar also accepts public HTTP and HTTPS pages. FFmpeg with libvpx encodes video at 12 fps. If Chrome is absent, the offline renderer still supports the local booking form.
+`pnpm start` includes the browser server on port 3108. In the host, select **Live Remote Browser** and open the `browser-kvm` source. The session starts on an offline room-booking page. With Chrome or Chromium installed, the URL bar also accepts public HTTP and HTTPS pages. FFmpeg with libvpx encodes video at 12 fps. If Chrome is absent, the offline renderer still supports the local booking form.
 
 The feed shows one tab, so links and scripts that open a new tab continue in the same view. If the host tab closes or a client crashes, the server ends that session's Chrome and FFmpeg within about 10 seconds.
 
 The toolbar sets Human, Shared, or Agent control. Clicking inside the viewport while the agent is in control hands input back to the human. The model can view the feed throughout the handoff and can request control over `mcp-control`.
 
 ```bash
-pnpm cli --url http://localhost:3108/mcp --channel browser-kvm
+pnpm cli --url http://localhost:3108/mcp --source browser-kvm
 pnpm --filter @mcp-realtime/browser-kvm-server test
 pnpm --filter @mcp-realtime/browser-kvm-server test:smoke
 ```

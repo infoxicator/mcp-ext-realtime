@@ -29,10 +29,10 @@ export class EditorSync {
     this.reconcile(ids);
   }
 
-  receive(event: Extract<CanvasEvent, { type: "tldraw:patch" | "tldraw:error" }>, sessionId: string) {
+  receive(event: Extract<CanvasEvent, { type: "tldraw:patch" | "tldraw:error" }>, connectionId: string) {
     const ids = new Set<CanvasRecord["id"]>();
     let roundTripMs: number | undefined;
-    if (event.changeId && (event.type === "tldraw:error" || event.sessionId === sessionId)) {
+    if (event.changeId && (event.type === "tldraw:error" || event.connectionId === connectionId)) {
       const acknowledged = this.pending.get(event.changeId);
       if (acknowledged) {
         this.pending.delete(event.changeId);

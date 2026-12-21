@@ -1,10 +1,10 @@
 import { App } from "@modelcontextprotocol/ext-apps";
-import { AppChannelClient } from "@mcp-realtime/ext-channels/app-bridge";
+import { RealtimeAppClient } from "@mcp-realtime/ext-realtime/app-bridge";
 import { activeChord, defaultArrangement } from "./arrangement.js";
 import { DiscoAudio, StudioClock } from "./audio.js";
 import { parseChord, position } from "./music.js";
 import {
-  bassPatterns, CHANNEL_ID, chordPatterns, chordTimbres, clientMessage, drumPatterns, grooveStems, leadTimbres,
+  bassPatterns, SOURCE_ID, chordPatterns, chordTimbres, clientMessage, drumPatterns, grooveStems, leadTimbres,
   presetNames, serverMessage, STUDIO_TITLE, visualThemes,
   type Arrangement, type QueuedChange, type SynthEvent,
 } from "./protocol.js";
@@ -26,7 +26,7 @@ function optionList(select: HTMLSelectElement, values: readonly string[], label?
 }
 
 const app = new App({ name: STUDIO_TITLE, version: "0.1.0" }, {}, { autoResize: false });
-const channel = new AppChannelClient();
+const source = new RealtimeAppClient();
 const clock = new StudioClock();
 const audio = new DiscoAudio(clock);
 const connection = element("connection");
@@ -51,7 +51,7 @@ const chordInputs = Array.from({ length: 4 }, (_, index) => {
 });
 
 let arrangement = defaultArrangement;
-let sessionId: string | undefined;
+let connectionId: string | undefined;
 let connected = false;
 let hasSnapshot = false;
 let revision = -1;
@@ -69,7 +69,7 @@ function send(command: unknown): void {
   const parsed = clientMessage.safeParse(command);
   if (parsed.success) {
     showNotice();
-    channel.send(parsed.data);
+    source.send(parsed.data);
   } else {
     showNotice("Check the control value and try again.");
   }
@@ -118,7 +118,7 @@ const stemControls = [...grooveStems, "fx" as const].map((name) => {
 
 function renderTransport(): void {
   const ready = connected && hasSnapshot;
-  connection.textContent = connected ? "Host linked" : sessionId ? "Disconnected" : "Awaiting host";
+  connection.textContent = connected ? "Host linked" : connectionId ? "Disconnected" : "Awaiting host";
   connection.dataset.open = String(connected);
   const { playing } = arrangement.transport;
   element("play-label").textContent = busy ? "Starting…" : audio.unlocked ? (playing ? "Pause" : "Play Groove") : "Start Audio";
@@ -198,12 +198,12 @@ const visualizer = new DiscoVisualizer(element<HTMLCanvasElement>("visualizer"),
 }), syncDeck);
 
 function sync(): void {
-  if (connected) channel.send({ type: "synth:sync", clientTime: Date.now() });
+  if (connected) source.send({ type: "synth:sync", clientTime: Date.now() });
 }
 
-channel.onAttach((info) => {
-  if (info.channelId !== CHANNEL_ID || sessionId === info.sessionId) return;
-  sessionId = info.sessionId;
+source.onAttach((info) => {
+  if (info.sourceId !== SOURCE_ID || connectionId === info.connectionId) return;
+  connectionId = info.connectionId;
   connected = false;
   hasSnapshot = false;
   revision = -1;
@@ -215,9 +215,9 @@ channel.onAttach((info) => {
   renderTransport();
 });
 
-channel.onStateChange((state, error) => {
+source.onStateChange((state, error) => {
   const wasConnected = connected;
-  connected = state === "open" && Boolean(sessionId);
+  connected = state === "open" && Boolean(connectionId);
   if (connected && !wasConnected) sync();
   if (!connected && wasConnected) {
     hasSnapshot = false;
@@ -229,7 +229,7 @@ channel.onStateChange((state, error) => {
   renderTransport();
 });
 
-channel.onData((payload, { sender }) => {
+source.onData((payload, { sender }) => {
   if (!connected || sender !== "server") return;
   const result = serverMessage.safeParse(payload);
   if (!result.success) return;
@@ -312,8 +312,8 @@ element<HTMLButtonElement>("test-csp").addEventListener("click", async (event) =
   button.disabled = true;
   delete result.dataset.blocked;
   result.textContent = "Testing direct access…";
-  // Aim at this studio's own server, which is known to be up while the channel is live.
-  const { blocked, detail } = await channel.runCspExfilTest("http://localhost:3109/health", "ws://localhost:3109/channel/ws");
+  // Aim at this studio's own server, which is known to be up while the source is live.
+  const { blocked, detail } = await source.runCspExfilTest("http://localhost:3109/health", "ws://localhost:3109/realtime/ws");
   result.dataset.blocked = String(blocked);
   result.textContent = blocked ? "Direct fetch and WebSocket blocked" : detail;
   result.title = detail;
@@ -322,7 +322,7 @@ element<HTMLButtonElement>("test-csp").addEventListener("click", async (event) =
 
 function cleanup(): void {
   clearInterval(syncTimer);
-  channel.dispose();
+  source.dispose();
   visualizer.close();
   audio.close();
 }

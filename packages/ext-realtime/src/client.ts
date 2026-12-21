@@ -1,26 +1,26 @@
 import type { Client, ClientExtension } from "@modelcontextprotocol/client";
 import {
-  CHANNEL_EXTENSION_ID,
-  CHANNEL_METHODS,
-  ChannelsCloseResultSchema,
-  ChannelsListResultSchema,
-  ChannelsOpenResultSchema,
-  type ChannelConnectionState,
-  type ChannelDescriptor,
-  type ChannelsOpenParams,
-  type ChannelsOpenResult,
-  type ChannelStats,
-  type ChannelTransport,
+  REALTIME_EXTENSION_ID,
+  REALTIME_METHODS,
+  RealtimeCloseResultSchema,
+  RealtimeListResultSchema,
+  RealtimeOpenResultSchema,
+  type RealtimeConnectionState,
+  type RealtimeSource,
+  type RealtimeOpenParams,
+  type RealtimeOpenResult,
+  type RealtimeStats,
+  type RealtimeProfile,
 } from "./protocol.js";
 
-export type { ChannelDescriptor, ChannelTransport, ChannelConnectionState, ChannelStats } from "./protocol.js";
+export type { RealtimeSource, RealtimeProfile, RealtimeConnectionState, RealtimeStats } from "./protocol.js";
 
 /**
- * Official MCP SDK v2 `ClientExtension` advertising client support for Host-Owned Realtime Channels.
+ * Official MCP SDK v2 `ClientExtension` advertising client support for Host-Owned Realtime Connections.
  */
-export function createChannelsClientExtension(): ClientExtension {
+export function createRealtimeClientExtension(): ClientExtension {
   return {
-    id: CHANNEL_EXTENSION_ID,
+    id: REALTIME_EXTENSION_ID,
     setup(ctx) {
       ctx.capability({
         version: "0.1.0-poc",
@@ -34,58 +34,58 @@ export function createChannelsClientExtension(): ClientExtension {
 // Stateless Control-Plane Helpers
 // ============================================================================
 
-export async function listChannels(client: Client): Promise<ChannelDescriptor[]> {
+export async function listSources(client: Client): Promise<RealtimeSource[]> {
   const result = await client.request(
-    { method: CHANNEL_METHODS.LIST, params: {} },
-    ChannelsListResultSchema,
+    { method: REALTIME_METHODS.LIST, params: {} },
+    RealtimeListResultSchema,
   );
-  return result.channels;
+  return result.sources;
 }
 
-export async function openChannel(
+export async function openSource(
   client: Client,
-  params: ChannelsOpenParams,
-): Promise<ChannelsOpenResult> {
+  params: RealtimeOpenParams,
+): Promise<RealtimeOpenResult> {
   return client.request(
-    { method: CHANNEL_METHODS.OPEN, params },
-    ChannelsOpenResultSchema,
+    { method: REALTIME_METHODS.OPEN, params },
+    RealtimeOpenResultSchema,
   );
 }
 
-export async function closeChannel(client: Client, sessionId: string): Promise<boolean> {
+export async function closeConnection(client: Client, connectionId: string): Promise<boolean> {
   const result = await client.request(
-    { method: CHANNEL_METHODS.CLOSE, params: { sessionId } },
-    ChannelsCloseResultSchema,
+    { method: REALTIME_METHODS.CLOSE, params: { connectionId } },
+    RealtimeCloseResultSchema,
   );
   return result.closed;
 }
 
 // ============================================================================
-// Unified Host-Owned Channel Session (WebSocket + WebRTC)
+// Unified Host-Owned Connection Session (WebSocket + WebRTC)
 // ============================================================================
 
-export type ChannelDataListener = (
+export type RealtimeDataListener = (
   payload: unknown,
   meta: { timestamp: number; sender: "server" | "model" | "host"; isBinary?: boolean },
 ) => void;
 
-export type ChannelStateListener = (state: ChannelConnectionState, error?: string) => void;
-export type ChannelMediaStreamListener = (stream: MediaStream) => void;
+export type RealtimeStateListener = (state: RealtimeConnectionState, error?: string) => void;
+export type RealtimeMediaStreamListener = (stream: MediaStream) => void;
 
-export interface HostChannelSession {
-  readonly sessionId: string;
-  readonly channelId: string;
-  readonly transport: ChannelTransport;
-  readonly state: ChannelConnectionState;
+export interface RealtimeConnection {
+  readonly connectionId: string;
+  readonly sourceId: string;
+  readonly transport: RealtimeProfile;
+  readonly state: RealtimeConnectionState;
   readonly meta?: Record<string, unknown>;
   readonly mediaStream: MediaStream | null;
   send(payload: unknown, origin?: "human" | "model" | "host"): void;
   /** Emits a local synthetic/model message to listeners without looping back to the server. */
   emitLocal(payload: unknown, sender: "model" | "host"): void;
-  onData(listener: ChannelDataListener): () => void;
-  onStateChange(listener: ChannelStateListener): () => void;
-  onMediaStream(listener: ChannelMediaStreamListener): () => void;
-  getStats(): ChannelStats;
+  onData(listener: RealtimeDataListener): () => void;
+  onStateChange(listener: RealtimeStateListener): () => void;
+  onMediaStream(listener: RealtimeMediaStreamListener): () => void;
+  getStats(): RealtimeStats;
   close(): Promise<void>;
 }
 
@@ -104,24 +104,24 @@ export interface OpenWebSocketSessionOptions {
   WebSocketCtor?: new (url: string) => WebSocketLike;
 }
 
-export async function openWebSocketChannelSession(
+export async function openWebSocketConnection(
   client: Client,
-  channelId: string,
+  sourceId: string,
   options: OpenWebSocketSessionOptions = {},
-): Promise<HostChannelSession> {
-  const opened = await openChannel(client, {
-    channelId,
+): Promise<RealtimeConnection> {
+  const opened = await openSource(client, {
+    sourceId,
     transport: "websocket",
     params: options.params,
   });
 
   if (opened.transport !== "websocket") {
-    throw new Error(`Expected websocket channel response, received ${opened.transport}`);
+    throw new Error(`Expected websocket source response, received ${opened.transport}`);
   }
 
   const wsUrl = new URL(opened.url);
   wsUrl.searchParams.set("ticket", opened.ticket);
-  wsUrl.searchParams.set("sessionId", opened.sessionId);
+  wsUrl.searchParams.set("connectionId", opened.connectionId);
 
   const Ctor = (options.WebSocketCtor ?? globalThis.WebSocket) as unknown as new (
     url: string,
@@ -136,17 +136,17 @@ export async function openWebSocketChannelSession(
   } catch {
     // Ignore runtimes with read-only binaryType
   }
-  let state: ChannelConnectionState = "connecting";
-  const dataListeners = new Set<ChannelDataListener>();
-  const stateListeners = new Set<ChannelStateListener>();
-  const mediaListeners = new Set<ChannelMediaStreamListener>();
-  const stats: ChannelStats = {
+  let state: RealtimeConnectionState = "connecting";
+  const dataListeners = new Set<RealtimeDataListener>();
+  const stateListeners = new Set<RealtimeStateListener>();
+  const mediaListeners = new Set<RealtimeMediaStreamListener>();
+  const stats: RealtimeStats = {
     messagesIn: 0,
     messagesOut: 0,
     videoFramesTransferred: 0,
   };
 
-  const setState = (next: ChannelConnectionState, err?: string) => {
+  const setState = (next: RealtimeConnectionState, err?: string) => {
     state = next;
     for (const cb of stateListeners) cb(next, err);
   };
@@ -213,7 +213,7 @@ export async function openWebSocketChannelSession(
       const parsed = JSON.parse(text);
       emitServerData(parsed, false);
     } catch (err) {
-      console.error("[ext-channels] Failed to parse WS message:", err);
+      console.error("[ext-realtime] Failed to parse WS message:", err);
     }
   };
 
@@ -245,9 +245,9 @@ export async function openWebSocketChannelSession(
 
   await readyPromise;
 
-  const session: HostChannelSession = {
-    sessionId: opened.sessionId,
-    channelId: opened.channelId,
+  const session: RealtimeConnection = {
+    connectionId: opened.connectionId,
+    sourceId: opened.sourceId,
     transport: "websocket",
     get state() {
       return state;
@@ -283,10 +283,10 @@ export async function openWebSocketChannelSession(
       return { ...stats };
     },
     async close() {
-      ws.close(1000, "Host closed channel");
+      ws.close(1000, "Host closed source");
       setState("closed");
       try {
-        await closeChannel(client, opened.sessionId);
+        await closeConnection(client, opened.connectionId);
       } catch {
         // Server may already have cleaned up on disconnect
       }
@@ -297,7 +297,7 @@ export async function openWebSocketChannelSession(
 }
 
 // ============================================================================
-// Browser WebRTC Host-Owned Channel Session
+// Browser WebRTC Host-Owned Connection Session
 // ============================================================================
 
 export interface OpenWebRTCSessionOptions {
@@ -333,11 +333,11 @@ async function waitForIceGathering(pc: RTCPeerConnection, timeoutMs: number): Pr
   });
 }
 
-export async function openWebRTCChannelSession(
+export async function openWebRTCConnection(
   client: Client,
-  channelId: string,
+  sourceId: string,
   options: OpenWebRTCSessionOptions = {},
-): Promise<HostChannelSession> {
+): Promise<RealtimeConnection> {
   if (typeof RTCPeerConnection === "undefined") {
     throw new Error("RTCPeerConnection is not available in this runtime");
   }
@@ -346,18 +346,18 @@ export async function openWebRTCChannelSession(
     iceServers: options.iceServers ?? [{ urls: "stun:stun.l.google.com:19302" }],
   });
 
-  let state: ChannelConnectionState = "connecting";
+  let state: RealtimeConnectionState = "connecting";
   let currentStream: MediaStream | null = null;
-  const dataListeners = new Set<ChannelDataListener>();
-  const stateListeners = new Set<ChannelStateListener>();
-  const mediaListeners = new Set<ChannelMediaStreamListener>();
-  const stats: ChannelStats = {
+  const dataListeners = new Set<RealtimeDataListener>();
+  const stateListeners = new Set<RealtimeStateListener>();
+  const mediaListeners = new Set<RealtimeMediaStreamListener>();
+  const stats: RealtimeStats = {
     messagesIn: 0,
     messagesOut: 0,
     videoFramesTransferred: 0,
   };
 
-  const setState = (next: ChannelConnectionState, err?: string) => {
+  const setState = (next: RealtimeConnectionState, err?: string) => {
     state = next;
     for (const cb of stateListeners) cb(next, err);
   };
@@ -373,14 +373,14 @@ export async function openWebRTCChannelSession(
   const dc = pc.createDataChannel(label, { ordered: true });
   const pendingQueue: string[] = [];
 
-  const bindDataChannel = (channel: RTCDataChannel) => {
-    channel.onopen = () => {
-      while (pendingQueue.length > 0 && channel.readyState === "open") {
+  const bindDataChannel = (source: RTCDataChannel) => {
+    source.onopen = () => {
+      while (pendingQueue.length > 0 && source.readyState === "open") {
         const next = pendingQueue.shift();
-        if (next) channel.send(next);
+        if (next) source.send(next);
       }
     };
-    channel.onmessage = (ev) => {
+    source.onmessage = (ev) => {
       try {
         const parsed = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
         const timestamp = Date.now();
@@ -388,7 +388,7 @@ export async function openWebRTCChannelSession(
         stats.lastMessageAt = timestamp;
         for (const cb of dataListeners) cb(parsed, { timestamp, sender: "server" });
       } catch (err) {
-        console.error("[ext-channels] WebRTC DataChannel parse error:", err);
+        console.error("[ext-realtime] WebRTC DataChannel parse error:", err);
       }
     };
   };
@@ -429,8 +429,8 @@ export async function openWebRTCChannelSession(
     throw new Error("Failed to gather local SDP offer");
   }
 
-  const opened = await openChannel(client, {
-    channelId,
+  const opened = await openSource(client, {
+    sourceId,
     transport: "webrtc",
     params: options.params,
     offerSdp: localSdp,
@@ -439,7 +439,7 @@ export async function openWebRTCChannelSession(
 
   if (opened.transport !== "webrtc") {
     pc.close();
-    throw new Error(`Expected webrtc channel response, received ${opened.transport}`);
+    throw new Error(`Expected webrtc source response, received ${opened.transport}`);
   }
 
   await pc.setRemoteDescription({
@@ -447,9 +447,9 @@ export async function openWebRTCChannelSession(
     sdp: opened.answerSdp,
   });
 
-  const session: HostChannelSession = {
-    sessionId: opened.sessionId,
-    channelId: opened.channelId,
+  const session: RealtimeConnection = {
+    connectionId: opened.connectionId,
+    sourceId: opened.sourceId,
     transport: "webrtc",
     get state() {
       return state;
@@ -494,7 +494,7 @@ export async function openWebRTCChannelSession(
       pc.close();
       setState("closed");
       try {
-        await closeChannel(client, opened.sessionId);
+        await closeConnection(client, opened.connectionId);
       } catch {}
     },
   };

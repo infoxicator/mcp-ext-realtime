@@ -22,7 +22,7 @@ type Send = (event: BoardEvent) => void;
  * The MCP server owns only the shared board state and broadcasts live ops to all
  * connected sessions. Both the human (via sandboxed MCP App iframe) and the Agent
  * (via the Host's Model Bridge) push `shape:*`, `edge:*`, and `cursor:move` ops
- * over the same Host-owned WebSocket channel with zero `updateModelContext` turns.
+ * over the same Host-owned WebSocket connection with zero `updateModelContext` turns.
  */
 export class BoardState {
   private readonly clients = new Map<string, Send>();
@@ -38,13 +38,13 @@ export class BoardState {
     this.reset();
   }
 
-  connect(sessionId: string, send: Send): void {
-    this.clients.set(sessionId, send);
+  connect(connectionId: string, send: Send): void {
+    this.clients.set(connectionId, send);
     this.sync(send);
   }
 
-  disconnect(sessionId: string): void {
-    this.clients.delete(sessionId);
+  disconnect(connectionId: string): void {
+    this.clients.delete(connectionId);
   }
 
   summary() {
@@ -80,8 +80,8 @@ export class BoardState {
     this.publishMetrics();
   }
 
-  receive(sessionId: string, payload: unknown): void {
-    const send = this.clients.get(sessionId);
+  receive(connectionId: string, payload: unknown): void {
+    const send = this.clients.get(connectionId);
     if (!send) return;
     const result = boardInputSchema.safeParse(payload);
     if (!result.success) return;

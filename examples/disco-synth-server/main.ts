@@ -1,4 +1,4 @@
-import { startRealtimeMcpServer } from "@mcp-realtime/ext-channels/server";
+import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
 import { createStudio, SERVER_NAME } from "./server.js";
 
 const studio = createStudio();

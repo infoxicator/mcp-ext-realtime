@@ -1,4 +1,4 @@
-import { useAppChannel } from "@mcp-realtime/ext-channels/react";
+import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 import {
   Activity, Bookmark, Earth, Globe2, MoonStar, Radio, RefreshCw, Satellite, ShieldCheck, Sun, Users,
@@ -72,7 +72,7 @@ function MissionControl() {
     },
   });
 
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useAppChannel({
+  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
     onData(payload, meta) {
       if (meta.sender !== "server") return;
       const parsed = sceneStateSchema.safeParse(payload);
@@ -120,7 +120,7 @@ function MissionControl() {
   const connection = {
     idle: "Waiting for host",
     connecting: "Connecting",
-    open: "Channel open",
+    open: "Source open",
     closed: "Disconnected",
     error: "Connection error",
   }[state];

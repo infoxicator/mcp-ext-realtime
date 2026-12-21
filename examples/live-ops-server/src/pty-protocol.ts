@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const PTY_CHANNEL = "ops-pty";
+export const PTY_SOURCE = "ops-pty";
 export const ptyPresetSchema = z.enum(["shell", "deploy-wizard", "runaway-worker", "live-metrics"]);
 export const ptyActorSchema = z.enum(["human", "agent"]);
 export const ptySignalSchema = z.enum(["SIGINT", "SIGTERM", "EOF"]);

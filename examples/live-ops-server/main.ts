@@ -1,4 +1,4 @@
-import { startRealtimeMcpServer } from "@mcp-realtime/ext-channels/server";
+import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
 import { createServer, engine, ptyManager, ptyRequest, registry, SERVER_NAME } from "./server.js";
 
 // If the launching process dies, writes to its closed pipes must not crash us before terminals are cleaned up.

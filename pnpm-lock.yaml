@@ -20,9 +20,9 @@ importers:
 
   examples/browser-kvm-server:
     dependencies:
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/ext-apps':
         specifier: ^2.2.0
         version: 2.2.0(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -75,9 +75,9 @@ importers:
 
   examples/collab-canvas-server:
     dependencies:
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/express':
         specifier: ^2.0.2
         version: 2.0.3(@modelcontextprotocol/server@2.6.0)(express@5.3.0(supports-color@8.1.1))
@@ -151,9 +151,9 @@ importers:
 
   examples/disco-synth-server:
     dependencies:
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/ext-apps':
         specifier: ^2.2.0
         version: 2.2.0(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -188,9 +188,9 @@ importers:
 
   examples/headless-cli:
     dependencies:
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/client':
         specifier: ^2.6.0
         version: 2.6.0
@@ -240,9 +240,9 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/ext-apps':
         specifier: ^2.2.0
         version: 2.2.0(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -277,9 +277,9 @@ importers:
 
   examples/live-ops-server:
     dependencies:
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/express':
         specifier: ^2.0.2
         version: 2.0.3(@modelcontextprotocol/server@2.6.0)(express@5.3.0(supports-color@8.1.1))
@@ -368,9 +368,9 @@ importers:
 
   examples/nasa-video-server:
     dependencies:
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/ext-apps':
         specifier: ^2.2.0
         version: 2.2.0(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -429,9 +429,9 @@ importers:
       '@mcp-realtime/disco-synth-server':
         specifier: workspace:*
         version: link:../disco-synth-server
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/client':
         specifier: ^2.6.0
         version: 2.6.0
@@ -493,9 +493,9 @@ importers:
 
   examples/security-cam-server:
     dependencies:
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/express':
         specifier: ^2.0.2
         version: 2.0.3(@modelcontextprotocol/server@2.6.0)(express@5.3.0(supports-color@8.1.1))
@@ -566,9 +566,9 @@ importers:
 
   examples/tldraw-mcp-server:
     dependencies:
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/ext-apps':
         specifier: ^2.2.0
         version: 2.2.0(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -627,9 +627,9 @@ importers:
 
   examples/tokyo-traffic-server:
     dependencies:
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/ext-apps':
         specifier: ^2.2.0
         version: 2.2.0(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -682,9 +682,9 @@ importers:
 
   examples/watering-hole-server:
     dependencies:
-      '@mcp-realtime/ext-channels':
+      '@mcp-realtime/ext-realtime':
         specifier: workspace:*
-        version: link:../../packages/ext-channels
+        version: link:../../packages/ext-realtime
       '@modelcontextprotocol/ext-apps':
         specifier: ^2.2.0
         version: 2.2.0(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -735,7 +735,7 @@ importers:
         specifier: ^2.3.0
         version: 2.3.4(rollup@4.71.1)(vite@6.4.6(@types/node@22.20.8)(tsx@4.23.16))
 
-  packages/ext-channels:
+  packages/ext-realtime:
     dependencies:
       '@modelcontextprotocol/client':
         specifier: ^2.6.0

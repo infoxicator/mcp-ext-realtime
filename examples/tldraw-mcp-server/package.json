@@ -13,7 +13,7 @@
     "dev": "concurrently \"INPUT=mcp-app.html vite build --watch\" \"tsx --watch main.ts\""
   },
   "dependencies": {
-    "@mcp-realtime/ext-channels": "workspace:*",
+    "@mcp-realtime/ext-realtime": "workspace:*",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "@tldraw/assets": "5.7.0",

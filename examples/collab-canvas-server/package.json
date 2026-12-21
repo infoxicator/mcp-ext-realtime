@@ -2,7 +2,7 @@
   "name": "@mcp-realtime/collab-canvas-server",
   "version": "0.1.0",
   "type": "module",
-  "description": "Demo 2 (WebSocket): Human-Agent live collaborative whiteboard MCP App using Host-Owned Channels without updateModelContext round-trips.",
+  "description": "Demo 2 (WebSocket): Human-Agent live collaborative whiteboard MCP App using Host-Owned Connections without updateModelContext round-trips.",
   "scripts": {
     "build:ui": "NODE_ENV=production INPUT=mcp-app.html vite build",
     "build:server": "tsc -p tsconfig.server.json",
@@ -12,7 +12,7 @@
     "dev": "concurrently \"INPUT=mcp-app.html vite build --watch\" \"tsx --watch main.ts\""
   },
   "dependencies": {
-    "@mcp-realtime/ext-channels": "workspace:*",
+    "@mcp-realtime/ext-realtime": "workspace:*",
     "@modelcontextprotocol/express": "^2.0.2",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modelcontextprotocol/node": "^2.1.3",

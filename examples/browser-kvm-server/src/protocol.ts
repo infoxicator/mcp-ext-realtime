@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const CHANNEL_ID = "browser-kvm";
+export const SOURCE_ID = "browser-kvm";
 export const CONTROL_LABEL = "mcp-control";
 export const APP_URI = "ui://browser-kvm/mcp-app.html";
 export const PLAYGROUND_PATH = "/playground";
@@ -55,7 +55,7 @@ const cursorSchema = z.object({ x: z.number(), y: z.number(), timestamp: z.numbe
 const lastInputSchema = z.object({ type: z.string(), actor: actorSchema, timestamp: z.number() });
 export const stateSchema = z.object({
   type: z.literal("browser:state"),
-  sessionId: z.string(),
+  connectionId: z.string(),
   url: z.string(),
   title: z.string(),
   viewport: z.object({ width: z.number(), height: z.number() }),

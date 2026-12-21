@@ -4,11 +4,11 @@
  *
  * Relays both:
  * 1. Official `@modelcontextprotocol/ext-apps` AppBridge JSON-RPC messages
- * 2. `@mcp-realtime/ext-channels` bridge messages — including zero-copy Transferable `ImageBitmap`
+ * 2. `@mcp-realtime/ext-realtime` bridge messages — including zero-copy Transferable `ImageBitmap`
  *    video frames from Host-owned WebRTC streams into the locked-down inner MCP App iframe.
  */
 
-import { isChannelBridgeMessage } from "@mcp-realtime/ext-channels/protocol";
+import { isRealtimeBridgeMessage } from "@mcp-realtime/ext-realtime/protocol";
 import {
   buildAllowAttribute,
   type McpUiSandboxProxyReadyNotification,
@@ -75,8 +75,8 @@ window.addEventListener("message", (event) => {
     if (inner.contentWindow) {
       // Preserve zero-copy transfer for WebRTC video ImageBitmap frames
       if (
-        isChannelBridgeMessage(event.data) &&
-        event.data.type === "channel/video-frame" &&
+        isRealtimeBridgeMessage(event.data) &&
+        event.data.type === "realtime/video-frame" &&
         typeof ImageBitmap !== "undefined" &&
         event.data.frame instanceof ImageBitmap
       ) {

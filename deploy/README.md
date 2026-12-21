@@ -1,4 +1,4 @@
-# Deploying MCP Realtime Channel Servers Remotely
+# Deploying MCP Realtime Servers Remotely
 
 Every server in `examples/*-server/` speaks **stateless MCP `2026-07-28`** (`createMcpHandler` + `server/discover` + pure JSON responses by default, with stateless 2025 fallback unless `MCP_LEGACY_MODE=reject`).
 
@@ -13,7 +13,7 @@ Because the NASA, Tokyo Traffic, and Watering Hole servers stream live VP8 video
 | `PORT` | HTTP listen port (default `3104` / `3105` / `3106`, or `8080` in Docker/Fly). |
 | `PUBLIC_URL` | Public HTTPS base URL (e.g., `https://nasa-mcp.example.com`). Automatically upgrades WS URLs to `wss://`. |
 | `WEBRTC_USE_STUN` | Set `1` to enable STUN (`stun:stun.l.google.com:19302`) automatically. |
-| `WEBRTC_ICE_SERVERS` | JSON array of STUN/TURN servers (used by server `werift` AND advertised in `channels/list` to browser/CLI clients). |
+| `WEBRTC_ICE_SERVERS` | JSON array of STUN/TURN servers (used by server `werift` AND advertised in `realtime/list` to browser/CLI clients). |
 | `WEBRTC_ICE_PORT_RANGE` | UDP port range for `werift` ICE sockets (e.g., `40000-40049`). |
 | `WEBRTC_PUBLIC_IP` | Public IPv4 address for 1:1 NAT containers (VPS/EC2/DO). |
 | `WEBRTC_FORCE_TURN_TCP` | Set `1` on platforms that block outbound UDP (requires a TURN-over-TCP/TLS server in `WEBRTC_ICE_SERVERS`). |

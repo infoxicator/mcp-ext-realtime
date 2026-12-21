@@ -1,4 +1,4 @@
-import { useAppChannel } from "@mcp-realtime/ext-channels/react";
+import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 import { ArrowLeft, ArrowRight, CornerDownLeft, MousePointer2, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
@@ -44,7 +44,7 @@ function BrowserApp() {
   const [actionError, setActionError] = useState("");
   const [testingCsp, setTestingCsp] = useState(false);
   const { error: appError } = useApp({ appInfo, capabilities: {} });
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useAppChannel({
+  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
     onData(payload, meta) {
       if (meta.sender !== "server") return;
       const parsed = serverMessageSchema.safeParse(payload);
@@ -71,7 +71,7 @@ function BrowserApp() {
       }
     },
   });
-  const sessionId = attached?.sessionId;
+  const connectionId = attached?.connectionId;
   useEffect(() => {
     if (state === "open") return;
     hasFrame.current = false;
@@ -81,9 +81,9 @@ function BrowserApp() {
     setActionError("");
     const target = canvas.current;
     if (target) target.getContext("2d")?.clearRect(0, 0, target.width, target.height);
-  }, [sessionId, state]);
+  }, [connectionId, state]);
 
-  const active = state === "open" && !!sessionId && browser?.sessionId === sessionId;
+  const active = state === "open" && !!connectionId && browser?.connectionId === connectionId;
   const interactive = active && (browser.engine === "chromium" || browser.engine === "fallback");
   const viewport = browser?.viewport ?? VIEWPORT;
   function command(payload: CommandInput) {
@@ -151,7 +151,7 @@ function BrowserApp() {
     }
   }
 
-  const connection = state === "error" ? "Channel error" : state === "closed" ? "Disconnected" :
+  const connection = state === "error" ? "Source error" : state === "closed" ? "Disconnected" :
     state === "open" ? "Starting remote browser…" : "Waiting for host…";
   const issue = actionError || (active ? browser.error : "") || error || appError?.message;
   return (

@@ -1,5 +1,5 @@
-import type { HostChannelSession } from "@mcp-realtime/ext-channels/client";
-import type { ChannelDescriptor } from "@mcp-realtime/ext-channels/protocol";
+import type { RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
+import type { RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
 import { Activity, ArrowUpRight, Plus, RefreshCw, ShieldAlert, ShieldCheck, Video, X } from "lucide-react";
 import { useLayoutEffect, useRef, type FormEvent } from "react";
 import type { ConnectedServer, WireLogEntry } from "./mcp-client";
@@ -17,7 +17,7 @@ export type ToolResult =
   | { name: string; status: "done"; value: unknown }
   | { name: string; status: "error"; message: string };
 
-type Transport = ChannelDescriptor["transports"][number];
+type Transport = RealtimeSource["transports"][number];
 
 interface McpInspectorProps {
   visible: boolean;
@@ -26,11 +26,11 @@ interface McpInspectorProps {
   isRefreshing: boolean;
   customUrl: string;
   error: string | null;
-  activeSession: HostChannelSession | null;
+  activeSession: RealtimeConnection | null;
   activeTitle: string;
   appOpen: boolean;
-  channelState: string;
-  channelStats: { messagesIn: number; messagesOut: number };
+  sourceState: string;
+  sourceStats: { messagesIn: number; messagesOut: number };
   cspProof: CspProofState;
   connectPolicy: string;
   wireLogs: WireLogEntry[];
@@ -39,32 +39,32 @@ interface McpInspectorProps {
   onRefresh: () => void;
   onCustomUrlChange: (url: string) => void;
   onAddServer: (event: FormEvent) => void;
-  onOpenChannel: (server: ConnectedServer, descriptor: ChannelDescriptor, transport: Transport) => void;
-  onCloseChannel: () => void;
+  onOpenSource: (server: ConnectedServer, descriptor: RealtimeSource, transport: Transport) => void;
+  onCloseSource: () => void;
   onViewApp: () => void;
   onCallTool: (server: ConnectedServer, toolName: string) => void;
 }
 
 export function McpInspector({
   visible, servers, selectedServer, isRefreshing, customUrl, error, activeSession, activeTitle,
-  appOpen, channelState, channelStats, cspProof, connectPolicy, wireLogs, toolResult, onSelectServer, onRefresh,
-  onCustomUrlChange, onAddServer, onOpenChannel, onCloseChannel, onViewApp, onCallTool,
+  appOpen, sourceState, sourceStats, cspProof, connectPolicy, wireLogs, toolResult, onSelectServer, onRefresh,
+  onCustomUrlChange, onAddServer, onOpenSource, onCloseSource, onViewApp, onCallTool,
 }: McpInspectorProps) {
   return (
     <section id="mcp-client-view" className="inspector" aria-label="MCP Client" hidden={!visible}>
       <div className="inspector-inner">
         {(activeSession || appOpen) && (
-          <div className="active-channel">
-            <div className="active-channel-info">
-              <span className={`status-dot ${channelState}`} aria-hidden="true" />
+          <div className="active-source">
+            <div className="active-source-info">
+              <span className={`status-dot ${sourceState}`} aria-hidden="true" />
               <div>
-                <div className="active-channel-title">
+                <div className="active-source-title">
                   <strong>{activeTitle}</strong>
-                  {activeSession && <span className="muted">{activeSession.transport.toUpperCase()} · {channelState}</span>}
+                  {activeSession && <span className="muted">{activeSession.transport.toUpperCase()} · {sourceState}</span>}
                 </div>
                 {activeSession && (
-                  <span className="muted" title={activeSession.sessionId}>
-                    {channelStats.messagesIn} received · {channelStats.messagesOut} sent
+                  <span className="muted" title={activeSession.connectionId}>
+                    {sourceStats.messagesIn} received · {sourceStats.messagesOut} sent
                   </span>
                 )}
               </div>
@@ -73,7 +73,7 @@ export function McpInspector({
               {appOpen && (
                 <button type="button" className="button quiet" onClick={onViewApp}>View app <ArrowUpRight size={14} /></button>
               )}
-              <button type="button" className="button quiet" onClick={onCloseChannel}><X size={14} /> Close</button>
+              <button type="button" className="button quiet" onClick={onCloseSource}><X size={14} /> Close</button>
             </div>
           </div>
         )}
@@ -119,43 +119,43 @@ export function McpInspector({
             </section>
 
             <section className="inspector-panel">
-              <h2>Advertised Channels</h2>
+              <h2>Advertised Sources</h2>
               {!selectedServer || selectedServer.status === "offline" ? (
                 <p className="inspector-note">{selectedServer?.error ?? "Select an online server."}</p>
-              ) : selectedServer.channels.length === 0 ? (
-                <p className="inspector-note">This server advertises no channels.</p>
+              ) : selectedServer.sources.length === 0 ? (
+                <p className="inspector-note">This server advertises no sources.</p>
               ) : (
-                <div className="channel-list">
-                  {selectedServer.channels.map((channel) => (
-                    <article key={`${selectedServer.url}:${channel.id}`} className="channel-card">
-                      <h3>{channel.title}</h3>
-                      {channel.description && <p>{channel.description}</p>}
-                      <div className="channel-id">
-                        <code>{channel.id}</code>
-                        {channel.appUri && <code>{channel.appUri}</code>}
-                        {channel.media.length > 0 && <span>{channel.media.join(" · ")}</span>}
+                <div className="source-list">
+                  {selectedServer.sources.map((source) => (
+                    <article key={`${selectedServer.url}:${source.id}`} className="source-card">
+                      <h3>{source.title}</h3>
+                      {source.description && <p>{source.description}</p>}
+                      <div className="source-id">
+                        <code>{source.id}</code>
+                        {source.appUri && <code>{source.appUri}</code>}
+                        {source.media.length > 0 && <span>{source.media.join(" · ")}</span>}
                       </div>
-                      {(channel.clientMessageSchema || channel.serverMessageSchema) && (
+                      {(source.clientMessageSchema || source.serverMessageSchema) && (
                         <details className="schema-details">
                           <summary>JSON schemas</summary>
-                          {channel.clientMessageSchema && (
+                          {source.clientMessageSchema && (
                             <div>
                               <h4>Client → Server</h4>
-                              <pre>{JSON.stringify(channel.clientMessageSchema, null, 2)}</pre>
+                              <pre>{JSON.stringify(source.clientMessageSchema, null, 2)}</pre>
                             </div>
                           )}
-                          {channel.serverMessageSchema && (
+                          {source.serverMessageSchema && (
                             <div>
                               <h4>Server → Host</h4>
-                              <pre>{JSON.stringify(channel.serverMessageSchema, null, 2)}</pre>
+                              <pre>{JSON.stringify(source.serverMessageSchema, null, 2)}</pre>
                             </div>
                           )}
                         </details>
                       )}
                       <div className="button-row">
-                        {channel.transports.map((transport) => (
+                        {source.transports.map((transport) => (
                           <button key={transport} type="button" className="button secondary"
-                            onClick={() => onOpenChannel(selectedServer, channel, transport)}>
+                            onClick={() => onOpenSource(selectedServer, source, transport)}>
                             {transport === "webrtc" ? <Video size={14} /> : <Activity size={14} />}
                             Open {transport.toUpperCase()}
                           </button>

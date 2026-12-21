@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 export const APP_URI = "ui://live-ops/mcp-app.html";
-export const TELEMETRY_CHANNEL = "ops-telemetry";
-export const PROCESS_CHANNEL = "ops-process";
-export const PROCESS_CHANNEL_ALIAS = "ops-processes";
+export const TELEMETRY_SOURCE = "ops-telemetry";
+export const PROCESS_SOURCE = "ops-process";
+export const PROCESS_SOURCE_ALIAS = "ops-processes";
 export const TEMPERATURE_THRESHOLD = 88;
 
 const actorSchema = z.enum(["human", "model"]);

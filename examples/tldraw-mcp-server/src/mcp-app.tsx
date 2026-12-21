@@ -1,4 +1,4 @@
-import { useAppChannel } from "@mcp-realtime/ext-channels/react";
+import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 import { getAssetUrlsByImport } from "@tldraw/assets/imports.vite";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
@@ -9,7 +9,7 @@ import {
 } from "tldraw";
 import "tldraw/tldraw.css";
 import "./styles.css";
-import { CHANNEL_ID, isDrawingShape, type CanvasEvent, type ClientMessage, type Presence } from "./canvas-protocol.js";
+import { SOURCE_ID, isDrawingShape, type CanvasEvent, type ClientMessage, type Presence } from "./canvas-protocol.js";
 import { EditorSync, toRecordEdits } from "./editor-sync.js";
 
 // The SDK's merged sprite uses SVG fragments and :target inside CSS masks.
@@ -68,7 +68,7 @@ function LiveCanvas() {
   const cursor = useRef<Presence["cursor"]>(null);
   const publishPresence = useRef<(() => void) | undefined>(undefined);
 
-  const { attached, state, error, send, lastCspTest, runCspExfilTest } = useAppChannel({
+  const { attached, state, error, send, lastCspTest, runCspExfilTest } = useRealtimeApp({
     onData(payload, meta) {
       if (!sync.current || !attached || meta.sender !== "server" || !payload || typeof payload !== "object") return;
       const event = payload as CanvasEvent;
@@ -77,11 +77,11 @@ function LiveCanvas() {
           sync.current.reset(event.records);
           setPresence(event.presence);
           hasSnapshot.current = true;
-          setSyncedSession(attached.sessionId);
+          setSyncedSession(attached.connectionId);
           break;
         case "tldraw:patch": {
           if (!hasSnapshot.current) return;
-          const rtt = sync.current.receive(event, attached.sessionId);
+          const rtt = sync.current.receive(event, attached.connectionId);
           if (rtt !== undefined) setRoundTrip(rtt);
           if (event.actor === "agent" && (event.removes.length || event.upserts.length)) {
             setNotice(`Agent edited the canvas · rev ${event.revision}`);
@@ -90,22 +90,22 @@ function LiveCanvas() {
         }
         case "tldraw:presence":
           setPresence((current) => [
-            ...current.filter((p) => p.sessionId !== event.sessionId || p.actor !== event.actor),
+            ...current.filter((p) => p.connectionId !== event.connectionId || p.actor !== event.actor),
             ...(event.cursor || event.selectedIds.length ? [event] : []),
           ]);
           break;
         case "tldraw:error":
-          sync.current.receive(event, attached.sessionId);
+          sync.current.receive(event, attached.connectionId);
           setNotice(event.message);
           break;
       }
     },
   });
-  const sessionId = state === "open" && attached?.channelId === CHANNEL_ID ? attached.sessionId : undefined;
-  const live = Boolean(sessionId && sessionId === syncedSession);
+  const connectionId = state === "open" && attached?.sourceId === SOURCE_ID ? attached.connectionId : undefined;
+  const live = Boolean(connectionId && connectionId === syncedSession);
 
   useEffect(() => {
-    if (!editor || !sessionId) return;
+    if (!editor || !connectionId) return;
     const connection = new EditorSync(editor);
     sync.current = connection;
     let frame: number | undefined;
@@ -150,7 +150,7 @@ function LiveCanvas() {
       setRoundTrip(undefined);
       setNotice("");
     };
-  }, [editor, send, sessionId]);
+  }, [editor, send, connectionId]);
 
   useEffect(() => {
     editor?.updateInstanceState({ isReadonly: !live });
@@ -164,7 +164,7 @@ function LiveCanvas() {
   }
 
   const connection = live ? "Live" : state === "error" || state === "closed" ? "Disconnected"
-    : sessionId ? "Syncing canvas" : "Waiting for host";
+    : connectionId ? "Syncing canvas" : "Waiting for host";
 
   return (
     <main>
@@ -222,7 +222,7 @@ function LiveCanvas() {
             setEditor(instance);
           }}
         />
-        {editor && live && <PeerCursors editor={editor} peers={presence} ownSessionId={sessionId} />}
+        {editor && live && <PeerCursors editor={editor} peers={presence} ownSessionId={connectionId} />}
       </section>
     </main>
   );
@@ -234,7 +234,7 @@ function PeerCursors({ editor, peers, ownSessionId }: { editor: Editor; peers: P
     const maxX = Math.max(24, bounds.w - 96);
     const maxY = Math.max(24, bounds.h - 42);
     return peers.flatMap((peer) => {
-      if (!peer.cursor || (peer.actor !== "agent" && peer.sessionId === ownSessionId)) return [];
+      if (!peer.cursor || (peer.actor !== "agent" && peer.connectionId === ownSessionId)) return [];
       const raw = editor.pageToViewport(peer.cursor);
       const offscreen = raw.x < 8 || raw.y < 8 || raw.x > bounds.w - 8 || raw.y > bounds.h - 8;
       const point = offscreen
@@ -243,9 +243,9 @@ function PeerCursors({ editor, peers, ownSessionId }: { editor: Editor; peers: P
       return [{ ...peer, point, offscreen }];
     });
   }, [editor, peers, ownSessionId]);
-  return cursors.map(({ actor, sessionId, point, offscreen }) => (
+  return cursors.map(({ actor, connectionId, point, offscreen }) => (
     <div
-      key={`${actor}:${sessionId}`}
+      key={`${actor}:${connectionId}`}
       className={`peer-cursor ${actor}${offscreen ? " offscreen" : ""}`}
       style={{ left: point.x, top: point.y }}
     >

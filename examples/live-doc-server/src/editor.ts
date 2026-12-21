@@ -44,16 +44,16 @@ const peerDecorations = StateField.define<DecorationSet>({
 });
 
 class PeerCaret extends WidgetType {
-  constructor(readonly sessionId: string, readonly name: string, readonly color: string) { super(); }
+  constructor(readonly connectionId: string, readonly name: string, readonly color: string) { super(); }
 
   eq(other: PeerCaret) {
-    return this.sessionId === other.sessionId && this.name === other.name && this.color === other.color;
+    return this.connectionId === other.connectionId && this.name === other.name && this.color === other.color;
   }
 
   toDOM(): HTMLElement {
     const caret = document.createElement("span");
     caret.className = "peer-caret";
-    caret.dataset.sessionId = this.sessionId;
+    caret.dataset.connectionId = this.connectionId;
     caret.style.setProperty("--peer-color", this.color);
     caret.setAttribute("aria-hidden", "true");
     const pill = document.createElement("span");
@@ -164,9 +164,9 @@ export class DocumentEditor {
     Y.applyUpdate(this.ydoc, decodeBytes(update), incoming);
   }
 
-  setPresence(peers: DocPresence[], sessionId: string): void {
+  setPresence(peers: DocPresence[], connectionId: string): void {
     this.peers = peers;
-    this.localSessionId = sessionId;
+    this.localSessionId = connectionId;
     this.schedulePeerRender();
   }
 
@@ -202,7 +202,7 @@ export class DocumentEditor {
     this.renderedFrame = requestAnimationFrame(() => {
       this.renderedFrame = 0;
       const decorations = this.peers.flatMap((peer) => {
-        if (peer.sessionId === this.localSessionId) return [];
+        if (peer.connectionId === this.localSessionId) return [];
         const resolve = (encoded: string) => {
           const position = Y.decodeRelativePosition(decodeBytes(encoded));
           return Y.createAbsolutePositionFromRelativePosition(position, this.ydoc)?.index;
@@ -211,7 +211,7 @@ export class DocumentEditor {
         const head = resolve(peer.relativeHead);
         if (anchor === undefined || head === undefined) return [];
         const name = peer.actor === "agent" ? peer.name : "Collaborator";
-        const widgets = [Decoration.widget({ widget: new PeerCaret(peer.sessionId, name, peer.color), side: 1 }).range(head)];
+        const widgets = [Decoration.widget({ widget: new PeerCaret(peer.connectionId, name, peer.color), side: 1 }).range(head)];
         if (anchor !== head) {
           widgets.push(Decoration.mark({
             class: "peer-selection", attributes: { style: `--peer-color: ${peer.color}` },
@@ -241,10 +241,10 @@ export class DocumentEditor {
       const visible = place(element);
       for (const animation of running) animation.cancel();
       const rest = running.length ? place(element) : visible;
-      const sessionId = element.dataset.sessionId!;
-      const head = this.peers.find((peer) => peer.sessionId === sessionId)?.relativeHead ?? "";
-      const last = previous.get(sessionId);
-      this.caretPositions.set(sessionId, { head, ...rest });
+      const connectionId = element.dataset.connectionId!;
+      const head = this.peers.find((peer) => peer.connectionId === connectionId)?.relativeHead ?? "";
+      const last = previous.get(connectionId);
+      this.caretPositions.set(connectionId, { head, ...rest });
       const from = running.length ? visible : last && last.head !== head ? last : undefined;
       if (reduced || !from || (from.x === rest.x && from.y === rest.y)) continue;
       element.animate(

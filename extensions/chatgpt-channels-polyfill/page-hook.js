@@ -768,8 +768,8 @@
     try {
       win.postMessage(
         {
-          __mcpChannel: true,
-          type: "channel/attached",
+          __mcpRealtime: true,
+          type: "realtime/attached",
           sessionId: state.sessionId,
           channelId: state.channelId,
           transport: "webrtc",
@@ -779,8 +779,8 @@
       );
       win.postMessage(
         {
-          __mcpChannel: true,
-          type: "channel/state",
+          __mcpRealtime: true,
+          type: "realtime/state",
           sessionId: state.sessionId,
           state: state.connectionState,
           stats: {
@@ -796,8 +796,8 @@
       if (state.sceneState) {
         win.postMessage(
           {
-            __mcpChannel: true,
-            type: "channel/data",
+            __mcpRealtime: true,
+            type: "realtime/data",
             sessionId: state.sessionId,
             payload: state.sceneState,
             sender: "server",
@@ -831,8 +831,8 @@
           try {
             win.postMessage(
               {
-                __mcpChannel: true,
-                type: "channel/video-frame",
+                __mcpRealtime: true,
+                type: "realtime/video-frame",
                 sessionId: state.sessionId,
                 frame: bitmap,
                 width: bitmap.width,
@@ -949,8 +949,8 @@
 
         if (state.sessionId && appIframes.size > 0) {
           postToAppIframes({
-            __mcpChannel: true,
-            type: "channel/data",
+            __mcpRealtime: true,
+            type: "realtime/data",
             sessionId: state.sessionId,
             payload: parsed,
             sender: "server",
@@ -1002,8 +1002,8 @@
 
     if (previousSessionId && appIframes.size > 0) {
       postToAppIframes({
-        __mcpChannel: true,
-        type: "channel/state",
+        __mcpRealtime: true,
+        type: "realtime/state",
         sessionId: previousSessionId,
         state: "closed",
       });
@@ -1122,8 +1122,8 @@
           emitStateNow();
           if (state.sessionId) {
             postToAppIframes({
-              __mcpChannel: true,
-              type: "channel/state",
+              __mcpRealtime: true,
+              type: "realtime/state",
               sessionId: state.sessionId,
               state: "open",
             });
@@ -1138,8 +1138,8 @@
           emitStateNow();
           if (state.sessionId) {
             postToAppIframes({
-              __mcpChannel: true,
-              type: "channel/state",
+              __mcpRealtime: true,
+              type: "realtime/state",
               sessionId: state.sessionId,
               state: "error",
               error: state.error,
@@ -1283,22 +1283,22 @@
 
     // B) Optional MCP App iframe channel signals rendered inside ChatGPT
     if (event.source && event.source !== window) {
-      if (data.__mcpChannel === true && typeof data.type === "string") {
-        if (data.type === "channel/ready") {
+      if (data.__mcpRealtime === true && typeof data.type === "string") {
+        if (data.type === "realtime/ready") {
           attachIframe(event.source);
           postToBridge("IFRAME_SIGNAL", {
-            signal: "channel/ready",
+            signal: "realtime/ready",
             channelId: data.channelId ?? "security-cam-feed",
             params: data.params ?? null,
           });
-        } else if (data.type === "channel/send") {
+        } else if (data.type === "realtime/send") {
           if (data.payload) {
             sendMcpDataChannelPayload(data.payload);
           }
-        } else if (data.type === "channel/request-open") {
+        } else if (data.type === "realtime/request-open") {
           attachIframe(event.source);
           postToBridge("IFRAME_SIGNAL", {
-            signal: "channel/request-open",
+            signal: "realtime/request-open",
             channelId: data.channelId ?? "security-cam-feed",
             serverUrl: data.serverUrl ?? null,
             params: data.params ?? null,

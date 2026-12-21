@@ -28,13 +28,13 @@ export class BrowserSession {
   private lastFpsTime = performance.now();
 
   constructor(
-    sessionId: string,
+    connectionId: string,
     private readonly startUrl: string,
     private readonly publish: (message: BrowserState | Receipt) => void,
     private readonly forward: (packet: RtpPacket) => void,
   ) {
     this.state = {
-      type: "browser:state", sessionId, url: startUrl, title: "", viewport: VIEWPORT,
+      type: "browser:state", connectionId, url: startUrl, title: "", viewport: VIEWPORT,
       controller: "shared", lastInput: null, engine: "starting", fps: 0,
       humanCursor: null, humanClick: null, agentCursor: null, agentClick: null,
       canGoBack: false, canGoForward: false,

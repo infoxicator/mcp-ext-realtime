@@ -5,7 +5,7 @@ import {
   waitForWeriftIceGathering,
   type WebRTCOpenContext,
   type WebRTCOpenResponse,
-} from "@mcp-realtime/ext-channels/server";
+} from "@mcp-realtime/ext-realtime/server";
 import { MediaStreamTrack, RTCPeerConnection, useVP8, type RTCDataChannel } from "werift";
 import { archiveNetworkUnavailable, resolveFeed, type VideoSource } from "./feeds.js";
 import {
@@ -78,7 +78,7 @@ export async function openCamera(
 
   function end() {
     if (closed) return;
-    void close().then(closeSession).catch((error) => console.error("[tokyo-traffic-server] Channel cleanup:", error));
+    void close().then(closeSession).catch((error) => console.error("[tokyo-traffic-server] Source cleanup:", error));
   }
 
   function send(message: z.infer<typeof serverMessageSchema>) {
@@ -193,12 +193,12 @@ export async function openCamera(
     send(event);
   }
 
-  peer.onDataChannel.subscribe((channel) => {
-    if (closed || channel.label !== label || control) {
-      channel.close();
+  peer.onDataChannel.subscribe((dataChannel) => {
+    if (closed || dataChannel.label !== label || control) {
+      dataChannel.close();
       return;
     }
-    control = channel;
+    control = dataChannel;
     const start = () => {
       if (closed || heartbeat) return;
       clearTimeout(handshakeTimeout);
@@ -206,12 +206,12 @@ export async function openCamera(
       void refreshTelemetry();
       heartbeat = setInterval(() => void refreshTelemetry(), 2000);
     };
-    channel.onMessage.subscribe(handleMessage);
-    channel.stateChange.subscribe((state) => {
+    dataChannel.onMessage.subscribe(handleMessage);
+    dataChannel.stateChange.subscribe((state) => {
       if (state === "open") start();
       if (state === "closed") end();
     });
-    if (channel.readyState === "open") start();
+    if (dataChannel.readyState === "open") start();
   });
 
   peer.connectionStateChange.subscribe((state) => {

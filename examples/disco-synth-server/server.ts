@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
-import { ChannelRegistry } from "@mcp-realtime/ext-channels/server";
+import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
 import { z } from "zod";
 import { DiscoEngine } from "./src/engine.js";
 import {
-  applyPatchInput, CHANNEL_ID, clientMessage, clientMessageSchema, commandToPatch, describeInvalidCommand,
+  applyPatchInput, SOURCE_ID, clientMessage, clientMessageSchema, commandToPatch, describeInvalidCommand,
   RESOURCE_URI, SAMPLE_PROMPT, serverMessageSchema, STUDIO_TITLE,
 } from "./src/protocol.js";
 
@@ -14,9 +14,9 @@ const htmlPath = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html"
 
 export function createStudio() {
   const engine = new DiscoEngine();
-  const registry = new ChannelRegistry();
-  registry.registerWebSocketChannel({
-    id: CHANNEL_ID,
+  const registry = new RealtimeRegistry();
+  registry.registerWebSocketSource({
+    id: SOURCE_ID,
     title: STUDIO_TITLE,
     description: "Shared four-bar disco sequencer. The server sends timed musical state for local Web Audio synthesis.",
     direction: "bidirectional",
@@ -26,20 +26,20 @@ export function createStudio() {
     clientMessageSchema,
     serverMessageSchema,
     modelHints: {
-      summary: "Use synth:patch for one atomic edit per prompt. Change chords or presets next-bar, mixer and tempo next-beat, and play/pause immediately. Send prompt with the user's utterance for the ticker. Call disco_get_state for current groove or disco_apply_patch without opening a channel.",
+      summary: "Use synth:patch for one atomic edit per prompt. Change chords or presets next-bar, mixer and tempo next-beat, and play/pause immediately. Send prompt with the user's utterance for the ticker. Call disco_get_state for current groove or disco_apply_patch without opening a source.",
       samplePrompt: SAMPLE_PROMPT,
     },
   }, {
-    onConnect: ({ sessionId, send }) => engine.connect(sessionId, send),
-    onClose: ({ sessionId }) => engine.disconnect(sessionId),
-    onMessage: ({ sessionId, send }, payload) => {
+    onConnect: ({ connectionId, send }) => engine.connect(connectionId, send),
+    onClose: ({ connectionId }) => engine.disconnect(connectionId),
+    onMessage: ({ connectionId, send }, payload) => {
       const parsed = clientMessage.safeParse(payload);
       if (!parsed.success) {
         send({ type: "synth:error", message: `Invalid studio command. ${describeInvalidCommand(parsed.error)}` });
         return;
       }
       if (parsed.data.type === "synth:sync") {
-        engine.sync(sessionId, parsed.data.clientTime);
+        engine.sync(connectionId, parsed.data.clientTime);
         return;
       }
       try {
@@ -55,7 +55,7 @@ export function createStudio() {
     const summary = `${state.transport.playing ? "Playing" : "Paused"} at ${state.transport.bpm} BPM. ${state.activeChord}, bar ${state.bar}, beat ${state.beat}.`;
     return {
       content: [{ type: "text" as const, text: summary }],
-      structuredContent: { ...state, channelId: CHANNEL_ID, transportType: "websocket", params: {} },
+      structuredContent: { ...state, sourceId: SOURCE_ID, transportType: "websocket", params: {} },
     };
   }
 
@@ -66,7 +66,7 @@ export function createStudio() {
     );
     registerAppTool(server, "open_disco_studio", {
       title: "Open Disco Studio",
-      description: "Find the studio's host-owned WebSocket channel and read the current groove.",
+      description: "Find the studio's host-owned WebSocket connection and read the current groove.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: RESOURCE_URI } },

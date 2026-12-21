@@ -1,8 +1,8 @@
 {
-  "name": "@mcp-realtime/ext-channels",
+  "name": "@mcp-realtime/ext-realtime",
   "version": "0.1.0",
   "type": "module",
-  "description": "Experimental Host-Owned MCP Realtime Channels (WebSocket + WebRTC) extension built on @modelcontextprotocol/server, client, and ext-apps.",
+  "description": "Experimental Host-Owned MCP Realtime Connections (WebSocket + WebRTC) extension built on @modelcontextprotocol/server, client, and ext-apps.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

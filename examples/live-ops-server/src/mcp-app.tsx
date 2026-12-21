@@ -1,18 +1,18 @@
 import { memo, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
-import { useAppChannel } from "@mcp-realtime/ext-channels/react";
+import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
 import {
   Activity, ArrowRight, CircleStop, Cpu, FlaskConical, HardDrive, ListChecks,
   Play, Radio, RotateCcw, ShieldCheck, Terminal as TerminalIcon, Thermometer, Zap,
 } from "lucide-react";
 import {
-  PROCESS_CHANNEL, PROCESS_CHANNEL_ALIAS, TELEMETRY_CHANNEL, TEMPERATURE_THRESHOLD,
+  PROCESS_SOURCE, PROCESS_SOURCE_ALIAS, TELEMETRY_SOURCE, TEMPERATURE_THRESHOLD,
   type OpsCommand, type OpsEvent, type OpsMessage, type OpsStatus,
   type ProcessOutput, type ProcessState, type TelemetryTick,
 } from "./ops-protocol.js";
 import { LiveTerminal } from "./live-terminal.js";
-import { PTY_CHANNEL, type PtyMessage } from "./pty-protocol.js";
+import { PTY_SOURCE, type PtyMessage } from "./pty-protocol.js";
 import "./styles.css";
 
 const HISTORY_LENGTH = 121;
@@ -199,7 +199,7 @@ function LiveOps() {
   const [testingCsp, setTestingCsp] = useState(false);
   const receivePty = useRef<((message: PtyMessage) => void) | null>(null);
 
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useAppChannel({
+  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
     onData(payload, { sender }) {
       if (sender !== "server" || !payload || typeof payload !== "object" || !("type" in payload)) return;
       if (typeof payload.type === "string" && payload.type.startsWith("pty:")) {
@@ -236,8 +236,8 @@ function LiveOps() {
   });
 
   const connected = state === "open";
-  const terminalOnly = attached?.channelId === PTY_CHANNEL;
-  const processOnly = attached?.channelId === PROCESS_CHANNEL || attached?.channelId === PROCESS_CHANNEL_ALIAS;
+  const terminalOnly = attached?.sourceId === PTY_SOURCE;
+  const processOnly = attached?.sourceId === PROCESS_SOURCE || attached?.sourceId === PROCESS_SOURCE_ALIAS;
   useEffect(() => {
     if (connected && attached && !terminalOnly) send({ type: "ops:sync" } satisfies OpsCommand);
   }, [connected, attached, terminalOnly, send]);
@@ -268,10 +268,10 @@ function LiveOps() {
       <header className="masthead">
         <div className="brand"><div className="brand-icon"><Activity size={22} aria-hidden="true" /></div><div>
           <h1>Live Ops Console</h1>
-          <p><Radio size={13} aria-hidden="true" />{attached?.channelId ?? TELEMETRY_CHANNEL} <span> / </span> Host WebSocket</p>
+          <p><Radio size={13} aria-hidden="true" />{attached?.sourceId ?? TELEMETRY_SOURCE} <span> / </span> Host WebSocket</p>
         </div></div>
         <div className="headline-status">
-          <span className={`pill connection ${connected ? "online" : ""}`} role="status"><i />{connected ? "Connected" : state === "error" ? "Channel error" : state === "closed" ? "Disconnected" : "Waiting for Host"}</span>
+          <span className={`pill connection ${connected ? "online" : ""}`} role="status"><i />{connected ? "Connected" : state === "error" ? "Source error" : state === "closed" ? "Disconnected" : "Waiting for Host"}</span>
           {!terminalOnly && <span className={`pill reactor ${connected ? status ?? "" : ""}`} role="status">{connected && status ? statusLabels[status] : "Status unavailable"}</span>}
         </div>
       </header>

@@ -1,12 +1,12 @@
 /**
- * Stateless Streamable HTTP MCP client for `io.modelcontextprotocol/channels`.
+ * Stateless Streamable HTTP MCP client for `io.modelcontextprotocol/realtime`.
  *
  * Compatible with official `@modelcontextprotocol/node` `NodeStreamableHTTPServerTransport`
  * (both stateless and session-header modes, and both `application/json` and `text/event-stream`
  * responses).
  */
 
-export const CHANNEL_EXTENSION_ID = "io.modelcontextprotocol/channels";
+export const REALTIME_EXTENSION_ID = "io.modelcontextprotocol/realtime";
 export const MCP_PROTOCOL_VERSION = "2025-11-25";
 
 export const CLIENT_INFO = {
@@ -16,7 +16,7 @@ export const CLIENT_INFO = {
 
 export const CLIENT_CAPABILITIES = {
   extensions: {
-    [CHANNEL_EXTENSION_ID]: {
+    [REALTIME_EXTENSION_ID]: {
       version: "0.1.0-poc",
       transports: ["webrtc", "websocket"],
     },
@@ -247,7 +247,7 @@ export async function initializeMcpSession(serverUrl, options = {}) {
   }
 
   const extensions = initRes.result?.capabilities?.extensions ?? {};
-  const channelsExtension = extensions[CHANNEL_EXTENSION_ID] ?? null;
+  const channelsExtension = extensions[REALTIME_EXTENSION_ID] ?? null;
 
   return {
     protocolVersion: negotiatedVersion,
@@ -259,7 +259,7 @@ export async function initializeMcpSession(serverUrl, options = {}) {
 }
 
 /**
- * Discover channels advertised by an MCP server via `initialize` -> `channels/list`.
+ * Discover channels advertised by an MCP server via `initialize` -> `realtime/list`.
  *
  * @param {string} serverUrl
  * @param {{ timeoutMs?: number, fetchImpl?: typeof fetch }} [options]
@@ -272,7 +272,7 @@ export async function discoverMcpChannels(serverUrl, options = {}) {
     {
       jsonrpc: "2.0",
       id: nextId(),
-      method: "channels/list",
+      method: "realtime/list",
       params: {},
     },
     {
@@ -294,7 +294,7 @@ export async function discoverMcpChannels(serverUrl, options = {}) {
 }
 
 /**
- * Open a WebRTC channel via stateless MCP `channels/open`.
+ * Open a WebRTC channel via stateless MCP `realtime/open`.
  *
  * @param {string} serverUrl
  * @param {{ channelId: string, offerSdp: string, dataChannelLabel?: string, params?: Record<string, unknown> }} openParams
@@ -308,7 +308,7 @@ export async function openMcpWebRTCChannel(serverUrl, openParams, options = {}) 
     {
       jsonrpc: "2.0",
       id: nextId(),
-      method: "channels/open",
+      method: "realtime/open",
       params: {
         channelId: openParams.channelId,
         transport: "webrtc",
@@ -326,14 +326,14 @@ export async function openMcpWebRTCChannel(serverUrl, openParams, options = {}) 
 
   const result = openRes.result;
   if (!result || result.transport !== "webrtc" || typeof result.answerSdp !== "string") {
-    throw new Error("MCP server did not return a valid WebRTC channels/open response with answerSdp.");
+    throw new Error("MCP server did not return a valid WebRTC realtime/open response with answerSdp.");
   }
 
   return result;
 }
 
 /**
- * Close an open MCP channel session via stateless MCP `channels/close`.
+ * Close an open MCP channel session via stateless MCP `realtime/close`.
  *
  * @param {string} serverUrl
  * @param {string} channelSessionId
@@ -347,7 +347,7 @@ export async function closeMcpChannel(serverUrl, channelSessionId, options = {})
     {
       jsonrpc: "2.0",
       id: nextId(),
-      method: "channels/close",
+      method: "realtime/close",
       params: {
         sessionId: channelSessionId,
       },

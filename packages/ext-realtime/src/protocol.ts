@@ -3,26 +3,26 @@ import { z } from "zod";
 /**
  * Official-style extension ID advertised under `capabilities.extensions`.
  */
-export const CHANNEL_EXTENSION_ID = "io.modelcontextprotocol/channels" as const;
+export const REALTIME_EXTENSION_ID = "io.modelcontextprotocol/realtime" as const;
 
-export const CHANNEL_METHODS = {
-  LIST: "channels/list",
-  OPEN: "channels/open",
-  CLOSE: "channels/close",
+export const REALTIME_METHODS = {
+  LIST: "realtime/list",
+  OPEN: "realtime/open",
+  CLOSE: "realtime/close",
 } as const;
 
-export const ChannelTransportSchema = z.enum(["websocket", "webrtc"]);
-export type ChannelTransport = z.infer<typeof ChannelTransportSchema>;
+export const RealtimeProfileSchema = z.enum(["websocket", "webrtc"]);
+export type RealtimeProfile = z.infer<typeof RealtimeProfileSchema>;
 
-export const ChannelDirectionSchema = z.enum([
+export const RealtimeDirectionSchema = z.enum([
   "bidirectional",
   "server-to-host",
   "host-to-server",
 ]);
-export type ChannelDirection = z.infer<typeof ChannelDirectionSchema>;
+export type RealtimeDirection = z.infer<typeof RealtimeDirectionSchema>;
 
-export const ChannelMediaKindSchema = z.enum(["video", "audio", "data"]);
-export type ChannelMediaKind = z.infer<typeof ChannelMediaKindSchema>;
+export const RealtimeMediaKindSchema = z.enum(["video", "audio", "data"]);
+export type RealtimeMediaKind = z.infer<typeof RealtimeMediaKindSchema>;
 
 export const IceServerConfigSchema = z.object({
   urls: z.union([z.string(), z.array(z.string())]),
@@ -31,22 +31,22 @@ export const IceServerConfigSchema = z.object({
 });
 export type IceServerConfig = z.infer<typeof IceServerConfigSchema>;
 
-export const ChannelDescriptorSchema = z.object({
+export const RealtimeSourceSchema = z.object({
   id: z.string(),
   title: z.string(),
   description: z.string().optional(),
-  transports: z.array(ChannelTransportSchema).min(1),
-  direction: ChannelDirectionSchema.default("bidirectional"),
-  media: z.array(ChannelMediaKindSchema).default(["data"]),
-  /** Optional MCP App UI resource URI (`ui://...`) associated with this channel. */
+  transports: z.array(RealtimeProfileSchema).min(1),
+  direction: RealtimeDirectionSchema.default("bidirectional"),
+  media: z.array(RealtimeMediaKindSchema).default(["data"]),
+  /** Optional MCP App UI resource URI (`ui://...`) associated with this source. */
   appUri: z.string().optional(),
-  /** Optional default params for `channels/open`. */
+  /** Optional default params for `realtime/open`. */
   defaultParams: z.record(z.string(), z.unknown()).optional(),
   /** Optional ICE/STUN/TURN servers advertised for remote WebRTC negotiation before `createOffer()`. */
   iceServers: z.array(IceServerConfigSchema).optional(),
-  /** Optional JSON Schema describing messages the Host/client may send over this channel. */
+  /** Optional JSON Schema describing messages the Host/client may send over this source. */
   clientMessageSchema: z.record(z.string(), z.unknown()).optional(),
-  /** Optional JSON Schema describing messages the Server emits over this channel. */
+  /** Optional JSON Schema describing messages the Server emits over this source. */
   serverMessageSchema: z.record(z.string(), z.unknown()).optional(),
   /** Hints for the Host's Model Bridge (sampling rate, triggers, summary). */
   modelHints: z
@@ -58,32 +58,32 @@ export const ChannelDescriptorSchema = z.object({
     })
     .optional(),
 });
-export type ChannelDescriptor = z.infer<typeof ChannelDescriptorSchema>;
+export type RealtimeSource = z.infer<typeof RealtimeSourceSchema>;
 
 // ============================================================================
 // Stateless MCP Control-Plane Request / Result Schemas
 // ============================================================================
 
-export const ChannelsListParamsSchema = z.object({}).optional();
-export const ChannelsListResultSchema = z.object({
-  channels: z.array(ChannelDescriptorSchema),
+export const RealtimeListParamsSchema = z.object({}).optional();
+export const RealtimeListResultSchema = z.object({
+  sources: z.array(RealtimeSourceSchema),
 });
-export type ChannelsListResult = z.infer<typeof ChannelsListResultSchema>;
+export type RealtimeListResult = z.infer<typeof RealtimeListResultSchema>;
 
-export const ChannelsOpenParamsSchema = z.object({
-  channelId: z.string(),
-  transport: ChannelTransportSchema,
+export const RealtimeOpenParamsSchema = z.object({
+  sourceId: z.string(),
+  transport: RealtimeProfileSchema,
   params: z.record(z.string(), z.unknown()).optional(),
   /** Required when `transport === "webrtc"`: full SDP offer (with gathered ICE candidates). */
   offerSdp: z.string().optional(),
   /** Optional WebRTC DataChannel label created by the Host. */
   dataChannelLabel: z.string().optional(),
 });
-export type ChannelsOpenParams = z.infer<typeof ChannelsOpenParamsSchema>;
+export type RealtimeOpenParams = z.infer<typeof RealtimeOpenParamsSchema>;
 
 export const WebSocketOpenResultSchema = z.object({
-  sessionId: z.string(),
-  channelId: z.string(),
+  connectionId: z.string(),
+  sourceId: z.string(),
   transport: z.literal("websocket"),
   url: z.string(),
   /** Short-lived single-use ticket owned ONLY by the Host (never exposed to iframes). */
@@ -95,8 +95,8 @@ export const WebSocketOpenResultSchema = z.object({
 export type WebSocketOpenResult = z.infer<typeof WebSocketOpenResultSchema>;
 
 export const WebRTCOpenResultSchema = z.object({
-  sessionId: z.string(),
-  channelId: z.string(),
+  connectionId: z.string(),
+  sourceId: z.string(),
   transport: z.literal("webrtc"),
   answerSdp: z.string(),
   iceServers: z.array(IceServerConfigSchema).optional(),
@@ -106,30 +106,30 @@ export const WebRTCOpenResultSchema = z.object({
 });
 export type WebRTCOpenResult = z.infer<typeof WebRTCOpenResultSchema>;
 
-export const ChannelsOpenResultSchema = z.discriminatedUnion("transport", [
+export const RealtimeOpenResultSchema = z.discriminatedUnion("transport", [
   WebSocketOpenResultSchema,
   WebRTCOpenResultSchema,
 ]);
-export type ChannelsOpenResult = z.infer<typeof ChannelsOpenResultSchema>;
+export type RealtimeOpenResult = z.infer<typeof RealtimeOpenResultSchema>;
 
-export const ChannelsCloseParamsSchema = z.object({
-  sessionId: z.string(),
+export const RealtimeCloseParamsSchema = z.object({
+  connectionId: z.string(),
 });
-export type ChannelsCloseParams = z.infer<typeof ChannelsCloseParamsSchema>;
+export type RealtimeCloseParams = z.infer<typeof RealtimeCloseParamsSchema>;
 
-export const ChannelsCloseResultSchema = z.object({
-  sessionId: z.string(),
+export const RealtimeCloseResultSchema = z.object({
+  connectionId: z.string(),
   closed: z.boolean(),
 });
-export type ChannelsCloseResult = z.infer<typeof ChannelsCloseResultSchema>;
+export type RealtimeCloseResult = z.infer<typeof RealtimeCloseResultSchema>;
 
 // ============================================================================
 // Host <-> Sandboxed MCP App Iframe Bridge Messages (over postMessage)
 // ============================================================================
 
-export type ChannelConnectionState = "idle" | "connecting" | "open" | "closed" | "error";
+export type RealtimeConnectionState = "idle" | "connecting" | "open" | "closed" | "error";
 
-export interface ChannelStats {
+export interface RealtimeStats {
   messagesIn: number;
   messagesOut: number;
   videoFramesTransferred: number;
@@ -137,36 +137,36 @@ export interface ChannelStats {
   fps?: number;
 }
 
-export type HostToAppChannelMessage =
+export type HostToAppMessage =
   | {
-      __mcpChannel: true;
-      type: "channel/attached";
-      sessionId: string;
-      channelId: string;
-      transport: ChannelTransport;
+      __mcpRealtime: true;
+      type: "realtime/attached";
+      connectionId: string;
+      sourceId: string;
+      transport: RealtimeProfile;
       meta?: Record<string, unknown>;
     }
   | {
-      __mcpChannel: true;
-      type: "channel/state";
-      sessionId: string;
-      state: ChannelConnectionState;
-      stats?: ChannelStats;
+      __mcpRealtime: true;
+      type: "realtime/state";
+      connectionId: string;
+      state: RealtimeConnectionState;
+      stats?: RealtimeStats;
       error?: string;
     }
   | {
-      __mcpChannel: true;
-      type: "channel/data";
-      sessionId: string;
+      __mcpRealtime: true;
+      type: "realtime/data";
+      connectionId: string;
       payload: unknown;
       isBinary?: boolean;
       sender: "server" | "model" | "host";
       timestamp: number;
     }
   | {
-      __mcpChannel: true;
-      type: "channel/video-frame";
-      sessionId: string;
+      __mcpRealtime: true;
+      type: "realtime/video-frame";
+      connectionId: string;
       frame: ImageBitmap;
       width: number;
       height: number;
@@ -174,20 +174,20 @@ export type HostToAppChannelMessage =
       timestamp: number;
     };
 
-export type AppToHostChannelMessage =
+export type AppToHostMessage =
   | {
-      __mcpChannel: true;
-      type: "channel/ready";
+      __mcpRealtime: true;
+      type: "realtime/ready";
     }
   | {
-      __mcpChannel: true;
-      type: "channel/send";
-      sessionId: string;
+      __mcpRealtime: true;
+      type: "realtime/send";
+      connectionId: string;
       payload: unknown;
     }
   | {
-      __mcpChannel: true;
-      type: "channel/csp-test-result";
+      __mcpRealtime: true;
+      type: "realtime/csp-test-result";
       blocked: boolean;
       fetchBlocked: boolean;
       wsBlocked: boolean;
@@ -195,13 +195,13 @@ export type AppToHostChannelMessage =
       timestamp: number;
     };
 
-export type ChannelBridgeMessage = HostToAppChannelMessage | AppToHostChannelMessage;
+export type RealtimeBridgeMessage = HostToAppMessage | AppToHostMessage;
 
-export function isChannelBridgeMessage(data: unknown): data is ChannelBridgeMessage {
+export function isRealtimeBridgeMessage(data: unknown): data is RealtimeBridgeMessage {
   return (
     typeof data === "object" &&
     data !== null &&
-    (data as Record<string, unknown>).__mcpChannel === true &&
+    (data as Record<string, unknown>).__mcpRealtime === true &&
     typeof (data as Record<string, unknown>).type === "string"
   );
 }

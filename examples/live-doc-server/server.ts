@@ -1,20 +1,20 @@
 import { readFile } from "node:fs/promises";
-import { ChannelRegistry } from "@mcp-realtime/ext-channels/server";
+import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
-  CHANNEL_ID, RESOURCE_URI, SAMPLE_PROMPT, docClientMessage, docId, docServerMessage, editInput,
+  SOURCE_ID, RESOURCE_URI, SAMPLE_PROMPT, docClientMessage, docId, docServerMessage, editInput,
 } from "./src/doc-protocol.js";
 import { DocRoom } from "./src/doc-room.js";
 
 export const SERVER_NAME = "live-doc-server";
-export const registry = new ChannelRegistry();
+export const registry = new RealtimeRegistry();
 const room = new DocRoom();
 const appPath = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
 
-registry.registerWebSocketChannel({
-  id: CHANNEL_ID,
+registry.registerWebSocketSource({
+  id: SOURCE_ID,
   title: "Live document & code editor",
   description: "Edit shared Yjs documents with live selections and model cursors.",
   direction: "bidirectional",
@@ -25,14 +25,14 @@ registry.registerWebSocketChannel({
   serverMessageSchema: z.toJSONSchema(docServerMessage),
   modelHints: {
     summary: "Use doc_get_state to read the document and exact live human selection. "
-      + "Use doc:replace_selection with selectionSessionId and expectedText, or use doc:replace_match with unique exact text. "
+      + "Use doc:replace_selection with selectionConnectionId and expectedText, or use doc:replace_match with unique exact text. "
       + "Offsets are zero-based UTF-16. Line and column numbers are one-based. Edits automatically move the Agent cursor.",
     samplePrompt: SAMPLE_PROMPT,
   },
 }, {
-  onConnect: (ctx) => room.connect(ctx.sessionId, ctx.send),
-  onMessage: (ctx, payload) => room.receive(ctx.sessionId, payload),
-  onClose: (ctx) => room.disconnect(ctx.sessionId),
+  onConnect: (ctx) => room.connect(ctx.connectionId, ctx.send),
+  onMessage: (ctx, payload) => room.receive(ctx.connectionId, payload),
+  onClose: (ctx) => room.disconnect(ctx.connectionId),
 });
 
 function result(data: Record<string, unknown>, text = JSON.stringify(data)) {
@@ -50,24 +50,24 @@ export function createServer(): McpServer {
   );
   registerAppTool(server, "open_live_doc", {
     title: "Open live co-editor",
-    description: "Get the realtime channel and editor resource for the shared Yjs documents.",
+    description: "Get the realtime source and editor resource for the shared Yjs documents.",
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
     _meta: { ui: { resourceUri: RESOURCE_URI } },
   }, async () => result(
-    { channelId: CHANNEL_ID, transport: "websocket", appUri: RESOURCE_URI },
-    "Open live-crdt-doc over WebSocket with channels/open.",
+    { sourceId: SOURCE_ID, transport: "websocket", appUri: RESOURCE_URI },
+    "Open live-crdt-doc over WebSocket with realtime/open.",
   ));
 
   server.registerTool("doc_get_state", {
     title: "Read live document and selection",
     description: "Read the full document with numbered lines, live cursors, selected text, and surrounding context. "
-      + "Pass sessionId to read a specific editor tab's active document and selection.",
-    inputSchema: z.object({ docId: docId.optional(), sessionId: z.string().min(1).max(128).optional() }),
+      + "Pass connectionId to read a specific editor tab's active document and selection.",
+    inputSchema: z.object({ docId: docId.optional(), connectionId: z.string().min(1).max(128).optional() }),
     annotations: { readOnlyHint: true },
-  }, async ({ docId, sessionId }) => {
+  }, async ({ docId, connectionId }) => {
     try {
-      const state = room.getState(docId, sessionId);
+      const state = room.getState(docId, connectionId);
       return result(state);
     } catch (error) {
       return failure(error);

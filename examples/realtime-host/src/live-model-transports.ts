@@ -579,7 +579,7 @@ export class GeminiLiveSocket {
       if (!name || (id && this.cancelledCalls.delete(id))) continue;
       const response = await this.options.execute({ id: id ?? crypto.randomUUID(), name, arguments: args ?? {} }, this.controller.signal);
       if (this.closed) return;
-      if (name === "channels_open" && !response.error) this.sendFrame();
+      if (name === "realtime_open" && !response.error) this.sendFrame();
       if (!id || !this.cancelledCalls.delete(id)) functionResponses.push({ id, name, response });
     }
     if (functionResponses.length) this.send({ toolResponse: { functionResponses } });

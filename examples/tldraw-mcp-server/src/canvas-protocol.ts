@@ -1,7 +1,7 @@
 import type { TLBinding, TLPageId, TLShape } from "@tldraw/tlschema";
 import { z } from "zod";
 
-export const CHANNEL_ID = "tldraw-live-canvas";
+export const SOURCE_ID = "tldraw-live-canvas";
 export const RESOURCE_URI = "ui://tldraw/mcp-app.html";
 export const PAGE_ID = "page:page" as TLPageId;
 export const SAMPLE_PROMPT = "Add a violet sticky note labeled ‘Agent was here’ to the tldraw canvas.";
@@ -74,7 +74,7 @@ export function isDrawingShape(shape: TLShape): boolean {
 
 const presence = z.object({
   actor: z.enum(["human", "agent"]),
-  sessionId: z.string(),
+  connectionId: z.string(),
   selectedIds: selection,
   cursor: z.object({ x: z.number(), y: z.number() }).nullable().describe("Cursor in canvas page coordinates"),
 });
@@ -85,7 +85,7 @@ export const serverMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("tldraw:snapshot"), revision, records: z.array(record), presence: z.array(presence) }),
   z.object({
     type: z.literal("tldraw:patch"), revision, upserts: z.array(record), removes: z.array(recordId),
-    actor: presence.shape.actor, sessionId: z.string().optional(), changeId: changeId.optional(),
+    actor: presence.shape.actor, connectionId: z.string().optional(), changeId: changeId.optional(),
   }),
   z.object({ type: z.literal("tldraw:presence"), ...presence.shape }),
   z.object({ type: z.literal("tldraw:error"), message: z.string(), changeId: changeId.optional() }),
@@ -97,7 +97,7 @@ type Patch = {
   upserts: CanvasRecord[];
   removes: CanvasRecord["id"][];
   actor: Presence["actor"];
-  sessionId?: string;
+  connectionId?: string;
   changeId?: string;
 };
 export type CanvasEvent =

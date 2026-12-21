@@ -1,6 +1,6 @@
-import { IframeChannelRelay } from "@mcp-realtime/ext-channels/app-bridge";
-import type { HostChannelSession } from "@mcp-realtime/ext-channels/client";
-import type { ChannelDescriptor } from "@mcp-realtime/ext-channels/protocol";
+import { RealtimeAppRelay } from "@mcp-realtime/ext-realtime/app-bridge";
+import type { RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
+import type { RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
 import {
   AppBridge,
   PostMessageTransport,
@@ -29,7 +29,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
   findUiUriForTool,
   invokeServerTool,
-  openHostChannel,
+  openHostSource,
   probeAndConnectServer,
   readAppUiResource,
   type ConnectedServer,
@@ -83,10 +83,10 @@ export function App() {
   const [customUrlInput, setCustomUrlInput] = useState("");
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const [activeSession, setActiveSession] = useState<HostChannelSession | null>(null);
-  const [activeDescriptor, setActiveDescriptor] = useState<ChannelDescriptor | null>(null);
-  const [channelState, setChannelState] = useState<string>("idle");
-  const [channelStats, setChannelStats] = useState({ messagesIn: 0, messagesOut: 0 });
+  const [activeSession, setActiveSession] = useState<RealtimeConnection | null>(null);
+  const [activeDescriptor, setActiveDescriptor] = useState<RealtimeSource | null>(null);
+  const [sourceState, setSourceState] = useState<string>("idle");
+  const [sourceStats, setSourceStats] = useState({ messagesIn: 0, messagesOut: 0 });
   const [activeApp, setActiveApp] = useState<{ ui: UiResourcePayload; server: ConnectedServer; title?: string } | null>(null);
   const activeAppUi = activeApp?.ui;
   const [iframeKey, setIframeKey] = useState(0);
@@ -118,8 +118,8 @@ export function App() {
   const callLocked = callInProgress || callState === "ending";
   const [callSeconds, setCallSeconds] = useState(0);
   const [callHasVideo, setCallHasVideo] = useState(false);
-  const [channelVideo, setChannelVideo] = useState<{ session: HostChannelSession; stream: MediaStream } | null>(null);
-  const activeVideoStream = channelVideo && channelVideo.session === activeSession ? channelVideo.stream : null;
+  const [sourceVideo, setSourceVideo] = useState<{ session: RealtimeConnection; stream: MediaStream } | null>(null);
+  const activeVideoStream = sourceVideo && sourceVideo.session === activeSession ? sourceVideo.stream : null;
   const [envProviders, setEnvProviders] = useState({
     openaiConfigured: false,
     anthropicConfigured: false,
@@ -134,18 +134,18 @@ export function App() {
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const appBridgeRef = useRef<AppBridge | null>(null);
-  const channelRelayRef = useRef<IframeChannelRelay | null>(null);
+  const sourceRelayRef = useRef<RealtimeAppRelay | null>(null);
 
   const serversRef = useRef<ConnectedServer[]>([]);
-  const currentChannelRef = useRef<{ session: HostChannelSession; server: ConnectedServer; unsubscribe: () => void } | null>(null);
-  const channelRequestRef = useRef(0);
-  const openChannelRef = useRef<(
+  const currentSourceRef = useRef<{ session: RealtimeConnection; server: ConnectedServer; unsubscribe: () => void } | null>(null);
+  const sourceRequestRef = useRef(0);
+  const openSourceRef = useRef<(
     server: ConnectedServer,
-    descriptor: ChannelDescriptor,
+    descriptor: RealtimeSource,
     transport: "websocket" | "webrtc",
     params: Record<string, unknown>,
     signal?: AbortSignal,
-  ) => Promise<HostChannelSession>>(null);
+  ) => Promise<RealtimeConnection>>(null);
 
   const appendWireLog = useCallback((entry: WireLogEntry) => {
     setWireLogs((prev) => [entry, ...prev].slice(0, 80));
@@ -165,9 +165,9 @@ export function App() {
       onCallVideoChange: setCallHasVideo,
       getServers: () => serversRef.current,
       callTool: (server, name, args) => invokeServerTool(server, name, args, appendWireLog),
-      openChannel: (server, descriptor, transport, params, signal) => {
-        if (!openChannelRef.current) throw new Error("Host channel controller is unavailable.");
-        return openChannelRef.current(server, descriptor, transport, params, signal);
+      openSource: (server, descriptor, transport, params, signal) => {
+        if (!openSourceRef.current) throw new Error("Host source controller is unavailable.");
+        return openSourceRef.current(server, descriptor, transport, params, signal);
       },
     });
   }
@@ -185,14 +185,14 @@ export function App() {
   }, [provider, enableMic, serverKeyReady]);
 
   useEffect(() => () => {
-    channelRequestRef.current += 1;
+    sourceRequestRef.current += 1;
     modelBridgeRef.current?.clearChat();
     modelBridgeRef.current?.detachSession();
-    const current = currentChannelRef.current;
+    const current = currentSourceRef.current;
     if (current) {
       current.unsubscribe();
       void current.session.close();
-      currentChannelRef.current = null;
+      currentSourceRef.current = null;
     }
   }, []);
 
@@ -243,7 +243,7 @@ export function App() {
     if (!activeSession) return;
     const timer = setInterval(() => {
       const s = activeSession.getStats();
-      setChannelStats({ messagesIn: s.messagesIn, messagesOut: s.messagesOut });
+      setSourceStats({ messagesIn: s.messagesIn, messagesOut: s.messagesOut });
     }, 350);
     return () => clearInterval(timer);
   }, [activeSession]);
@@ -261,13 +261,13 @@ export function App() {
   useEffect(() => {
     if (!activeSession) return;
     let track: MediaStreamTrack | undefined;
-    const clear = () => setChannelVideo((video) => video?.session === activeSession ? null : video);
+    const clear = () => setSourceVideo((video) => video?.session === activeSession ? null : video);
     const unsubscribeMedia = activeSession.onMediaStream((stream) => {
       track?.removeEventListener("ended", clear);
       track = stream.getVideoTracks().find((candidate) => candidate.readyState === "live");
       if (!track) return clear();
       track.addEventListener("ended", clear, { once: true });
-      setChannelVideo({ session: activeSession, stream });
+      setSourceVideo({ session: activeSession, stream });
     });
     const unsubscribeState = activeSession.onStateChange((state) => {
       if (state === "closed" || state === "error") clear();
@@ -287,7 +287,7 @@ export function App() {
     return () => { video.srcObject = null; };
   }, [activeVideoStream]);
 
-  // Mount official SEP-1865 AppBridge + IframeChannelRelay whenever activeAppUi or activeSession changes
+  // Mount official SEP-1865 AppBridge + RealtimeAppRelay whenever activeAppUi or activeSession changes
   useLayoutEffect(() => {
     if (!activeApp?.server.client) return;
     const { ui, server } = activeApp;
@@ -300,8 +300,8 @@ export function App() {
 
     const cleanup = () => {
       disposed = true;
-      channelRelayRef.current?.dispose();
-      channelRelayRef.current = null;
+      sourceRelayRef.current?.dispose();
+      sourceRelayRef.current = null;
       appBridgeRef.current?.close().catch(() => {});
       appBridgeRef.current = null;
     };
@@ -339,16 +339,16 @@ export function App() {
         sandboxOrigin,
       );
 
-      // Attach Host-Owned Channel Relay to the same iframe!
+      // Attach Host-Owned Connection Relay to the same iframe!
       if (activeSession) {
-        channelRelayRef.current?.dispose();
-        channelRelayRef.current = new IframeChannelRelay({
+        sourceRelayRef.current?.dispose();
+        sourceRelayRef.current = new RealtimeAppRelay({
           targetWindow: iframe.contentWindow,
           targetOrigin: sandboxOrigin,
           session: activeSession,
           videoFps: 24,
           onHumanSend: (payload) => {
-            modelBridgeRef.current?.notifyHumanChannelAction(payload);
+            modelBridgeRef.current?.notifyHumanSourceAction(payload);
           },
           onCspTestResult: (res) => {
             setCspProof({
@@ -370,16 +370,16 @@ export function App() {
     };
   }, [activeApp, activeSession, iframeKey, sandboxOrigin]);
 
-  const closeCurrentChannel = useCallback(async () => {
-    channelRelayRef.current?.dispose();
-    channelRelayRef.current = null;
+  const closeCurrentSource = useCallback(async () => {
+    sourceRelayRef.current?.dispose();
+    sourceRelayRef.current = null;
     modelBridgeRef.current?.detachSession();
-    const current = currentChannelRef.current;
-    currentChannelRef.current = null;
+    const current = currentSourceRef.current;
+    currentSourceRef.current = null;
     setActiveSession(null);
     setActiveDescriptor(null);
     setActiveApp(null);
-    setChannelStats({ messagesIn: 0, messagesOut: 0 });
+    setSourceStats({ messagesIn: 0, messagesOut: 0 });
     setCspProof(initialCspProof);
     if (!current) return;
     current.unsubscribe();
@@ -389,44 +389,44 @@ export function App() {
       id: crypto.randomUUID(),
       timestamp: Date.now(),
       serverName: server.name,
-      method: `channels/close (${session.sessionId})`,
+      method: `realtime/close (${session.connectionId})`,
       direction: "control-http",
-      summary: `Closed ${session.transport.toUpperCase()} channel ${session.channelId}`,
+      summary: `Closed ${session.transport.toUpperCase()} source ${session.sourceId}`,
     });
   }, [appendWireLog]);
 
-  const handleCloseChannel = useCallback(() => {
-    channelRequestRef.current += 1;
+  const handleCloseSource = useCallback(() => {
+    sourceRequestRef.current += 1;
     modelBridgeRef.current?.cancelAgentTurns();
-    void closeCurrentChannel();
-    setChannelState("idle");
-    if (!callInProgress) setModelStatus("Channel closed");
-  }, [callInProgress, closeCurrentChannel]);
+    void closeCurrentSource();
+    setSourceState("idle");
+    if (!callInProgress) setModelStatus("Source closed");
+  }, [callInProgress, closeCurrentSource]);
 
-  const openChannel = useCallback(
+  const openSource = useCallback(
     async (
       server: ConnectedServer,
-      descriptor: ChannelDescriptor,
+      descriptor: RealtimeSource,
       transport: "websocket" | "webrtc",
       params: Record<string, unknown>,
       signal?: AbortSignal,
     ) => {
       signal?.throwIfAborted();
       if (!signal) modelBridgeRef.current?.cancelAgentTurns();
-      const request = ++channelRequestRef.current;
+      const request = ++sourceRequestRef.current;
       const checkRequest = () => {
         signal?.throwIfAborted();
-        if (request !== channelRequestRef.current) throw new DOMException("Channel selection changed", "AbortError");
+        if (request !== sourceRequestRef.current) throw new DOMException("Source selection changed", "AbortError");
       };
       setSelectedServerUrl(server.url);
-      setChannelState("connecting");
+      setSourceState("connecting");
 
       try {
-        await closeCurrentChannel();
+        await closeCurrentSource();
         checkRequest();
         const ui = descriptor.appUri ? await readAppUiResource(server, descriptor.appUri) : null;
         checkRequest();
-        const session = await openHostChannel(server, descriptor, transport, params, appendWireLog);
+        const session = await openHostSource(server, descriptor, transport, params, appendWireLog);
         try {
           checkRequest();
         } catch (error) {
@@ -434,29 +434,29 @@ export function App() {
           throw error;
         }
 
-        const unsubscribe = session.onStateChange((next) => setChannelState(next));
-        currentChannelRef.current = { session, server, unsubscribe };
+        const unsubscribe = session.onStateChange((next) => setSourceState(next));
+        currentSourceRef.current = { session, server, unsubscribe };
         setActiveSession(session);
         setActiveDescriptor(descriptor);
-        setChannelState(session.state);
+        setSourceState(session.state);
         setActiveApp(ui ? { ui, server } : null);
         setStageCollapsed(false);
         setIframeKey((k) => k + 1);
         modelBridgeRef.current?.attachSession(session, descriptor);
         return session;
       } catch (error) {
-        if (request === channelRequestRef.current) setChannelState(signal?.aborted ? "idle" : "error");
+        if (request === sourceRequestRef.current) setSourceState(signal?.aborted ? "idle" : "error");
         throw error;
       }
     },
-    [appendWireLog, closeCurrentChannel],
+    [appendWireLog, closeCurrentSource],
   );
 
   useLayoutEffect(() => {
-    openChannelRef.current = openChannel;
-  }, [openChannel]);
+    openSourceRef.current = openSource;
+  }, [openSource]);
 
-  const showChannelError = useCallback((error: unknown) => {
+  const showSourceError = useCallback((error: unknown) => {
     if (error instanceof DOMException && error.name === "AbortError") return;
     setModelFeed((prev) => [
       ...prev,
@@ -476,35 +476,35 @@ export function App() {
     );
     try {
       if (!camServer) throw new Error("Security Cam server is offline. Start it with `pnpm start` and click Refresh.");
-      const channel = camServer.channels.find((item) => item.transports.includes("webrtc"));
-      if (!channel) throw new Error(`${camServer.name} did not advertise a WebRTC channel.`);
-      if (currentChannelRef.current?.server.url !== camServer.url ||
-          currentChannelRef.current.session.channelId !== channel.id) {
+      const source = camServer.sources.find((item) => item.transports.includes("webrtc"));
+      if (!source) throw new Error(`${camServer.name} did not advertise a WebRTC source.`);
+      if (currentSourceRef.current?.server.url !== camServer.url ||
+          currentSourceRef.current.session.sourceId !== source.id) {
         const tool = camServer.tools.find((item) => item.name === "connect_camera_feed");
         if (tool) await invokeServerTool(camServer, tool.name, {}, appendWireLog);
-        await openChannel(camServer, channel, "webrtc", channel.defaultParams ?? {});
+        await openSource(camServer, source, "webrtc", source.defaultParams ?? {});
       }
       await modelBridgeRef.current?.sendUserPrompt(prompt);
     } catch (error) {
-      showChannelError(error);
+      showSourceError(error);
     }
-  }, [appendWireLog, openChannel, servers, showChannelError]);
+  }, [appendWireLog, openSource, servers, showSourceError]);
 
   const handleCallTool = useCallback(
     async (server: ConnectedServer, toolName: string) => {
       const tool = server.tools.find((t) => t.name === toolName);
       if (!tool) return;
-      const channelRequest = channelRequestRef.current;
+      const sourceRequest = sourceRequestRef.current;
       setToolResult({ name: toolName, status: "running" });
       try {
         const value = await invokeServerTool(server, toolName, {}, appendWireLog);
         const uiUri = findUiUriForTool(tool);
-        if (uiUri && !value.isError && channelRequest === channelRequestRef.current) {
+        if (uiUri && !value.isError && sourceRequest === sourceRequestRef.current) {
           const ui = await readAppUiResource(server, uiUri);
-          if (channelRequest === channelRequestRef.current) {
-            if (currentChannelRef.current && (currentChannelRef.current.server.url !== server.url ||
+          if (sourceRequest === sourceRequestRef.current) {
+            if (currentSourceRef.current && (currentSourceRef.current.server.url !== server.url ||
                 activeAppUi?.uri !== uiUri)) {
-              handleCloseChannel();
+              handleCloseSource();
             }
             setActiveApp({ ui, server, title: tool.title ?? tool.name });
             setStageCollapsed(false);
@@ -517,7 +517,7 @@ export function App() {
         setToolResult({ name: toolName, status: "error", message: error instanceof Error ? error.message : String(error) });
       }
     },
-    [activeAppUi?.uri, appendWireLog, handleCloseChannel],
+    [activeAppUi?.uri, appendWireLog, handleCloseSource],
   );
 
   const handlePromptSubmit = async (e: React.FormEvent) => {
@@ -536,22 +536,22 @@ export function App() {
 
   const feeds = useMemo(() => servers
     .filter((server) => server.status === "online")
-    .flatMap((server) => server.channels
-      .filter((channel) => channel.transports.length > 0)
-      .map((channel) => ({ server, channel })))
-    .sort((a, b) => Number(b.channel.id === "nasa-live-video") - Number(a.channel.id === "nasa-live-video")),
+    .flatMap((server) => server.sources
+      .filter((source) => source.transports.length > 0)
+      .map((source) => ({ server, source })))
+    .sort((a, b) => Number(b.source.id === "nasa-live-video") - Number(a.source.id === "nasa-live-video")),
   [servers]);
 
-  const handleAttachFeed = (server: ConnectedServer, channel: ChannelDescriptor) => {
+  const handleAttachFeed = (server: ConnectedServer, source: RealtimeSource) => {
     closePopover();
     feedsButtonRef.current?.focus();
-    const transport = channel.transports.includes("webrtc") ? "webrtc" : channel.transports[0];
-    void openChannel(server, channel, transport, channel.defaultParams ?? {}).catch(showChannelError);
+    const transport = source.transports.includes("webrtc") ? "webrtc" : source.transports[0];
+    void openSource(server, source, transport, source.defaultParams ?? {}).catch(showSourceError);
   };
 
-  const handleInspectorOpen = (server: ConnectedServer, channel: ChannelDescriptor, transport: "webrtc" | "websocket") => {
+  const handleInspectorOpen = (server: ConnectedServer, source: RealtimeSource, transport: "webrtc" | "websocket") => {
     setInspectorError(null);
-    void openChannel(server, channel, transport, channel.defaultParams ?? {}).catch((error: unknown) => {
+    void openSource(server, source, transport, source.defaultParams ?? {}).catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") return;
       setInspectorError(error instanceof Error ? error.message : String(error));
     });
@@ -616,11 +616,11 @@ export function App() {
   const stageVisible = stageAvailable && !stageCollapsed;
   const title = activeDescriptor?.id === "nasa-live-video"
     ? "NASA Live"
-    : activeDescriptor?.title ?? activeApp?.title ?? activeSession?.channelId ?? "MCP App";
+    : activeDescriptor?.title ?? activeApp?.title ?? activeSession?.sourceId ?? "MCP App";
   const selectedKey = keyProvider === "openai-astra-webrtc" ? astraKeyInput : apiKey;
   const settingsServerKeyReady = keyProvider === "openai-astra-webrtc" ? envProviders.openaiConfigured : serverKeyReady;
   const apiKeyLabel = `${agentProviders[modelModes[keyProvider].provider].label} API Key`;
-  const feedAttached = Boolean(activeSession && channelState === "open");
+  const feedAttached = Boolean(activeSession && sourceState === "open");
   const connectPolicy = activeAppUi?.csp?.connectDomains?.length ? "Custom connect-src" : "connect-src 'none'";
   const callLabel = callState === "live" ? `End Call · ${callTime}`
     : callState === "connecting" ? "Cancel Call"
@@ -726,7 +726,7 @@ export function App() {
                   <code>{connectPolicy}</code>
                 </details>
               )}
-              <button type="button" className="button icon-button quiet" aria-label="Close app or channel" title="Close app or channel" onClick={handleCloseChannel}>
+              <button type="button" className="button icon-button quiet" aria-label="Close app or source" title="Close app or source" onClick={handleCloseSource}>
                 <X size={15} aria-hidden="true" />
               </button>
             </div>
@@ -743,7 +743,7 @@ export function App() {
               ) : activeVideoStream ? (
                 <video ref={bindPreview} autoPlay muted playsInline className="stage-video" aria-label={title} />
               ) : (
-                <div className="stage-placeholder">{channelState === "open" ? "Channel connected" : `Channel ${channelState}`}</div>
+                <div className="stage-placeholder">{sourceState === "open" ? "Source connected" : `Source ${sourceState}`}</div>
               )}
             </div>
           </section>
@@ -768,7 +768,7 @@ export function App() {
                       <span className="status-dot online" aria-hidden="true" /> Live
                     </span>
                   )}
-                  <button type="button" className="button live-pip-close" onClick={handleCloseChannel}
+                  <button type="button" className="button live-pip-close" onClick={handleCloseSource}
                     aria-label="Detach live video feed" title="Detach feed">
                     <X size={14} aria-hidden="true" />
                   </button>
@@ -915,14 +915,14 @@ export function App() {
                         {feeds.length === 0 && (
                           <p className="inspector-note">{isRefreshing ? "Discovering feeds…" : "No online feeds found."}</p>
                         )}
-                        {feeds.map(({ server, channel }) => {
-                          const attached = feedAttached && activeSession?.channelId === channel.id && currentChannelRef.current?.server.url === server.url;
+                        {feeds.map(({ server, source }) => {
+                          const attached = feedAttached && activeSession?.sourceId === source.id && currentSourceRef.current?.server.url === server.url;
                           return (
-                            <button key={`${server.url}:${channel.id}`} type="button" className="feed-option"
-                              disabled={attached || channelState === "connecting"} onClick={() => handleAttachFeed(server, channel)}>
-                              {channel.transports.includes("webrtc") ? <Video size={15} /> : <Activity size={15} />}
+                            <button key={`${server.url}:${source.id}`} type="button" className="feed-option"
+                              disabled={attached || sourceState === "connecting"} onClick={() => handleAttachFeed(server, source)}>
+                              {source.transports.includes("webrtc") ? <Video size={15} /> : <Activity size={15} />}
                               <span>
-                                <strong>{channel.id === "nasa-live-video" ? "NASA Live" : channel.title}</strong>
+                                <strong>{source.id === "nasa-live-video" ? "NASA Live" : source.title}</strong>
                                 <small>{attached ? "Attached" : server.name}</small>
                               </span>
                               {attached && <Check size={15} className="feed-check" />}
@@ -948,8 +948,8 @@ export function App() {
           activeSession={activeSession}
           activeTitle={title}
           appOpen={Boolean(activeAppUi)}
-          channelState={channelState}
-          channelStats={channelStats}
+          sourceState={sourceState}
+          sourceStats={sourceStats}
           cspProof={cspProof}
           connectPolicy={connectPolicy}
           wireLogs={wireLogs}
@@ -961,8 +961,8 @@ export function App() {
           onRefresh={() => void refreshServers(serverUrls)}
           onCustomUrlChange={setCustomUrlInput}
           onAddServer={handleAddCustomServer}
-          onOpenChannel={handleInspectorOpen}
-          onCloseChannel={handleCloseChannel}
+          onOpenSource={handleInspectorOpen}
+          onCloseSource={handleCloseSource}
           onViewApp={() => {
             setStageCollapsed(false);
             selectView("chat");

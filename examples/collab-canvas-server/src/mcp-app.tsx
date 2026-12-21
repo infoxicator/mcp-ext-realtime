@@ -1,5 +1,5 @@
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
-import { useAppChannel } from "@mcp-realtime/ext-channels/react";
+import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
 import {
   ArrowRight, Boxes, Database, GitBranch, Layers, LayoutGrid, ListOrdered,
   RotateCcw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, Zap,
@@ -7,7 +7,7 @@ import {
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  BOARD_HEIGHT, BOARD_WIDTH, CHANNEL_ID, NODE_HEIGHT, NODE_WIDTH, SAMPLE_PROMPT,
+  BOARD_HEIGHT, BOARD_WIDTH, SOURCE_ID, NODE_HEIGHT, NODE_WIDTH, SAMPLE_PROMPT,
   clampPosition, createShape, nodeKinds, openPosition,
   type Author, type BoardEvent, type BoardInput, type BoardSnapshot, type CollabMetrics,
   type Edge, type NodeKind, type Point, type Shape,
@@ -92,7 +92,7 @@ function WhiteboardApp() {
   const cursor = useRef<Point | null>(null);
   const pendingMove = useRef<{ id: string; changeId: string; sentAt: number } | null>(null);
 
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useAppChannel({
+  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
     onData(payload, { sender }) {
       if (sender !== "server" || !payload || typeof payload !== "object" || !("type" in payload)) return;
       const event = payload as BoardEvent;
@@ -118,15 +118,15 @@ function WhiteboardApp() {
     },
   });
 
-  const sessionId = attached?.channelId === CHANNEL_ID ? attached.sessionId : undefined;
-  const ready = state === "open" && Boolean(sessionId && board && metrics);
+  const connectionId = attached?.sourceId === SOURCE_ID ? attached.connectionId : undefined;
+  const ready = state === "open" && Boolean(connectionId && board && metrics);
   const selected = board?.nodes.find(({ id }) => id === selectedId);
   const source = board?.nodes.find(({ id }) => id === connectFrom);
   const nodes = board?.nodes.map((node) => node.id === preview?.id ? { ...node, ...preview.point } : node) ?? [];
   const byId = new Map(nodes.map((node) => [node.id, node]));
 
   useEffect(() => {
-    if (sessionId && state === "open") send({ type: "board:sync" } satisfies BoardInput);
+    if (connectionId && state === "open") send({ type: "board:sync" } satisfies BoardInput);
     return () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
@@ -134,7 +134,7 @@ function WhiteboardApp() {
       drag.current = null;
       pendingMove.current = null;
     };
-  }, [sessionId, state, send]);
+  }, [connectionId, state, send]);
 
   function boardPoint(event: PointerEvent): Point | undefined {
     const matrix = svg.current?.getScreenCTM();
@@ -397,7 +397,7 @@ function WhiteboardApp() {
         <h2>Live comparison</h2>
         <div className="comparison-grid">
           <article className="realtime">
-            <h3>Realtime channel</h3>
+            <h3>Realtime source</h3>
             <p><strong>~15 ms</strong> delta <span>·</span> <strong>{metrics?.updateModelContextTurns ?? 0}</strong> <code>updateModelContext</code> turns</p>
             {roundTripMs !== undefined && <p>Last drag acknowledgement <strong>{roundTripMs.toFixed(1)} ms</strong></p>}
           </article>

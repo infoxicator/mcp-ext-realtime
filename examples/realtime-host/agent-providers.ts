@@ -87,9 +87,9 @@ async function openAITurn(request: AgentTurnRequest, apiKey: string, model: stri
     }
   }
 
-  if (request.channelContext || request.imageBase64) {
+  if (request.sourceContext || request.imageBase64) {
     const contextParts: OpenAIInputPart[] = [];
-    if (request.channelContext) contextParts.push({ type: "input_text", text: request.channelContext });
+    if (request.sourceContext) contextParts.push({ type: "input_text", text: request.sourceContext });
     else if (request.imageBase64) contextParts.push({ type: "input_text", text: "Current camera frame." });
     if (request.imageBase64) {
       contextParts.push({
@@ -180,7 +180,7 @@ async function anthropicTurn(request: AgentTurnRequest, apiKey: string, model: s
     }
     if (blocks.length) append(message.role, blocks);
   }
-  if (request.channelContext) append("user", [{ type: "text", text: request.channelContext }]);
+  if (request.sourceContext) append("user", [{ type: "text", text: request.sourceContext }]);
   if (request.imageBase64) {
     append("user", [{
       type: "image",
@@ -257,7 +257,7 @@ async function geminiTurn(request: AgentTurnRequest, apiKey: string, model: stri
     if (parts.length) contents.push({ role: message.role === "assistant" ? "model" : "user", parts });
   }
   const context: Part[] = [];
-  if (request.channelContext) context.push({ text: request.channelContext });
+  if (request.sourceContext) context.push({ text: request.sourceContext });
   if (request.imageBase64) context.push({ inlineData: { mimeType: "image/jpeg", data: request.imageBase64 } });
   if (context.length) {
     const previous = contents.at(-1);

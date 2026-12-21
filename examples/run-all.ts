@@ -125,7 +125,7 @@ function launch(label: string, args: string[], extraEnv: Record<string, string> 
 const activeDemos = DEMO_TARGETS.filter(isImplemented);
 const serverUrls = DEMO_TARGETS.map((d) => d.url);
 
-console.log("=== MCP Realtime Channels Playground ===");
+console.log("=== MCP Realtime Playground ===");
 console.log(
   `Active demo servers (${activeDemos.length}/${DEMO_TARGETS.length}):`,
   activeDemos.map((d) => `${d.name} (:${d.port})`).join(", ") || "none implemented yet",

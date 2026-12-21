@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const CHANNEL_ID = "security-cam-feed";
+export const SOURCE_ID = "security-cam-feed";
 export const APP_URI = "ui://security-cam/mcp-app.html";
 export const CONTROL_LABEL = "mcp-control";
 

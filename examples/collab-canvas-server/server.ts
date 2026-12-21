@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
-import { ChannelRegistry } from "@mcp-realtime/ext-channels/server";
+import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
 import { z } from "zod";
 import {
-  CHANNEL_ID,
+  SOURCE_ID,
   RESOURCE_URI,
   SAMPLE_PROMPT,
   collabClientMessageSchema,
@@ -13,12 +13,12 @@ import {
 import { BoardState } from "./src/board-state.js";
 
 export const SERVER_NAME = "collab-canvas-server";
-export const registry = new ChannelRegistry();
+export const registry = new RealtimeRegistry();
 const board = new BoardState();
 const htmlPath = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
 
-registry.registerWebSocketChannel({
-  id: CHANNEL_ID,
+registry.registerWebSocketSource({
+  id: SOURCE_ID,
   title: "Collaborative whiteboard",
   description: "Authoritative shared architecture room accepting live human and agent ops over WebSocket.",
   direction: "bidirectional",
@@ -32,16 +32,16 @@ registry.registerWebSocketChannel({
     samplePrompt: SAMPLE_PROMPT,
   },
 }, {
-  onConnect: (ctx) => board.connect(ctx.sessionId, ctx.send),
-  onMessage: (ctx, payload) => board.receive(ctx.sessionId, payload),
-  onClose: (ctx) => board.disconnect(ctx.sessionId),
+  onConnect: (ctx) => board.connect(ctx.connectionId, ctx.send),
+  onMessage: (ctx, payload) => board.receive(ctx.connectionId, payload),
+  onClose: (ctx) => board.disconnect(ctx.connectionId),
 });
 
 function boardResult(action: string) {
   const summary = board.summary();
   return {
     content: [{ type: "text" as const, text: `${action} ${summary.nodes} nodes, ${summary.edges} connections.` }],
-    structuredContent: { ...summary, channelId: CHANNEL_ID },
+    structuredContent: { ...summary, sourceId: SOURCE_ID },
   };
 }
 

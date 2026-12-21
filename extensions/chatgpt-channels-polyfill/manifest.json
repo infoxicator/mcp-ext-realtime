@@ -3,7 +3,7 @@
   "name": "MCP Channels Polyfill for ChatGPT Live",
   "short_name": "MCP Channels",
   "version": "0.1.0",
-  "description": "Polyfills io.modelcontextprotocol/channels on chatgpt.com so ChatGPT Live Voice+Video can see remote MCP WebRTC video feeds.",
+  "description": "Polyfills io.modelcontextprotocol/realtime on chatgpt.com so ChatGPT Live Voice+Video can see remote MCP WebRTC video feeds.",
   "permissions": [
     "storage",
     "tabs"

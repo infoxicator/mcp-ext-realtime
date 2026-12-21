@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A collaborative Yjs document and code editor over Host-Owned MCP Realtime Channels.",
+  "description": "A collaborative Yjs document and code editor over Host-Owned MCP Realtime Connections.",
   "scripts": {
     "build:ui": "vite build",
     "build:server": "tsc -p tsconfig.server.json",
@@ -21,7 +21,7 @@
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.38.6",
     "@lezer/highlight": "^1.2.5",
-    "@mcp-realtime/ext-channels": "workspace:*",
+    "@mcp-realtime/ext-realtime": "workspace:*",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "yjs": "^13.6.27",

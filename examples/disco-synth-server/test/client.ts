@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import {
-  createChannelsClientExtension, openWebSocketChannelSession, type HostChannelSession,
-} from "@mcp-realtime/ext-channels/client";
+  createRealtimeClientExtension, openWebSocketConnection, type RealtimeConnection,
+} from "@mcp-realtime/ext-realtime/client";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { CHANNEL_ID, serverMessage, type SynthCommand, type SynthMessage } from "../src/protocol.js";
+import { SOURCE_ID, serverMessage, type SynthCommand, type SynthMessage } from "../src/protocol.js";
 
 export async function connectClient(port: number): Promise<Client> {
   const client = new Client(
     { name: "disco-test", version: "1.0.0" },
-    { versionNegotiation: { mode: "auto" }, extensions: [createChannelsClientExtension()] },
+    { versionNegotiation: { mode: "auto" }, extensions: [createRealtimeClientExtension()] },
   );
   await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
   return client;
@@ -19,7 +19,7 @@ export class Listener {
   readonly messages: SynthMessage[] = [];
   private readonly waiters = new Set<() => void>();
 
-  private constructor(readonly session: HostChannelSession) {
+  private constructor(readonly session: RealtimeConnection) {
     session.onData((payload, { sender }) => {
       if (sender !== "server") return;
       this.messages.push(serverMessage.parse(payload));
@@ -28,7 +28,7 @@ export class Listener {
   }
 
   static async open(client: Client): Promise<Listener> {
-    const listener = new Listener(await openWebSocketChannelSession(client, CHANNEL_ID));
+    const listener = new Listener(await openWebSocketConnection(client, SOURCE_ID));
     listener.send({ type: "synth:sync" });
     await listener.next("synth:state", (message) => message.snapshot);
     return listener;

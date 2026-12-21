@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
-import type { WebSocketChannelContext, WebSocketChannelHandlers } from "@mcp-realtime/ext-channels/server";
+import type { WebSocketSourceContext, WebSocketSourceHandlers } from "@mcp-realtime/ext-realtime/server";
 import { ptyDemos } from "./pty-demos.js";
 import { ptyCommandSchema, type PtyCommand, type PtyMessage, type PtyState } from "./pty-protocol.js";
 import { AnsiText, TerminalScreen } from "./pty-text.js";
@@ -39,7 +39,7 @@ class PtySession {
   private seq = 0;
   startedAt = 0;
 
-  constructor(private readonly ctx: WebSocketChannelContext) {
+  constructor(private readonly ctx: WebSocketSourceContext) {
     this.publish(this.state);
   }
 
@@ -52,12 +52,12 @@ class PtySession {
   }
 
   get id(): string {
-    return this.ctx.sessionId;
+    return this.ctx.connectionId;
   }
 
   async screen() {
     await this.terminal.flush();
-    return { sessionId: this.id, screen: this.terminal.text(), state: this.state };
+    return { connectionId: this.id, screen: this.terminal.text(), state: this.state };
   }
 
   async handle(command: PtyCommand): Promise<void> {
@@ -284,17 +284,17 @@ export class PtySessionManager {
 
   constructor(private readonly authorize: () => void) {}
 
-  readonly handlers: WebSocketChannelHandlers = {
+  readonly handlers: WebSocketSourceHandlers = {
     onOpen: () => this.authorize(),
     onConnect: (ctx) => {
       if (this.stopped) {
         ctx.close(1012, "Server shutting down");
         return;
       }
-      this.sessions.set(ctx.sessionId, new PtySession(ctx));
+      this.sessions.set(ctx.connectionId, new PtySession(ctx));
     },
     onMessage: async (ctx, payload) => {
-      const session = this.sessions.get(ctx.sessionId);
+      const session = this.sessions.get(ctx.connectionId);
       if (!session || session.closed) return;
       const decoded = ptyCommandSchema.safeParse(payload);
       try {
@@ -304,26 +304,26 @@ export class PtySessionManager {
         ctx.send({ type: "pty:error", message: error instanceof Error ? error.message : String(error) } satisfies PtyMessage);
       }
     },
-    onClose: async ({ sessionId }) => {
+    onClose: async ({ connectionId }) => {
       try {
-        await this.sessions.get(sessionId)?.close();
+        await this.sessions.get(connectionId)?.close();
       } finally {
-        this.sessions.delete(sessionId);
+        this.sessions.delete(connectionId);
       }
     },
   };
 
-  select(sessionId?: string, forWrite = false): PtySession {
-    if (sessionId) {
-      const session = this.sessions.get(sessionId);
+  select(connectionId?: string, forWrite = false): PtySession {
+    if (connectionId) {
+      const session = this.sessions.get(connectionId);
       if (session && !session.closed) return session;
-      throw new Error("No open PTY channel has that session ID.");
+      throw new Error("No open PTY source has that session ID.");
     }
     const sessions = [...this.sessions.values()].filter((session) => !session.closed);
     const running = sessions.filter((session) => session.running);
     if (forWrite && running.length > 1) throw new Error("Several terminals are running. Specify a session ID.");
     const latest = (running.length ? running : sessions).sort((a, b) => b.startedAt - a.startedAt)[0];
-    if (!latest) throw new Error("Open an ops-pty channel first.");
+    if (!latest) throw new Error("Open an ops-pty source first.");
     return latest;
   }
 

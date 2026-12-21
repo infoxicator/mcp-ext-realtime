@@ -9,7 +9,7 @@ import { createFocusedShape, describeShape, nativeId, patchFocusedShape } from "
 const schema = createTLSchema();
 type Records = Map<CanvasRecord["id"], CanvasRecord>;
 type Send = (event: CanvasEvent) => void;
-type Source = { actor: Presence["actor"]; sessionId?: string; changeId?: string };
+type Source = { actor: Presence["actor"]; connectionId?: string; changeId?: string };
 
 export class CanvasState {
   private records: Records = new Map();
@@ -17,16 +17,16 @@ export class CanvasState {
   private readonly clients = new Map<string, Send>();
   private readonly presence = new Map<string, Presence>();
 
-  connect(sessionId: string, send: Send): void {
-    this.clients.set(sessionId, send);
+  connect(connectionId: string, send: Send): void {
+    this.clients.set(connectionId, send);
     send(this.snapshot());
   }
 
-  disconnect(sessionId: string): void {
-    this.clients.delete(sessionId);
+  disconnect(connectionId: string): void {
+    this.clients.delete(connectionId);
     for (const actor of ["human", "agent"] as const) {
-      if (this.presence.delete(`${actor}:${sessionId}`)) {
-        this.broadcast({ type: "tldraw:presence", actor, sessionId, cursor: null, selectedIds: [] });
+      if (this.presence.delete(`${actor}:${connectionId}`)) {
+        this.broadcast({ type: "tldraw:presence", actor, connectionId, cursor: null, selectedIds: [] });
       }
     }
   }
@@ -36,9 +36,9 @@ export class CanvasState {
     const shapes = Array.from(this.records.values())
       .filter((record): record is TLShape => record.typeName === "shape" && (!filter || filter.has(record.id)))
       .map(describeShape);
-    const presence = Array.from(this.presence.values()).map(({ actor, sessionId, cursor, selectedIds }) => ({
+    const presence = Array.from(this.presence.values()).map(({ actor, connectionId, cursor, selectedIds }) => ({
       actor,
-      sessionId,
+      connectionId,
       cursor: cursor ? { x: Math.round(cursor.x * 10) / 10, y: Math.round(cursor.y * 10) / 10 } : null,
       selectedIds,
     }));
@@ -88,20 +88,20 @@ export class CanvasState {
         break;
       }
       if (cursor) {
-        this.setPresence({ actor: "agent", sessionId: source.sessionId ?? "agent", cursor, selectedIds: [] });
+        this.setPresence({ actor: "agent", connectionId: source.connectionId ?? "agent", cursor, selectedIds: [] });
       }
     }
     return patch;
   }
 
-  receive(sessionId: string, payload: unknown): void {
-    const send = this.clients.get(sessionId);
+  receive(connectionId: string, payload: unknown): void {
+    const send = this.clients.get(connectionId);
     if (!send) return;
     const parsed = clientMessage.safeParse(payload);
     if (!parsed.success) {
       const changeId = payload && typeof payload === "object" && "changeId" in payload &&
         typeof payload.changeId === "string" ? payload.changeId.slice(0, 100) : undefined;
-      send({ type: "tldraw:error", message: "Invalid tldraw channel message", changeId });
+      send({ type: "tldraw:error", message: "Invalid tldraw source message", changeId });
       return;
     }
     const message = parsed.data;
@@ -113,10 +113,10 @@ export class CanvasState {
           break;
         case "tldraw:apply_ops":
         case "tldraw:exec":
-          this.apply(message.actions, { actor: "agent", sessionId, changeId });
+          this.apply(message.actions, { actor: "agent", connectionId, changeId });
           break;
         case "tldraw:clear":
-          this.commit(new Map(), { actor: "agent", sessionId, changeId });
+          this.commit(new Map(), { actor: "agent", connectionId, changeId });
           break;
         case "tldraw:diff": {
           const next = new Map(this.records);
@@ -135,17 +135,17 @@ export class CanvasState {
             }
           }
           removeDependents(next, removed);
-          this.commit(next, { actor: "human", sessionId, changeId });
+          this.commit(next, { actor: "human", connectionId, changeId });
           break;
         }
         case "tldraw:presence":
           this.setPresence({
-            actor: "human", sessionId, cursor: message.cursor,
+            actor: "human", connectionId, cursor: message.cursor,
             selectedIds: message.selectedIds.filter((id) => this.records.get(id as CanvasRecord["id"])?.typeName === "shape"),
           });
           break;
         case "tldraw:cursor":
-          this.setPresence({ actor: "agent", sessionId, cursor: message.cursor, selectedIds: [] });
+          this.setPresence({ actor: "agent", connectionId, cursor: message.cursor, selectedIds: [] });
           break;
       }
     } catch (error) {
@@ -182,7 +182,7 @@ export class CanvasState {
   }
 
   private setPresence(presence: Presence): void {
-    const key = `${presence.actor}:${presence.sessionId}`;
+    const key = `${presence.actor}:${presence.connectionId}`;
     if (presence.cursor || presence.selectedIds.length) this.presence.set(key, presence);
     else this.presence.delete(key);
     this.broadcast({ type: "tldraw:presence", ...presence });

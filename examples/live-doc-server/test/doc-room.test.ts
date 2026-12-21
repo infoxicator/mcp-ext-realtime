@@ -57,7 +57,7 @@ test("independent human and agent Yjs edits converge, with selection and cursor 
   assert.ok(agentPresence);
   assert.equal(agentPresence.selectedText, "\nAgent footnote\n");
   assert.ok(human.events.some((event) => event.type === "doc:presence" &&
-    event.presence.some((peer) => peer.sessionId === agentPresence.sessionId)));
+    event.presence.some((peer) => peer.connectionId === agentPresence.connectionId)));
 
   for (const [id, peer] of [["human", human], ["peer", agent]] as const) {
     peer.resume();

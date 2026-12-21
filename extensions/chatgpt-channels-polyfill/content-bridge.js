@@ -4,7 +4,7 @@
  * Bridges commands & state between:
  *  - popup.js / background.js (chrome.runtime messaging)
  *  - page-hook.js in MAIN world (window.postMessage)
- *  - Optional MCP App iframe signals (connect_camera_feed / channel/request-open)
+ *  - Optional MCP App iframe signals (connect_camera_feed / realtime/request-open)
  */
 (() => {
   if (window.__MCP_CHANNELS_CONTENT_BRIDGE_INSTALLED__) return;
@@ -206,7 +206,7 @@
           discoveredServerInfo = discRes.discovery.serverInfo;
           discoveredChannels = discRes.discovery.channels ?? [];
         } catch {
-          // Proceed directly to channels/open even if discover fails (e.g. custom server)
+          // Proceed directly to realtime/open even if discover fails (e.g. custom server)
         }
       }
 
@@ -217,7 +217,7 @@
         dataChannelLabel: "mcp-control",
       });
 
-      // 3. Negotiate stateless MCP `channels/open` via background service worker
+      // 3. Negotiate stateless MCP `realtime/open` via background service worker
       let openResult;
       try {
         const bgRes = await callBackground({

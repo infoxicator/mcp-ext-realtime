@@ -1,4 +1,4 @@
-import { startRealtimeMcpServer } from "@mcp-realtime/ext-channels/server";
+import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
 import { createServer, registry } from "./server.js";
 
 await startRealtimeMcpServer({

@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { ChannelRegistry } from "@mcp-realtime/ext-channels/server";
+import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { listCameras, warmVideo } from "./src/feeds.js";
 import {
-  APP_NAME, APP_URI, cameraIdSchema, cameras, DEFAULT_CAMERA, TIME_ABBR, CHANNEL_ID, clientMessageSchema, serverMessageSchema,
+  APP_NAME, APP_URI, cameraIdSchema, cameras, DEFAULT_CAMERA, TIME_ABBR, SOURCE_ID, clientMessageSchema, serverMessageSchema,
 } from "./src/protocol.js";
 import { getTelemetry } from "./src/telemetry.js";
 import { openCamera } from "./src/webrtc-camera.js";
@@ -13,10 +13,10 @@ import { openCamera } from "./src/webrtc-camera.js";
 const name = "tokyo-traffic-server";
 const appHtml = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
 
-export const registry = new ChannelRegistry();
+export const registry = new RealtimeRegistry();
 let shuttingDown = false;
 
-export function stopOpeningChannels() {
+export function stopOpening() {
   shuttingDown = true;
 }
 
@@ -25,8 +25,8 @@ export function warmFeeds() {
   void getTelemetry();
 }
 
-registry.registerWebRTCChannel({
-  id: CHANNEL_ID,
+registry.registerWebRTCSource({
+  id: SOURCE_ID,
   title: APP_NAME,
   description: "Tokyo street video with Open-Meteo weather and air quality, camera selection, incident flags, and bookmarks.",
   transports: ["webrtc"],
@@ -44,7 +44,7 @@ registry.registerWebRTCChannel({
   onOpen: async (context) => {
     if (shuttingDown) throw new Error(`${name} is shutting down.`);
     const response = await openCamera(context, async () => {
-      await registry.closeChannel(context.sessionId);
+      await registry.closeConnection(context.connectionId);
     });
     if (shuttingDown) {
       await response.onClose?.();
@@ -71,16 +71,16 @@ export function createServer() {
 
   registerAppTool(server, "connect_tokyo_traffic_cam", {
     title: `Connect to ${APP_NAME}`,
-    description: "Get the WebRTC channel to open and the latest local conditions.",
+    description: "Get the WebRTC source to open and the latest local conditions.",
     inputSchema: z.object({ cameraId: cameraIdSchema.default(DEFAULT_CAMERA) }),
     _meta: { ui: { resourceUri: APP_URI } },
   }, async ({ cameraId }) => {
     const telemetry = await getTelemetry();
     const camera = { id: cameraId, ...cameras[cameraId] };
-    const params = { channelId: CHANNEL_ID, transport: "webrtc", params: { cameraId } };
+    const params = { sourceId: SOURCE_ID, transport: "webrtc", params: { cameraId } };
     return {
-      content: [{ type: "text", text: `Use channels/open for ${camera.name} (channel ${CHANNEL_ID}). ${conditionsSummary(telemetry)}` }],
-      structuredContent: { ...params, camera, telemetry, open: { method: "channels/open", params } },
+      content: [{ type: "text", text: `Use realtime/open for ${camera.name} (source ${SOURCE_ID}). ${conditionsSummary(telemetry)}` }],
+      structuredContent: { ...params, camera, telemetry, open: { method: "realtime/open", params } },
     };
   });
 

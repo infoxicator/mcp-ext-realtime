@@ -13,20 +13,20 @@ shapes through `updateModelContext`. The inspected revision uses notifications
 and a bounded callback wait. Its resource CSP allows direct CDN access for
 assets. [Official app source at the inspected revision](https://github.com/tldraw/tldraw/tree/4ef85f2787670b6eaaf5e4f94786dac1bac9bd93/apps/mcp-app)
 
-## Host-owned channel
+## Host-owned connection
 
 `POST http://localhost:3107/mcp` exposes the stateless
-`io.modelcontextprotocol/channels` control plane (`channels/list`,
-`channels/open`, `channels/close`). `connect_tldraw_canvas` returns the
-`channels/open` parameters. The host redeems the ticket at
-`ws://localhost:3107/channel/ws` and fans out `tldraw-live-canvas` events to the
+`io.modelcontextprotocol/realtime` control plane (`realtime/list`,
+`realtime/open`, `realtime/close`). `connect_tldraw_canvas` returns the
+`realtime/open` parameters. The host redeems the ticket at
+`ws://localhost:3107/realtime/ws` and fans out `tldraw-live-canvas` events to the
 `ui://tldraw/mcp-app.html` iframe and Model Bridge. `GET /health` advertises
-the channel and `PORT` overrides the listener for local testing.
+the source and `PORT` overrides the listener for local testing.
 
 The real `<Tldraw />` editor runs inside the existing SEP-1865 sandbox. Vite
 embeds the SDK CSS, font files, and individual SVG icons in one HTML resource and the
 editor uses the built-in English catalog. The host sends no CSP domain
-allowlists. The iframe edits through `useAppChannel()` over the App Bridge
+allowlists. The iframe edits through `useRealtimeApp()` over the App Bridge
 relay under HTTP `connect-src 'none'`. The toolbar proof button calls the
 shared CSP test. The editing path issues zero `updateModelContext` calls.
 
@@ -46,8 +46,8 @@ the live `tldraw:apply_ops` and `tldraw:exec` messages share the same validated
 create, update, and delete actions. Send `tldraw:cursor` with
 `{"cursor":{"x":120,"y":100}}` to show the agent cursor at a page position, or
 `tldraw:clear` to clear the page. The Host Model Bridge maintains the current
-shapes and selection from the channel and can send these actions. In the
-default zero-key mock mode, use the channel's suggested sticky-note prompt to
+shapes and selection from the source and can send these actions. In the
+default zero-key mock mode, use the source's suggested sticky-note prompt to
 see an agent edit and cursor. Drawing, text, groups, frames, and arrow bindings
 are shared. Media imports, embeds, additional pages, and restart persistence
 are outside this local drawing demo.
@@ -60,6 +60,6 @@ To apply a shape through the same endpoint headlessly:
 
 ```sh
 pnpm --filter @mcp-realtime/headless-cli start \
-  --url http://localhost:3107/mcp --channel tldraw-live-canvas --duration 2 \
+  --url http://localhost:3107/mcp --source tldraw-live-canvas --duration 2 \
   --send '{"type":"tldraw:apply_ops","actions":[{"op":"create","_type":"rectangle","shapeId":"demo","x":80,"y":100,"w":180,"h":96,"text":"Realtime"}]}'
 ```
