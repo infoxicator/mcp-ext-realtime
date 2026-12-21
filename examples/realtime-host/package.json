@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@google/genai": "^1.0.0",
+    "@mcp-realtime/disco-synth-server": "workspace:*",
     "@mcp-realtime/ext-channels": "workspace:*",
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/ext-apps": "^2.2.0",

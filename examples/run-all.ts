@@ -64,6 +64,13 @@ const DEMO_TARGETS: DemoTarget[] = [
     url: "http://localhost:3107/mcp",
     filter: "@mcp-realtime/tldraw-mcp-server",
   },
+  {
+    name: "disco-synth-server",
+    dir: path.join(__dirname, "disco-synth-server"),
+    port: 3109,
+    url: "http://localhost:3109/mcp",
+    filter: "@mcp-realtime/disco-synth-server",
+  },
 ];
 
 function isImplemented(target: DemoTarget): boolean {

@@ -252,4 +252,10 @@ export const DEFAULT_DEMO_SERVERS = [
     port: 3107,
     url: "http://localhost:3107/mcp",
   },
+  {
+    id: "disco-synth-server",
+    title: "Disco Synth & Voice Jam Studio (WebSocket)",
+    port: 3109,
+    url: "http://localhost:3109/mcp",
+  },
 ] as const;

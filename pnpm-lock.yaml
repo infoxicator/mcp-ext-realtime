@@ -94,6 +94,43 @@ importers:
         specifier: ^2.3.0
         version: 2.3.4(rollup@4.71.1)(vite@6.4.6(@types/node@22.20.8)(tsx@4.23.16))
 
+  examples/disco-synth-server:
+    dependencies:
+      '@mcp-realtime/ext-channels':
+        specifier: workspace:*
+        version: link:../../packages/ext-channels
+      '@modelcontextprotocol/ext-apps':
+        specifier: ^2.2.0
+        version: 2.2.0(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
+      '@modelcontextprotocol/server':
+        specifier: ^2.6.0
+        version: 2.6.0
+      zod:
+        specifier: ^4.2.0
+        version: 4.6.7
+    devDependencies:
+      '@modelcontextprotocol/client':
+        specifier: ^2.6.0
+        version: 2.6.0
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.8
+      concurrently:
+        specifier: ^9.2.1
+        version: 9.2.5
+      tsx:
+        specifier: ^4.20.3
+        version: 4.23.16
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^6.0.0
+        version: 6.4.6(@types/node@22.20.8)(tsx@4.23.16)
+      vite-plugin-singlefile:
+        specifier: ^2.3.0
+        version: 2.3.4(rollup@4.71.1)(vite@6.4.6(@types/node@22.20.8)(tsx@4.23.16))
+
   examples/headless-cli:
     dependencies:
       '@mcp-realtime/ext-channels':
@@ -276,6 +313,9 @@ importers:
       '@google/genai':
         specifier: ^1.0.0
         version: 1.52.0(supports-color@8.1.1)
+      '@mcp-realtime/disco-synth-server':
+        specifier: workspace:*
+        version: link:../disco-synth-server
       '@mcp-realtime/ext-channels':
         specifier: workspace:*
         version: link:../../packages/ext-channels
