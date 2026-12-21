@@ -24,7 +24,9 @@
     "test:disco": "pnpm --filter @mcp-realtime/disco-synth-server test",
     "smoke:disco": "pnpm --filter @mcp-realtime/disco-synth-server smoke",
     "live-doc": "pnpm --filter @mcp-realtime/live-doc-server dev",
-    "test:live-doc": "pnpm --filter @mcp-realtime/live-doc-server test"
+    "test:live-doc": "pnpm --filter @mcp-realtime/live-doc-server test",
+    "evidence": "pnpm --filter @mcp-realtime/evidence start",
+    "evidence:live-model": "pnpm --filter @mcp-realtime/evidence live-model"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
