@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["src/**/*", "main.ts", "server.ts", "vite.config.ts", "test/**/*"]
+}

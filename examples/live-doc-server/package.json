@@ -1,0 +1,38 @@
+{
+  "name": "@mcp-realtime/live-doc-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A collaborative Yjs document and code editor over Host-Owned MCP Realtime Channels.",
+  "scripts": {
+    "build:ui": "vite build",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build": "pnpm run build:ui && pnpm run build:server",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-websocket --import tsx --test test/*.test.ts ../realtime-host/test/live-doc.test.ts",
+    "start": "tsx main.ts",
+    "dev": "concurrently \"vite build --watch\" \"tsx --watch main.ts\""
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.10.0",
+    "@codemirror/lang-javascript": "^6.2.4",
+    "@codemirror/lang-markdown": "^6.3.4",
+    "@codemirror/language": "^6.11.3",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.38.6",
+    "@lezer/highlight": "^1.2.5",
+    "@mcp-realtime/ext-channels": "workspace:*",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "yjs": "^13.6.27",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "concurrently": "^9.2.1",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.3",
+    "vite": "^6.0.0",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

@@ -64,6 +64,13 @@ const DEMO_TARGETS: DemoTarget[] = [
     url: "http://localhost:3107/mcp",
     filter: "@mcp-realtime/tldraw-mcp-server",
   },
+  {
+    name: "live-doc-server",
+    dir: path.join(__dirname, "live-doc-server"),
+    port: 3110,
+    url: "http://localhost:3110/mcp",
+    filter: "@mcp-realtime/live-doc-server",
+  },
 ];
 
 function isImplemented(target: DemoTarget): boolean {

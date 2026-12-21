@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Live co-editor</title>
+  </head>
+  <body>
+    <main>
+      <header class="masthead">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">▤</div>
+          <div>
+            <h1>Live co-editor</h1>
+            <p>Edit together with the agent</p>
+          </div>
+        </div>
+        <span id="connection" class="connection" role="status">Waiting for host</span>
+      </header>
+
+      <section class="workspace" aria-label="Shared document">
+        <header class="toolbar">
+          <div class="file-controls">
+            <label class="file-picker">
+              <span class="file-icon" aria-hidden="true">⌑</span>
+              <select id="documents" aria-label="Switch document" disabled></select>
+            </label>
+            <button type="button" class="new-document" id="new-document" aria-label="New document" title="New document" disabled>+</button>
+          </div>
+          <div id="peers" class="peers" aria-label="Visible cursors"></div>
+        </header>
+
+        <div id="editor" class="editor"></div>
+        <p id="waiting" class="waiting">Open the realtime channel to start editing.</p>
+
+        <footer class="statusbar" aria-label="Editor status">
+          <span id="language">Plain text</span>
+          <span id="position">Ln 1, Col 1</span>
+          <span id="bytes">0 B synced</span>
+        </footer>
+      </section>
+
+      <p class="hint"><span>Try it</span> Highlight a passage and ask “What am I highlighting?”</p>
+      <p id="notice" class="notice" role="alert" hidden></p>
+    </main>
+
+    <dialog id="new-dialog" aria-labelledby="dialog-title">
+      <form id="new-form">
+        <h2 id="dialog-title">New document</h2>
+        <label for="filename">File name</label>
+        <input id="filename" required maxlength="80" placeholder="notes.md" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,79}" />
+        <p>Use .md for Markdown or .ts for TypeScript.</p>
+        <div class="dialog-actions">
+          <button type="button" id="cancel-new">Cancel</button>
+          <button type="submit" class="primary">Create</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="/src/mcp-app.ts"></script>
+  </body>
+</html>

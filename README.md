@@ -25,7 +25,8 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 │   ├── headless-cli/            # Zero-UI CLI proving UI-independent channel usage
 │   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — "Connect to my security cam feed and tell me what you see"
 │   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Human-Agent live whiteboard (no updateModelContext round-trip)
-│   └── live-ops-server/         # Demo 3 (:3103, WebSocket) — Upgraded system-monitor + interactive process w/ Ctrl-C / E-STOP
+│   ├── live-ops-server/         # Demo 3 (:3103, WebSocket) — Upgraded system-monitor + interactive process w/ Ctrl-C / E-STOP
+│   └── live-doc-server/         # Live document and code co-editor (:3110, WebSocket)
 └── docs/
     └── DEMO_CONTRACT.md         # Shared contract for all 3 demo servers
 ```
@@ -45,6 +46,14 @@ Open **http://localhost:8080** in your browser.
 - `GEMINI_API_KEY` — enables **Gemini Live / Vision** frame analysis
 - Without any keys, **Mock Astra (Zero-Key Local)** runs all demos immediately.
 
+### Live Document & Code Co-Editor
+
+Open the **Live document & code editor** channel in the playground. Pick the Realtime Channels SEP draft, the TypeScript router, or create a named document. Open the same document in a second tab to see collaborator carets and selections. Highlight a paragraph and ask “What am I highlighting?” in Mock Astra or a live call. Try `Replace the selection with "your text"` to see the Agent cursor mark the edit.
+
+The sandbox relays Yjs updates and cursor positions through the host WebSocket. The same room is available through the stateless `doc_get_state` and `doc_apply_edit` tools. Documents and presence live in memory for the lifetime of the server.
+
+Run just the demo with `pnpm build:ext && pnpm live-doc`. After building the extension, run `pnpm test:live-doc` to check CRDT convergence, model and tool presence, and the headless CLI on port 13110.
+
 ### Headless CLI Check (WebSocket + WebRTC)
 ```bash
 # Demo 1 (WebRTC VP8 video + DataChannel PTZ/flag commands, zero browser UI):
@@ -55,4 +64,7 @@ pnpm cli --url http://localhost:3102/mcp --channel collab-canvas --send '{"type"
 
 # Demo 3 (WebSocket 20Hz live telemetry + process interrupts):
 pnpm cli --url http://localhost:3103/mcp --channel ops-telemetry --duration 3
+
+# Live co-editor (WebSocket edit, Yjs delta, and live Agent caret):
+pnpm cli --url http://localhost:3110/mcp --channel live-crdt-doc --send '{"type":"doc:insert","offset":0,"text":"Edited from the CLI\n"}' --duration 3
 ```

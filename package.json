@@ -11,12 +11,15 @@
     "build:ext": "pnpm --filter @mcp-realtime/ext-channels build",
     "build:host": "pnpm --filter @mcp-realtime/realtime-host build",
     "build:cli": "pnpm --filter @mcp-realtime/headless-cli build",
+    "build:live-doc": "pnpm --filter @mcp-realtime/live-doc-server build",
     "build:demos": "pnpm --filter './examples/*-server' build",
     "build": "pnpm build:ext && pnpm build:host && pnpm build:cli && pnpm build:demos",
     "typecheck": "pnpm -r --if-present typecheck",
     "start": "tsx examples/run-all.ts",
     "dev": "tsx examples/run-all.ts",
     "host": "pnpm --filter @mcp-realtime/realtime-host dev",
+    "live-doc": "pnpm --filter @mcp-realtime/live-doc-server dev",
+    "test:live-doc": "pnpm --filter @mcp-realtime/live-doc-server test",
     "cli": "pnpm --filter @mcp-realtime/headless-cli start --"
   },
   "devDependencies": {
