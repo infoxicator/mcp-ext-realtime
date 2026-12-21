@@ -29,7 +29,7 @@ const messageSchema = z.discriminatedUnion("role", [
   }),
 ]);
 
-const toolSchema = z.object({
+export const toolSchema = z.object({
   name: z.string(),
   description: z.string(),
   parameters: jsonObject,

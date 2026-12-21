@@ -11,7 +11,14 @@ import {
   type AgentToolCall,
   type AgentTurnResult,
 } from "./agent-protocol";
-import { AstraWebRTC, CameraFrameSampler, GeminiLiveSocket, waitForRemoteVideo } from "./live-model-transports";
+import {
+  AstraWebRTC,
+  CameraFrameSampler,
+  GeminiLiveSocket,
+  waitForRemoteVideo,
+  type LiveCallState,
+} from "./live-model-transports";
+export type { LiveCallState };
 import type { ConnectedServer } from "./mcp-client";
 
 export const modelModes = {
@@ -51,6 +58,8 @@ export interface ModelFeedEntry {
 export interface ModelBridgeCallbacks {
   onEntry: (entry: ModelFeedEntry) => void;
   onStatusChange: (status: string) => void;
+  onCallStateChange?: (state: LiveCallState) => void;
+  onCallVideoChange?: (attached: boolean) => void;
   getServers: () => ConnectedServer[];
   callTool: (server: ConnectedServer, name: string, args: JsonObject) => Promise<unknown>;
   openChannel: (
@@ -259,8 +268,9 @@ export class LiveModelBridge {
   }): void {
     const apiKey = options.apiKey.trim();
     const model = options.model.trim();
+    const providerChanged = this.provider !== options.provider;
     const connectionChanged =
-      this.provider !== options.provider || this.apiKey !== apiKey || this.model !== model ||
+      providerChanged || this.apiKey !== apiKey || this.model !== model ||
       this.enableMic !== options.enableMic;
     const readinessChanged = this.serverKeyReady !== options.serverKeyReady;
     this.provider = options.provider;
@@ -274,20 +284,47 @@ export class LiveModelBridge {
       this.cancelBoardReaction();
       if (this.boardWork?.automatic) this.stopBoardWork();
     }
-    if (connectionChanged) {
+    if (connectionChanged && (providerChanged || !this.astra || this.astra.closed)) {
       this.clearChat();
-    } else if (readinessChanged && !this.agentWork) {
+    } else if (readinessChanged && !this.agentWork && (!this.astra || this.astra.closed)) {
       this.callbacks.onStatusChange(this.idleStatus());
     }
   }
 
   activateLive(): void {
-    if (this.provider === "openai-astra-webrtc" && (this.session || this.enableMic) &&
-        (this.apiKey || this.serverKeyReady)) {
-      this.getAstra();
-    } else if (this.provider === "gemini-live-ws" && this.apiKey && this.session) {
+    if (this.provider === "gemini-live-ws" && this.apiKey && this.session) {
       this.getGeminiLive();
     }
+  }
+
+  startLiveCall(): void {
+    if (this.provider !== "openai-astra-webrtc" || (this.astra && !this.astra.closed)) return;
+    if (!this.apiKey && !this.serverKeyReady) {
+      this.callbacks.onCallStateChange?.("idle");
+      this.callbacks.onStatusChange("Enter your OpenAI API key (or set OPENAI_API_KEY) to start the call");
+      this.append("system", "Enter your OpenAI API key first, then click Start Live Call.");
+      return;
+    }
+    try {
+      const session = this.session;
+      const stream = session && session.state !== "closed" && session.state !== "error" ? session.mediaStream : null;
+      this.astra = new AstraWebRTC(this.liveOptions(), stream);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.callbacks.onStatusChange(message);
+      this.append("system", message);
+    }
+  }
+
+  endLiveCall(): void {
+    if (this.astra && !this.astra.closed) {
+      this.astra.hangUp();
+      this.callbacks.onStatusChange("Live call ended");
+    }
+  }
+
+  setMicMuted(muted: boolean): void {
+    this.astra?.setMicMuted(muted);
   }
 
   private idleStatus(): string {
@@ -341,8 +378,14 @@ export class LiveModelBridge {
       }),
       session.onMediaStream((stream) => {
         this.camera.setStream(stream);
-        this.astra?.setStream(stream);
+        void this.astra?.setStream(stream);
         this.activateLive();
+      }),
+      session.onStateChange((state) => {
+        if (state === "closed" || state === "error") {
+          this.camera.setStream(null);
+          void this.astra?.setStream(null);
+        }
       }),
     );
     // A fast WebSocket server can send its first snapshot before listeners are attached.
@@ -851,7 +894,8 @@ export class LiveModelBridge {
     }
     try {
       if (this.provider === "openai-astra-webrtc") {
-        await this.getAstra().prompt(`${prompt}\n\n${this.channelContext()}`);
+        if (!this.astra || this.astra.closed) this.append("system", "Start a live call to send a prompt to Astra.");
+        else await this.astra.prompt(`${prompt}\n\n${this.channelContext()}`);
       } else if (this.provider === "gemini-live-ws") {
         if (!this.apiKey) this.append("system", this.idleStatus());
         else await this.getGeminiLive().prompt(`${prompt}\n\n${this.channelContext()}`);
@@ -898,17 +942,19 @@ export class LiveModelBridge {
     this.userQueue = [];
   }
 
-  clearChat(): void {
+  clearChat(keepLiveCall = false): void {
     this.cancelAgentTurns();
     this.cancelBoardReaction();
     this.stopBoardWork();
     this.boardPromptQueue.length = 0;
     this.history = [];
-    this.astra?.close();
-    this.astra = null;
+    if (!keepLiveCall) {
+      this.astra?.close();
+      this.astra = null;
+    }
     this.geminiLive?.close();
     this.geminiLive = null;
-    this.callbacks.onStatusChange(this.idleStatus());
+    if (!this.astra || this.astra.closed) this.callbacks.onStatusChange(this.idleStatus());
   }
 
   private runNextAgentTurn(): void {
@@ -1092,9 +1138,13 @@ export class LiveModelBridge {
           if (transport !== "webrtc" && transport !== "websocket") throw new Error("Unknown channel transport.");
           const params = { ...descriptor.defaultParams, ...this.readObject(args.params) };
           const session = await this.callbacks.openChannel(server, descriptor, transport, params, signal);
+          let videoAttached: boolean | undefined;
           if ((this.provider === "gemini-live-ws" || this.provider === "openai-astra-webrtc") &&
               descriptor.media.includes("video")) {
             await waitForRemoteVideo(session, signal);
+            if (this.astra) {
+              videoAttached = this.session === session && await this.astra.setStream(session.mediaStream);
+            }
           }
           signal.throwIfAborted();
           this.append("action", `Opened ${server.name} / ${session.channelId} over ${session.transport}`);
@@ -1102,6 +1152,7 @@ export class LiveModelBridge {
             channelId: session.channelId,
             state: session.state,
             transport: session.transport,
+            videoAttached,
             clientMessageSchema: descriptor.clientMessageSchema,
             modelHints: descriptor.modelHints,
           };
@@ -1154,19 +1205,16 @@ export class LiveModelBridge {
       tools: () => this.tools(),
       execute: (call: AgentToolCall, signal: AbortSignal) => this.executeTool(call, signal),
       status: this.callbacks.onStatusChange,
+      callState: (state: LiveCallState) => this.callbacks.onCallStateChange?.(state),
+      videoAttached: (attached: boolean) => this.callbacks.onCallVideoChange?.(attached),
+      transcript: (role: "user" | "model", id: string, text: string) =>
+        this.callbacks.onEntry({ id, role, timestamp: Date.now(), provider: this.provider, text }),
       reply: (text: string) => this.append("model", text),
       error: (text: string) => {
-        this.callbacks.onStatusChange("Live connection error");
+        if (this.provider === "gemini-live-ws") this.callbacks.onStatusChange("Live connection error");
         this.append("system", text);
       },
     };
-  }
-
-  private getAstra(): AstraWebRTC {
-    if (!this.astra || this.astra.closed) {
-      this.astra = new AstraWebRTC(this.liveOptions(), this.session?.mediaStream ?? null);
-    }
-    return this.astra;
   }
 
   private getGeminiLive(): GeminiLiveSocket {
@@ -1260,12 +1308,13 @@ export class LiveModelBridge {
     this.lastOpsAlertAt = 0;
     this.opsBreach = false;
     this.camera.setStream(null);
-    this.astra?.setStream(null);
+    void this.astra?.setStream(null);
     for (const unsubscribe of this.unsubs) unsubscribe();
     this.unsubs = [];
     this.session = null;
     this.descriptor = null;
     this.clientMessageTypes.clear();
     this.serverMessageTypes.clear();
+    this.astra?.updateTools();
   }
 }

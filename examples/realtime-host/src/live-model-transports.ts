@@ -10,6 +10,8 @@ import {
 type JsonObject = Record<string, unknown>;
 type LiveResult = Record<string, unknown>;
 
+export type LiveCallState = "idle" | "connecting" | "live" | "ending" | "ended";
+
 interface TransportOptions {
   apiKey: string;
   model: string;
@@ -18,6 +20,9 @@ interface TransportOptions {
   tools: () => AgentTool[];
   execute: (call: AgentToolCall, signal: AbortSignal) => Promise<LiveResult>;
   status: (status: string) => void;
+  callState?: (state: LiveCallState) => void;
+  transcript?: (speaker: "user" | "model", id: string, text: string) => void;
+  videoAttached?: (attached: boolean) => void;
   reply: (text: string) => void;
   error: (text: string) => void;
 }
@@ -105,100 +110,119 @@ function waitForIce(pc: RTCPeerConnection, signal: AbortSignal): Promise<void> {
 interface AstraEvent {
   type: string;
   event?: AstraEvent;
+  delegation_id?: string | null;
   item?: { type?: string; call_id?: string; name?: string; arguments?: unknown };
   response_id?: string;
-  response?: { id?: string; status?: string };
-  call_id?: string;
-  name?: string;
-  arguments?: unknown;
+  response?: { id?: string };
   delta?: string;
-  text?: string;
-  transcript?: string;
+  start_ms?: number;
+  end_ms?: number;
+  reason?: string;
   error?: { message?: string };
 }
+
+type TranscriptSpeaker = "user" | "model";
+type TranscriptCaption = { id: string; text: string; endMs: number };
+type PendingToolCall = Omit<AgentToolCall, "arguments"> & { arguments: unknown };
+type DelegatedResponse = { id: string; calls: Map<string, PendingToolCall> };
 
 export class AstraWebRTC {
   private readonly controller = new AbortController();
   private readonly pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
-  private readonly data = this.pc.createDataChannel("oai-events");
   private readonly audio = document.createElement("audio");
-  private readonly videoSender = this.pc.addTransceiver("video", { direction: "sendonly" }).sender;
   private readonly audioSender = this.pc.addTransceiver("audio", { direction: "sendrecv" }).sender;
+  // Negotiate the outgoing slot while the call is still audio-only.
+  private readonly video = this.pc.addTransceiver("video", { direction: "sendonly" });
+  private readonly videoSender = this.video.sender;
+  private readonly data = this.pc.createDataChannel("oai-events");
   private readonly ready: Promise<void>;
-  private readonly pending = new Map<string, Map<string, AgentToolCall>>();
-  private directRealtime = false;
+  private readonly pending = new Map<string, DelegatedResponse>();
+  private readonly captions = new Map<TranscriptSpeaker, TranscriptCaption>();
+  private resolveStarted!: () => void;
   private sessionReady = false;
   private microphone: MediaStream | null = null;
   private videoTrack: MediaStreamTrack | null = null;
-  private responseId = "";
-  private transcript = "";
-  private transcriptTimer: ReturnType<typeof setTimeout> | undefined;
+  private replacingVideo: Promise<boolean> = Promise.resolve(false);
+  private lastTools = "";
+  private closeTimer: ReturnType<typeof setTimeout> | undefined;
+  private ending = false;
+  private disposed = false;
 
   constructor(private readonly options: TransportOptions, stream: MediaStream | null) {
     this.audio.autoplay = true;
     this.pc.ontrack = ({ streams, track }) => {
-      if (track.kind === "audio") {
+      if (track.kind === "audio" && !this.closed) {
         this.audio.srcObject = streams[0] ?? new MediaStream([track]);
-        void this.audio.play().catch(() => {});
+        void this.audio.play().catch((error) => {
+          if (!this.closed) this.options.error(`Could not play call audio: ${errorText(error)}`);
+        });
       }
     };
+    this.pc.onconnectionstatechange = () => {
+      if (this.pc.connectionState === "failed") this.closeWithError("OpenAI Live WebRTC connection failed.");
+    };
+    this.data.onmessage = ({ data }) => {
+      try {
+        this.handleEvent(JSON.parse(data) as AstraEvent);
+      } catch (error) {
+        this.options.error(`OpenAI Live event failed: ${errorText(error)}`);
+      }
+    };
+    this.data.onclose = () => this.closeWithError("OpenAI Live data channel closed.");
+    this.data.onerror = () => this.closeWithError("OpenAI Live data channel failed.");
 
+    const signal = this.controller.signal;
     const started = new Promise<void>((resolve, reject) => {
-      const signal = this.controller.signal;
-      const timeout = setTimeout(() => reject(new Error("Timed out starting OpenAI Live")), 35_000);
-      const cleanup = () => {
-        clearTimeout(timeout);
-        signal.removeEventListener("abort", aborted);
-      };
-      const aborted = () => {
-        cleanup();
-        reject(signal.reason);
-      };
-      signal.addEventListener("abort", aborted, { once: true });
-      this.data.onmessage = ({ data }) => {
-        try {
-          const event = JSON.parse(data) as AstraEvent;
-          if (event.type === "session.started" || event.type === "session.created") {
-            this.directRealtime = event.type === "session.created";
-            this.sessionReady = true;
-            this.updateTools();
-            this.options.status("GPT-6.3 Astra WebRTC connected");
-            cleanup();
-            resolve();
-          } else {
-            this.handleEvent(event.event ?? event);
-          }
-        } catch (error) {
-          this.options.error(`OpenAI Live event failed: ${errorText(error)}`);
-        }
-      };
-      this.data.onclose = () => this.closeWithError("OpenAI Live data channel closed.");
-      this.data.onerror = () => this.closeWithError("OpenAI Live data channel failed.");
+      this.resolveStarted = resolve;
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     });
-
-    this.setStream(stream);
-    options.status("Connecting to GPT-6.3 Astra over WebRTC…");
-    this.ready = Promise.all([this.negotiate(), started]).then(() => {});
+    options.callState?.("connecting");
+    options.status("Connecting to GPT-Live…");
+    const timeout = setTimeout(() => this.closeWithError("Timed out starting OpenAI Live."), 35_000);
+    this.ready = Promise.all([this.negotiate(), started]).then(() => {
+      signal.throwIfAborted();
+      this.sessionReady = true;
+      this.updateTools();
+      this.options.callState?.("live");
+      this.options.status(this.options.enableMic ? "Live call · Speak to Astra" : "Live call · Microphone off");
+    }).finally(() => clearTimeout(timeout));
     void this.ready.catch((error) => {
-      if (!this.controller.signal.aborted) this.closeWithError(errorText(error));
+      if (!this.closed) this.closeWithError(errorText(error));
     });
+    void this.setStream(stream);
   }
 
   private async negotiate(): Promise<void> {
     const signal = this.controller.signal;
     if (this.options.enableMic) {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access requires HTTPS or localhost.");
       const microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (signal.aborted) {
         microphone.getTracks().forEach((track) => track.stop());
         signal.throwIfAborted();
       }
       this.microphone = microphone;
-      await this.audioSender.replaceTrack(microphone.getAudioTracks()[0] ?? null);
+      const track = microphone.getAudioTracks()[0];
+      if (!track) throw new Error("No microphone audio track was available.");
+      await this.audioSender.replaceTrack(track);
     }
+    const codecs = RTCRtpReceiver.getCapabilities?.("video")?.codecs ?? [];
+    const h264 = (codec: RTCRtpCodec) => codec.mimeType.toLowerCase() === "video/h264";
+    if (codecs.some(h264)) {
+      this.video.setCodecPreferences?.([...codecs.filter(h264), ...codecs.filter((codec) => !h264(codec))]);
+    }
+    signal.throwIfAborted();
     await this.pc.setLocalDescription(await this.pc.createOffer());
     await waitForIce(this.pc, signal);
+    signal.throwIfAborted();
     const sdp = this.pc.localDescription?.sdp;
     if (!sdp) throw new Error("Missing WebRTC SDP offer");
+    if (!/^a=rtpmap:\d+ H264\//im.test(sdp)) {
+      throw new Error("This browser did not offer H.264 video, which GPT-Live requires for sharing feeds.");
+    }
+
+    const tools = this.options.tools();
+    this.lastTools = JSON.stringify(tools);
     const response = await fetch("/api/v1/live/sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -207,11 +231,12 @@ export class AstraWebRTC {
         apiKey: this.options.apiKey || undefined,
         model: this.options.model || ASTRA_MODEL,
         enableMic: this.options.enableMic,
+        tools,
       }),
       signal,
     });
     const data = await response.json();
-    if (!response.ok || !data.sdp) throw new Error(data.error || "Missing WebRTC SDP answer");
+    if (!response.ok || typeof data.sdp !== "string") throw new Error(data.error || "Missing WebRTC SDP answer");
     await this.pc.setRemoteDescription({ type: "answer", sdp: data.sdp });
   }
 
@@ -219,113 +244,197 @@ export class AstraWebRTC {
     return this.controller.signal.aborted;
   }
 
-  setStream(stream: MediaStream | null): void {
-    const track = stream?.getVideoTracks()[0] ?? null;
-    if (this.videoTrack === track || this.closed) return;
-    this.videoTrack = track;
-    void this.videoSender.replaceTrack(track).catch((error) => {
-      if (!this.closed) this.options.error(`Could not attach camera track: ${errorText(error)}`);
-    });
+  setMicMuted(muted: boolean): void {
+    for (const track of this.microphone?.getAudioTracks() ?? []) track.enabled = !muted;
   }
 
+  setStream(stream: MediaStream | null): Promise<boolean> {
+    const track = stream?.getVideoTracks().find((item) => item.readyState === "live") ?? null;
+    if (this.closed) return Promise.resolve(false);
+    if (this.videoTrack === track) return this.replacingVideo;
+    this.videoTrack?.removeEventListener("ended", this.onVideoEnded);
+    this.videoTrack = track;
+    track?.addEventListener("ended", this.onVideoEnded, { once: true });
+    this.options.videoAttached?.(false);
+
+    const replacement = this.replacingVideo.then(async () => {
+      await this.ready;
+      if (this.closed || this.replacingVideo !== replacement) return false;
+      if (track && this.video.currentDirection !== "sendonly" && this.video.currentDirection !== "sendrecv") {
+        throw new Error("The OpenAI WebRTC answer did not accept incoming video.");
+      }
+      await this.videoSender.replaceTrack(track);
+      if (this.closed || this.replacingVideo !== replacement) return false;
+      this.send({
+        type: "session.instructions.append",
+        delegation_id: null,
+        content: track
+          ? "The MCP feed is sharing video. Use the newest frames for questions about the current view. Do not announce this change."
+          : "The MCP feed stopped sharing video. Treat earlier frames as history. Do not announce this change.",
+      });
+      this.options.videoAttached?.(Boolean(track));
+      return Boolean(track);
+    }).catch((error) => {
+      if (!this.closed && this.sessionReady && this.replacingVideo === replacement) {
+        this.options.error(`Could not share the MCP video track: ${errorText(error)}`);
+        this.videoTrack?.removeEventListener("ended", this.onVideoEnded);
+        this.videoTrack = null;
+      }
+      return false;
+    });
+    this.replacingVideo = replacement;
+    return replacement;
+  }
+
+  private readonly onVideoEnded = () => { void this.setStream(null); };
+
   updateTools(): void {
-    if (!this.sessionReady || this.data.readyState !== "open") return;
-    const tools = this.options.tools().map((tool) => ({ type: "function", ...tool, strict: false }));
+    if (!this.sessionReady || this.closed) return;
+    const tools = this.options.tools();
+    const signature = JSON.stringify(tools);
+    if (signature === this.lastTools) return;
+    this.lastTools = signature;
     this.send({
       type: "session.update",
-      session: this.directRealtime
-        ? { type: "realtime", instructions: this.options.instructions, tools }
-        : { delegation: { type: "responses", responses: { instructions: this.options.instructions, tools } } },
+      session: { delegation: { type: "responses", responses: {
+        tools: tools.map((tool) => ({ type: "function", ...tool, strict: false })),
+      } } },
     });
   }
 
   async prompt(text: string): Promise<void> {
     await this.ready;
     this.controller.signal.throwIfAborted();
-    this.sendItem({ type: "message", role: "user", content: [{ type: "input_text", text }] });
+    this.send({ type: "response.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text }] } });
     this.send({ type: "response.create" });
   }
 
   private handleEvent(event: AstraEvent): void {
-    if (event.type === "error") {
-      this.options.error(event.error?.message ?? "OpenAI Live reported an error.");
+    if (event.type === "session.closed") {
+      if (!this.ending) this.options.status(`Live call ended${event.reason === "expired" ? " · Time limit reached" : ""}`);
+      this.close();
       return;
     }
-    if (event.type === "session.output_transcript.delta" && event.delta) {
-      this.transcript += event.delta;
-      clearTimeout(this.transcriptTimer);
-      this.transcriptTimer = setTimeout(() => {
-        if (this.transcript.trim()) this.options.reply(this.transcript.trim());
-        this.transcript = "";
-      }, 700);
+    if (this.closed) return;
+    switch (event.type) {
+      case "session.started":
+        this.resolveStarted();
+        break;
+      case "session.input_transcript.delta":
+        this.caption("user", event);
+        break;
+      case "session.output_transcript.delta":
+        this.caption("model", event);
+        break;
+      case "response.event":
+        if (event.event) this.handleResponse(event.delegation_id ?? "", event.event);
+        break;
+      case "error":
+        this.options.error(event.error?.message ?? "OpenAI Live reported an error.");
+        break;
     }
-    if (event.type === "response.created") this.responseId = event.response?.id ?? "";
-    const completedItem = event.type === "response.output_item.done" && event.item?.type === "function_call";
-    const call = completedItem ? event.item : event.type === "response.function_call_arguments.done" ? event : undefined;
-    const id = call?.call_id;
-    const responseId = event.response_id ?? this.responseId;
-    if (id && call.name) {
-      const calls = this.pending.get(responseId) ?? new Map<string, AgentToolCall>();
-      try {
-        calls.set(id, { id, name: call.name, arguments: functionArguments(call.arguments ?? {}) });
-      } catch {
-        calls.set(id, { id, name: call.name, arguments: {} });
-      }
-      this.pending.set(responseId, calls);
+  }
+
+  private caption(speaker: TranscriptSpeaker, event: AstraEvent): void {
+    if (!event.delta) return;
+    const startMs = event.start_ms ?? (this.captions.get(speaker)?.endMs ?? 0);
+    let caption = this.captions.get(speaker);
+    if (!caption || startMs - caption.endMs > 900) {
+      caption = { id: crypto.randomUUID(), text: "", endMs: startMs };
+      this.captions.set(speaker, caption);
     }
-    if (event.type === "response.completed" || event.type === "response.done") {
-      const key = event.response?.id ?? responseId;
-      const calls = this.pending.get(key) ?? this.pending.get("");
-      this.pending.delete(key);
-      this.pending.delete("");
-      if (calls && (!event.response?.status || event.response.status === "completed")) {
-        void this.finishTools([...calls.values()]).catch((error) => {
+    caption.text += event.delta;
+    caption.endMs = event.end_ms ?? startMs;
+    this.options.transcript?.(speaker, caption.id, caption.text);
+  }
+
+  private handleResponse(delegationId: string, event: AstraEvent): void {
+    if (event.type === "response.created" && event.response?.id) {
+      this.pending.set(delegationId, { id: event.response.id, calls: new Map() });
+    }
+    const response = this.pending.get(delegationId);
+    const responseId = event.response?.id ?? event.response_id;
+    if (responseId && response?.id !== responseId && event.type !== "error") return;
+    if (event.type === "response.output_item.done" && event.item?.type === "function_call" && response) {
+      const { call_id: id, name, arguments: args } = event.item;
+      if (id && name) response.calls.set(id, { id, name, arguments: args });
+    }
+    if (event.type === "response.completed" && response) {
+      this.pending.delete(delegationId);
+      if (response.calls.size) {
+        void this.finishTools([...response.calls.values()]).catch((error) => {
           if (!this.closed) this.options.error(errorText(error));
         });
       }
     }
-    if (event.type === "response.failed" || event.type === "response.incomplete") {
-      this.pending.delete(event.response?.id ?? responseId);
-      this.options.error(`OpenAI Live response ${event.type.slice("response.".length)}.`);
-    }
-    if (/^response\.(?:output_)?(?:text|audio_transcript)\.done$/.test(event.type) ||
-        event.type === "output_audio_transcript.done") {
-      const text = event.text || event.transcript;
-      if (text) this.options.reply(text);
+    if (event.type === "response.failed" || event.type === "response.incomplete" || event.type === "error") {
+      this.pending.delete(delegationId);
+      this.options.error(event.error?.message ?? `OpenAI Live backend event: ${event.type}.`);
     }
   }
 
-  private async finishTools(calls: AgentToolCall[]): Promise<void> {
+  private async finishTools(calls: PendingToolCall[]): Promise<void> {
     for (const call of calls) {
-      const result = await this.options.execute(call, this.controller.signal);
+      let result: LiveResult;
+      try {
+        const args = functionArguments(call.arguments ?? {});
+        result = await this.options.execute({ ...call, arguments: args }, this.controller.signal);
+      } catch (error) {
+        result = { error: errorText(error) };
+      }
       if (this.closed) return;
-      this.sendItem({ type: "function_call_output", call_id: call.id, output: JSON.stringify(result) });
+      this.send({ type: "response.item.create", item: { type: "function_call_output", call_id: call.id, output: JSON.stringify(result) } });
     }
     this.send({ type: "response.create" });
   }
 
-  private sendItem(item: JsonObject): void {
-    this.send({ type: this.directRealtime ? "conversation.item.create" : "response.item.create", item });
+  private send(event: JsonObject): void {
+    if (this.data.readyState === "open") this.data.send(JSON.stringify({ ...event, event_id: crypto.randomUUID() }));
   }
 
-  private send(event: JsonObject): void {
-    if (this.data.readyState === "open") this.data.send(JSON.stringify(event));
+  hangUp(): void {
+    if (this.closed) return;
+    if (!this.sessionReady || this.data.readyState !== "open") {
+      this.close();
+      return;
+    }
+    this.ending = true;
+    this.controller.abort();
+    this.releaseMedia();
+    void this.videoSender.replaceTrack(null).catch(() => {});
+    this.options.callState?.("ending");
+    this.closeTimer = setTimeout(() => this.close(), 2_000);
+    this.send({ type: "session.close" });
   }
 
   private closeWithError(message: string): void {
-    if (this.closed) return;
-    this.options.error(message);
+    if (this.disposed) return;
+    if (!this.ending) {
+      this.options.status(message);
+      this.options.error(message);
+    }
     this.close();
   }
 
-  close(): void {
-    this.controller.abort();
-    clearTimeout(this.transcriptTimer);
-    this.data.close();
-    this.pc.close();
+  private releaseMedia(): void {
     this.audio.srcObject = null;
     this.microphone?.getTracks().forEach((track) => track.stop());
+    this.microphone = null;
+    this.videoTrack?.removeEventListener("ended", this.onVideoEnded);
+    this.videoTrack = null;
+    this.options.videoAttached?.(false);
+  }
+
+  close(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.controller.abort();
+    clearTimeout(this.closeTimer);
+    this.releaseMedia();
+    this.data.close();
+    this.pc.close();
     this.pending.clear();
+    this.options.callState?.("ended");
   }
 }
 

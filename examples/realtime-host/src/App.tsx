@@ -9,12 +9,16 @@ import {
 import {
   Activity,
   Bot,
-  Camera,
   Cpu,
   ExternalLink,
   Lock,
+  Mic,
+  MicOff,
+  Phone,
+  PhoneOff,
   Radio,
   RefreshCw,
+  Satellite,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -40,11 +44,13 @@ import {
   LiveModelBridge,
   modelModes,
   SECURITY_CAM_PROMPT,
+  type LiveCallState,
   type ModelFeedEntry,
   type ModelProviderKind,
 } from "./model-bridge";
 
 import { agentProviders } from "./agent-protocol";
+import { mergeModelFeed, ModelFeed } from "./ModelFeed";
 
 const PROXY_READY_METHOD: McpUiSandboxProxyReadyNotification["method"] =
   "ui/notifications/sandbox-proxy-ready";
@@ -85,8 +91,19 @@ export function App() {
 
   const [provider, setProvider] = useState<ModelProviderKind>("mock-astra");
   const [modelSettings, setModelSettings] = useState<Partial<Record<ModelProviderKind, { apiKey: string; model: string }>>>({});
-  const { apiKey, model } = modelSettings[provider] ?? { apiKey: "", model: "" };
-  const [enableMic, setEnableMic] = useState(false);
+  const keyProvider = provider === "mock-astra" ? "openai-astra-webrtc" : provider;
+  const { apiKey, model } = modelSettings[keyProvider] ?? { apiKey: "", model: "" };
+  const astraSettings = modelSettings["openai-astra-webrtc"];
+  const astraKeyInput = astraSettings?.apiKey ?? modelSettings["openai-agent"]?.apiKey ?? "";
+  const astraKey = astraKeyInput.trim();
+  const [enableMic, setEnableMic] = useState(true);
+  const [micMuted, setMicMuted] = useState(false);
+  const [callState, setCallState] = useState<LiveCallState>("idle");
+  const callInProgress = callState === "connecting" || callState === "live";
+  const [callSeconds, setCallSeconds] = useState(0);
+  const [callHasVideo, setCallHasVideo] = useState(false);
+  const [channelVideo, setChannelVideo] = useState<{ session: HostChannelSession; stream: MediaStream } | null>(null);
+  const activeVideoStream = channelVideo && channelVideo.session === activeSession ? channelVideo.stream : null;
   const [envProviders, setEnvProviders] = useState({
     openaiConfigured: false,
     anthropicConfigured: false,
@@ -108,7 +125,6 @@ export function App() {
   const [promptInput, setPromptInput] = useState("");
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const hostPreviewVideoRef = useRef<HTMLVideoElement | null>(null);
   const appBridgeRef = useRef<AppBridge | null>(null);
   const channelRelayRef = useRef<IframeChannelRelay | null>(null);
 
@@ -130,8 +146,15 @@ export function App() {
   const modelBridgeRef = useRef<LiveModelBridge | null>(null);
   if (!modelBridgeRef.current) {
     modelBridgeRef.current = new LiveModelBridge({
-      onEntry: (entry) => setModelFeed((prev) => [...prev, entry].slice(-80)),
+      onEntry: (entry) => setModelFeed((prev) => mergeModelFeed(prev, entry)),
       onStatusChange: (status) => setModelStatus(status),
+      onCallStateChange: (state) => {
+        setCallState(state);
+        if (state === "idle" || state === "ended") {
+          setMicMuted(false);
+        }
+      },
+      onCallVideoChange: setCallHasVideo,
       getServers: () => serversRef.current,
       callTool: (server, name, args) => invokeServerTool(server, name, args, appendWireLog),
       openChannel: (server, descriptor, transport, params, signal) => {
@@ -141,11 +164,13 @@ export function App() {
     });
   }
 
+  const modelApiKey = provider === "openai-astra-webrtc" ? astraKey : provider === "mock-astra" ? "" : apiKey;
   useEffect(() => {
     modelBridgeRef.current?.configure({
-      provider, apiKey, model, autoReact, enableMic: provider === "openai-astra-webrtc" && enableMic, serverKeyReady,
+      provider, apiKey: modelApiKey, model: provider === "mock-astra" ? "" : model,
+      autoReact, enableMic: provider === "openai-astra-webrtc" && enableMic, serverKeyReady,
     });
-  }, [provider, apiKey, model, autoReact, enableMic, serverKeyReady]);
+  }, [provider, modelApiKey, model, autoReact, enableMic, serverKeyReady]);
 
   useEffect(() => {
     modelBridgeRef.current?.activateLive();
@@ -215,20 +240,44 @@ export function App() {
     return () => clearInterval(timer);
   }, [activeSession]);
 
-  // Bind host-side raw WebRTC video preview (for inspection even before iframe mounts)
+  // Live call duration timer
   useEffect(() => {
-    if (!activeSession) {
-      if (hostPreviewVideoRef.current) hostPreviewVideoRef.current.srcObject = null;
+    if (callState !== "live") {
+      setCallSeconds(0);
       return;
     }
-    const unsub = activeSession.onMediaStream((stream) => {
-      if (hostPreviewVideoRef.current) {
-        hostPreviewVideoRef.current.srcObject = stream;
-        hostPreviewVideoRef.current.play().catch(() => {});
-      }
+    const timer = setInterval(() => setCallSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, [callState]);
+
+  useEffect(() => {
+    if (!activeSession) return;
+    let track: MediaStreamTrack | undefined;
+    const clear = () => setChannelVideo((video) => video?.session === activeSession ? null : video);
+    const unsubscribeMedia = activeSession.onMediaStream((stream) => {
+      track?.removeEventListener("ended", clear);
+      track = stream.getVideoTracks().find((candidate) => candidate.readyState === "live");
+      if (!track) return clear();
+      track.addEventListener("ended", clear, { once: true });
+      setChannelVideo({ session: activeSession, stream });
     });
-    return unsub;
+    const unsubscribeState = activeSession.onStateChange((state) => {
+      if (state === "closed" || state === "error") clear();
+    });
+    return () => {
+      track?.removeEventListener("ended", clear);
+      unsubscribeMedia();
+      unsubscribeState();
+      clear();
+    };
   }, [activeSession]);
+
+  const bindPreview = useCallback((video: HTMLVideoElement | null) => {
+    if (!video) return;
+    video.srcObject = activeVideoStream;
+    if (activeVideoStream) void video.play().catch(() => {});
+    return () => { video.srcObject = null; };
+  }, [activeVideoStream]);
 
   // Mount official SEP-1865 AppBridge + IframeChannelRelay whenever activeAppUi or activeSession changes
   useLayoutEffect(() => {
@@ -343,8 +392,8 @@ export function App() {
     modelBridgeRef.current?.cancelAgentTurns();
     void closeCurrentChannel();
     setChannelState("idle");
-    setModelStatus("Channel closed");
-  }, [closeCurrentChannel]);
+    if (!callInProgress) setModelStatus("Channel closed");
+  }, [callInProgress, closeCurrentChannel]);
 
   const openChannel = useCallback(
     async (
@@ -485,6 +534,48 @@ export function App() {
     await modelBridgeRef.current?.sendUserPrompt(text);
   };
 
+  const handleAttachNasaFeed = useCallback(async () => {
+    const channelId = "nasa-live-video";
+    const server = serversRef.current.find((candidate) => candidate.status === "online" &&
+      candidate.channels.some((channel) => channel.id === channelId && channel.transports.includes("webrtc")));
+    const channel = server?.channels.find((candidate) => candidate.id === channelId);
+    const current = currentChannelRef.current;
+    if (server && channel && current?.server.url === server.url &&
+        current.session.channelId === channelId && !["closed", "error"].includes(current.session.state)) return;
+    try {
+      if (!server || !channel) throw new Error("NASA live feed is unavailable. Start the demo servers with pnpm start, then refresh.");
+      await openChannel(server, channel, "webrtc", channel.defaultParams ?? {});
+    } catch (error) {
+      showChannelError(error);
+    }
+  }, [openChannel, showChannelError]);
+
+  const handleToggleLiveCall = () => {
+    const bridge = modelBridgeRef.current;
+    if (!bridge || callState === "ending") return;
+    if (callInProgress) {
+      bridge.endLiveCall();
+      return;
+    }
+    setProvider("openai-astra-webrtc");
+    bridge.configure({
+      provider: "openai-astra-webrtc",
+      apiKey: astraKey,
+      model: astraSettings?.model ?? "",
+      autoReact,
+      enableMic,
+      serverKeyReady: envProviders.openaiConfigured,
+    });
+    bridge.startLiveCall();
+  };
+
+  const handleToggleMicMute = () => {
+    modelBridgeRef.current?.setMicMuted(!micMuted);
+    setMicMuted(!micMuted);
+  };
+
+  const callTime = `${String(Math.floor(callSeconds / 60)).padStart(2, "0")}:${String(callSeconds % 60).padStart(2, "0")}`;
+
   const handleAddCustomServer = async (e: React.FormEvent) => {
     e.preventDefault();
     const url = customUrlInput.trim();
@@ -540,9 +631,37 @@ export function App() {
         </div>
 
         <div className="topbar-actions">
-          <button className="btn-primary" onClick={() => void handleRunSecurityCamQuickScenario()}>
-            <Camera size={14} />
-            <span>Ask Astra: Security Cam</span>
+          <button
+            type="button"
+            className={callInProgress ? "btn-call-end" : "btn-call-start"}
+            disabled={callState === "ending"}
+            onClick={handleToggleLiveCall}
+          >
+            {callInProgress ? <PhoneOff size={14} /> : <Phone size={14} />}
+            <span>
+              {callState === "live" ? `End Call · ${callTime}` :
+                callState === "connecting" ? "Cancel Call" :
+                callState === "ending" ? "Ending Call…" : "Start Live Call"}
+            </span>
+          </button>
+          {callState === "live" && enableMic && (
+            <button
+              type="button"
+              className={`btn-ghost ${micMuted ? "mic-muted" : ""}`}
+              onClick={handleToggleMicMute}
+              aria-label={micMuted ? "Unmute microphone" : "Mute microphone"}
+            >
+              {micMuted ? <MicOff size={14} /> : <Mic size={14} />}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={channelState === "connecting" || (activeSession?.channelId === "nasa-live-video" && channelState === "open")}
+            onClick={() => void handleAttachNasaFeed()}
+          >
+            <Satellite size={14} />
+            <span>{activeSession?.channelId === "nasa-live-video" && channelState === "open" ? "NASA Attached" : "Attach NASA Feed"}</span>
           </button>
         </div>
       </header>
@@ -740,7 +859,7 @@ export function App() {
                 {activeSession?.transport === "webrtc" && (
                   <div className="raw-preview-wrap">
                     <div className="small muted">Host-Owned WebRTC Track Preview (no UI resource):</div>
-                    <video ref={hostPreviewVideoRef} autoPlay playsInline muted className="raw-video" />
+                    <video ref={bindPreview} autoPlay playsInline muted className="raw-video" />
                   </div>
                 )}
               </div>
@@ -774,30 +893,39 @@ export function App() {
               })}
             </div>
 
-            {mode.provider && (
-              <div className="model-fields">
+            <div className="model-fields">
+              {mode.provider && (
                 <label className="model-field">
-                  <span>Model ID</span>
+                  <span>{provider === "openai-astra-webrtc" ? "Delegation model" : "Model ID"}</span>
                   <input
                     value={model}
                     placeholder={mode.model}
-                    onChange={(e) => setModelSettings({ ...modelSettings, [provider]: { apiKey, model: e.target.value } })}
+                    disabled={callInProgress}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      const key = provider === "openai-astra-webrtc" ? astraKeyInput : apiKey;
+                      setModelSettings((prev) => ({ ...prev, [provider]: { apiKey: key, model: value } }));
+                    }}
                     onBlur={() => modelBridgeRef.current?.activateLive()}
                   />
                 </label>
-                <label className="model-field">
-                  <span>API Key</span>
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={apiKey}
-                    onChange={(e) => setModelSettings({ ...modelSettings, [provider]: { apiKey: e.target.value, model } })}
-                    onBlur={() => modelBridgeRef.current?.activateLive()}
-                    placeholder={provider === "gemini-live-ws" ? "Browser key for Live" : "Optional override"}
-                  />
-                </label>
-              </div>
-            )}
+              )}
+              <label className="model-field">
+                <span>{keyProvider === "openai-astra-webrtc" ? "OpenAI API Key" : "API Key"}</span>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={keyProvider === "openai-astra-webrtc" ? astraKeyInput : apiKey}
+                  disabled={callInProgress}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setModelSettings((prev) => ({ ...prev, [keyProvider]: { apiKey: value, model } }));
+                  }}
+                  onBlur={() => modelBridgeRef.current?.activateLive()}
+                  placeholder={provider === "gemini-live-ws" ? "Browser key for Live" : "Optional override"}
+                />
+              </label>
+            </div>
 
             <div className="model-options">
               <label className="checkbox-row">
@@ -806,31 +934,44 @@ export function App() {
               </label>
               {provider === "openai-astra-webrtc" && (
                 <label className="checkbox-row">
-                  <input type="checkbox" checked={enableMic} onChange={(e) => setEnableMic(e.target.checked)} />
+                  <input type="checkbox" checked={enableMic} disabled={callInProgress} onChange={(e) => setEnableMic(e.target.checked)} />
                   Enable Mic
                 </label>
               )}
               <button type="button" className="btn-ghost clear-chat" onClick={() => {
-                modelBridgeRef.current?.clearChat();
+                modelBridgeRef.current?.clearChat(true);
                 setModelFeed([]);
               }}>
                 Clear Chat
               </button>
             </div>
+            {activeVideoStream && (
+              <div className="live-pip-row">
+                <div className="live-pip-square">
+                  <video ref={bindPreview} autoPlay muted playsInline className="live-pip-video" />
+                  <span className={`live-pip-badge ${callHasVideo ? "streaming" : ""}`}>
+                    {callHasVideo ? "Sharing to Astra" : "Feed preview"}
+                  </span>
+                  <button
+                    type="button"
+                    className="live-pip-close"
+                    onClick={handleCloseChannel}
+                    aria-label="Detach live video feed"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+                <div className="live-pip-info">
+                  <strong>{activeDescriptor?.title ?? activeSession?.channelId}</strong>
+                  {callHasVideo && <span className="muted">Ask Astra, “Can you see this?”</span>}
+                </div>
+              </div>
+            )}
+
             <p className="small muted" role="status">{modelStatus}</p>
           </div>
 
-          <div className="model-feed">
-            {modelFeed.map((item) => (
-              <div key={item.id} className={`feed-item ${item.role}`}>
-                <div className="feed-meta">
-                  <span>{item.role.toUpperCase()}</span>
-                  <span>{new Date(item.timestamp).toLocaleTimeString()}</span>
-                </div>
-                <div className="feed-text">{item.text}</div>
-              </div>
-            ))}
-          </div>
+          <ModelFeed entries={modelFeed} />
 
           {/* Quick prompts contextual to active channel */}
           <div className="quick-prompts">
@@ -839,7 +980,7 @@ export function App() {
               className="chip"
               onClick={() => void handleRunSecurityCamQuickScenario()}
             >
-              Tell me what you see
+              Security Cam: What do you see?
             </button>
             <button
               type="button"
