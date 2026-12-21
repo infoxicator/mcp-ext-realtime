@@ -43,6 +43,20 @@ const DEMO_TARGETS: DemoTarget[] = [
     url: "http://localhost:3104/mcp",
     filter: "@mcp-realtime/nasa-video-server",
   },
+  {
+    name: "tokyo-traffic-server",
+    dir: path.join(__dirname, "tokyo-traffic-server"),
+    port: 3105,
+    url: "http://localhost:3105/mcp",
+    filter: "@mcp-realtime/tokyo-traffic-server",
+  },
+  {
+    name: "watering-hole-server",
+    dir: path.join(__dirname, "watering-hole-server"),
+    port: 3106,
+    url: "http://localhost:3106/mcp",
+    filter: "@mcp-realtime/watering-hole-server",
+  },
 ];
 
 function isImplemented(target: DemoTarget): boolean {

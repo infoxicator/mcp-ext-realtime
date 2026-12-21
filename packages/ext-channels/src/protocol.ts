@@ -231,4 +231,16 @@ export const DEFAULT_DEMO_SERVERS = [
     port: 3104,
     url: "http://localhost:3104/mcp",
   },
+  {
+    id: "tokyo-traffic-server",
+    title: "Tokyo Traffic Cam (WebRTC)",
+    port: 3105,
+    url: "http://localhost:3105/mcp",
+  },
+  {
+    id: "watering-hole-server",
+    title: "African Watering Hole (WebRTC)",
+    port: 3106,
+    url: "http://localhost:3106/mcp",
+  },
 ] as const;
