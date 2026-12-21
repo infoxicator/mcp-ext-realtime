@@ -25,7 +25,8 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 │   ├── headless-cli/            # Zero-UI CLI proving UI-independent channel usage
 │   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — "Connect to my security cam feed and tell me what you see"
 │   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Human-Agent live whiteboard (no updateModelContext round-trip)
-│   └── live-ops-server/         # Demo 3 (:3103, WebSocket) — Upgraded system-monitor + interactive process w/ Ctrl-C / E-STOP
+│   ├── live-ops-server/         # Demo 3 (:3103, WebSocket) — Upgraded system-monitor + interactive process w/ Ctrl-C / E-STOP
+│   └── browser-kvm-server/      # Live remote browser (:3108, WebRTC) — VP8 video with human/agent control
 └── docs/
     └── DEMO_CONTRACT.md         # Shared contract for all 3 demo servers
 ```
@@ -56,3 +57,17 @@ pnpm cli --url http://localhost:3102/mcp --channel collab-canvas --send '{"type"
 # Demo 3 (WebSocket 20Hz live telemetry + process interrupts):
 pnpm cli --url http://localhost:3103/mcp --channel ops-telemetry --duration 3
 ```
+
+### Live Remote Browser
+
+`pnpm start` includes the browser server on port 3108. In the host, select **Live Remote Browser** and open the `browser-kvm` channel. The session starts on an offline room-booking page. With Chrome or Chromium installed, the URL bar also accepts public HTTP and HTTPS pages. FFmpeg with libvpx encodes video at 12 fps. If Chrome is absent, the offline renderer still supports the local booking form.
+
+The toolbar sets Human, Shared, or Agent control. Clicking inside the viewport while the agent is in control hands input back to the human. The model can view the feed throughout the handoff and can request control over `mcp-control`.
+
+```bash
+pnpm cli --url http://localhost:3108/mcp --channel browser-kvm
+pnpm --filter @mcp-realtime/browser-kvm-server test
+pnpm --filter @mcp-realtime/browser-kvm-server test:smoke
+```
+
+The CLI accepts one JSON command per line, for example `{"type":"browser:click","x":0.16,"y":0.47}`. The smoke test uses port 13108 and requires Chrome or Chromium, FFmpeg, and a Unix-like host. Set `BROWSER_KVM_CHROME` or `BROWSER_KVM_FFMPEG` to choose an executable explicitly. The MCP server binds to loopback by default. For a remote deployment, set `BROWSER_KVM_HOST=0.0.0.0` and use the shared server's `MCP_BEARER_TOKEN` to restrict access.

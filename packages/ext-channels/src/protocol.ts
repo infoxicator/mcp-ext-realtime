@@ -252,4 +252,10 @@ export const DEFAULT_DEMO_SERVERS = [
     port: 3107,
     url: "http://localhost:3107/mcp",
   },
+  {
+    id: "browser-kvm-server",
+    title: "Live Remote Browser (WebRTC)",
+    port: 3108,
+    url: "http://localhost:3108/mcp",
+  },
 ] as const;

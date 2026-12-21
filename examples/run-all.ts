@@ -64,6 +64,13 @@ const DEMO_TARGETS: DemoTarget[] = [
     url: "http://localhost:3107/mcp",
     filter: "@mcp-realtime/tldraw-mcp-server",
   },
+  {
+    name: "browser-kvm-server",
+    dir: path.join(__dirname, "browser-kvm-server"),
+    port: 3108,
+    url: "http://localhost:3108/mcp",
+    filter: "@mcp-realtime/browser-kvm-server",
+  },
 ];
 
 function isImplemented(target: DemoTarget): boolean {
