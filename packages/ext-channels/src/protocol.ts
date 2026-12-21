@@ -204,7 +204,7 @@ export function isChannelBridgeMessage(data: unknown): data is ChannelBridgeMess
 }
 
 /**
- * Default port registry for the 3 PoC demo servers so the Host and CLI discover them consistently.
+ * Default port registry for the PoC demo servers so the Host and CLI discover them consistently.
  */
 export const DEFAULT_DEMO_SERVERS = [
   {
@@ -224,5 +224,11 @@ export const DEFAULT_DEMO_SERVERS = [
     title: "Live Ops & Telemetry (WebSocket)",
     port: 3103,
     url: "http://localhost:3103/mcp",
+  },
+  {
+    id: "nasa-video-server",
+    title: "NASA Video & ISS Telemetry (WebRTC)",
+    port: 3104,
+    url: "http://localhost:3104/mcp",
   },
 ] as const;

@@ -36,6 +36,13 @@ const DEMO_TARGETS: DemoTarget[] = [
     url: "http://localhost:3103/mcp",
     filter: "@mcp-realtime/live-ops-server",
   },
+  {
+    name: "nasa-video-server",
+    dir: path.join(__dirname, "nasa-video-server"),
+    port: 3104,
+    url: "http://localhost:3104/mcp",
+    filter: "@mcp-realtime/nasa-video-server",
+  },
 ];
 
 function isImplemented(target: DemoTarget): boolean {
