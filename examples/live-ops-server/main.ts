@@ -1,6 +1,9 @@
 import { startRealtimeMcpServer } from "@mcp-realtime/ext-channels/server";
 import { createServer, engine, ptyManager, ptyRequest, registry, SERVER_NAME } from "./server.js";
 
+// If the launching process dies, writes to its closed pipes must not crash us before terminals are cleaned up.
+for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+
 let shuttingDown = false;
 
 const running = await startRealtimeMcpServer({
