@@ -7,6 +7,7 @@ const INPUT = process.env.INPUT || "mcp-app.html";
 export default defineConfig({
   plugins: [react(), viteSingleFile()],
   build: {
+    modulePreload: false,
     outDir: "dist",
     emptyOutDir: false,
     rollupOptions: {

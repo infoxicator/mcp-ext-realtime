@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Demo 2 (WebSocket): Human-Agent live collaborative whiteboard MCP App using Host-Owned Channels without updateModelContext round-trips.",
   "scripts": {
-    "build:ui": "INPUT=mcp-app.html vite build",
+    "build:ui": "NODE_ENV=production INPUT=mcp-app.html vite build",
     "build:server": "tsc -p tsconfig.server.json",
     "build": "pnpm run build:ui && pnpm run build:server",
     "typecheck": "tsc --noEmit",

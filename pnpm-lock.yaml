@@ -102,6 +102,9 @@ importers:
       '@modelcontextprotocol/client':
         specifier: ^2.6.0
         version: 2.6.0
+      werift:
+        specifier: ^0.22.0
+        version: 0.22.9
       ws:
         specifier: ^8.18.3
         version: 8.23.4

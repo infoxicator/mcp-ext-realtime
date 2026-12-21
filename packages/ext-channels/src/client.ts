@@ -66,7 +66,7 @@ export async function closeChannel(client: Client, sessionId: string): Promise<b
 
 export type ChannelDataListener = (
   payload: unknown,
-  meta: { timestamp: number; sender: "server" | "model" | "host" },
+  meta: { timestamp: number; sender: "server" | "model" | "host"; isBinary?: boolean },
 ) => void;
 
 export type ChannelStateListener = (state: ChannelConnectionState, error?: string) => void;
@@ -91,7 +91,8 @@ export interface HostChannelSession {
 
 export interface WebSocketLike {
   readonly readyState: number;
-  send(data: string): void;
+  binaryType?: string;
+  send(data: string | Uint8Array | ArrayBuffer): void;
   close(code?: number, reason?: string): void;
   addEventListener?(type: string, listener: (ev: any) => void): void;
   on?(event: string, listener: (...args: any[]) => void): void;
@@ -130,6 +131,11 @@ export async function openWebSocketChannelSession(
   }
 
   const ws = new Ctor(wsUrl.toString());
+  try {
+    ws.binaryType = "arraybuffer";
+  } catch {
+    // Ignore runtimes with read-only binaryType
+  }
   let state: ChannelConnectionState = "connecting";
   const dataListeners = new Set<ChannelDataListener>();
   const stateListeners = new Set<ChannelStateListener>();
@@ -145,8 +151,57 @@ export async function openWebSocketChannelSession(
     for (const cb of stateListeners) cb(next, err);
   };
 
-  const handleRawMessage = (rawData: unknown) => {
+  const emitServerData = (payload: unknown, isBinary: boolean) => {
+    const timestamp = Date.now();
+    stats.messagesIn += 1;
+    stats.lastMessageAt = timestamp;
+    for (const cb of dataListeners) cb(payload, { timestamp, sender: "server", isBinary });
+  };
+
+  const handleRawMessage = (rawData: unknown, explicitBinary?: boolean) => {
     try {
+      // Binary frame path: preserve raw bytes without attempting JSON.parse
+      if (explicitBinary === true) {
+        if (rawData instanceof Uint8Array) {
+          emitServerData(
+            new Uint8Array(rawData.buffer, rawData.byteOffset, rawData.byteLength),
+            true,
+          );
+          return;
+        }
+        if (rawData instanceof ArrayBuffer) {
+          emitServerData(new Uint8Array(rawData), true);
+          return;
+        }
+        if (Array.isArray(rawData) && typeof Buffer !== "undefined") {
+          const combined = Buffer.concat(rawData);
+          emitServerData(
+            new Uint8Array(combined.buffer, combined.byteOffset, combined.byteLength),
+            true,
+          );
+          return;
+        }
+      }
+
+      if (explicitBinary === undefined) {
+        if (rawData instanceof ArrayBuffer) {
+          emitServerData(new Uint8Array(rawData), true);
+          return;
+        }
+        if (rawData instanceof Uint8Array) {
+          emitServerData(
+            new Uint8Array(rawData.buffer, rawData.byteOffset, rawData.byteLength),
+            true,
+          );
+          return;
+        }
+        if (typeof Blob !== "undefined" && rawData instanceof Blob) {
+          void rawData.arrayBuffer().then((buf) => emitServerData(new Uint8Array(buf), true));
+          return;
+        }
+      }
+
+      // Text/JSON frame path
       const text =
         typeof rawData === "string"
           ? rawData
@@ -156,10 +211,7 @@ export async function openWebSocketChannelSession(
               ? rawData.toString("utf8")
               : String(rawData);
       const parsed = JSON.parse(text);
-      const timestamp = Date.now();
-      stats.messagesIn += 1;
-      stats.lastMessageAt = timestamp;
-      for (const cb of dataListeners) cb(parsed, { timestamp, sender: "server" });
+      emitServerData(parsed, false);
     } catch (err) {
       console.error("[ext-channels] Failed to parse WS message:", err);
     }
@@ -182,7 +234,7 @@ export async function openWebSocketChannelSession(
         setState("open");
         resolve();
       });
-      ws.on("message", (data: unknown) => handleRawMessage(data));
+      ws.on("message", (data: unknown, isBinary?: boolean) => handleRawMessage(data, Boolean(isBinary)));
       ws.on("close", () => setState("closed"));
       ws.on("error", (err: Error) => {
         setState("error", err.message);
@@ -204,7 +256,11 @@ export async function openWebSocketChannelSession(
     mediaStream: null,
     send(payload: unknown) {
       if (ws.readyState !== 1) return;
-      ws.send(JSON.stringify(payload));
+      if (payload instanceof Uint8Array || payload instanceof ArrayBuffer) {
+        ws.send(payload);
+      } else {
+        ws.send(JSON.stringify(payload));
+      }
       stats.messagesOut += 1;
     },
     emitLocal(payload: unknown, sender: "model" | "host") {

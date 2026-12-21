@@ -35,6 +35,10 @@ export const ChannelDescriptorSchema = z.object({
   appUri: z.string().optional(),
   /** Optional default params for `channels/open`. */
   defaultParams: z.record(z.string(), z.unknown()).optional(),
+  /** Optional JSON Schema describing messages the Host/client may send over this channel. */
+  clientMessageSchema: z.record(z.string(), z.unknown()).optional(),
+  /** Optional JSON Schema describing messages the Server emits over this channel. */
+  serverMessageSchema: z.record(z.string(), z.unknown()).optional(),
   /** Hints for the Host's Model Bridge (sampling rate, triggers, summary). */
   modelHints: z
     .object({
@@ -152,6 +156,7 @@ export type HostToAppChannelMessage =
       type: "channel/data";
       sessionId: string;
       payload: unknown;
+      isBinary?: boolean;
       sender: "server" | "model" | "host";
       timestamp: number;
     }

@@ -10,7 +10,7 @@ import type { ChannelConnectionState } from "./protocol.js";
 export interface UseAppChannelOptions {
   onData?: (
     payload: unknown,
-    meta: { sender: "server" | "model" | "host"; timestamp: number },
+    meta: { sender: "server" | "model" | "host"; timestamp: number; isBinary?: boolean },
   ) => void;
   onVideoFrame?: (frame: AppChannelVideoFrame) => void;
 }

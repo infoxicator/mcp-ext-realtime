@@ -36,6 +36,7 @@ import {
   type WireLogEntry,
 } from "./mcp-client";
 import {
+  extractSchemaMessageTypes,
   LiveModelBridge,
   type ModelFeedEntry,
   type ModelProviderKind,
@@ -346,8 +347,8 @@ export function App() {
         setChannelState(session.state);
         session.onStateChange((next) => setChannelState(next));
 
-        // Dual Fan-Out: attach the exact same Host-Owned session to the Live Model Bridge!
-        modelBridgeRef.current?.attachSession(session);
+        // Dual Fan-Out: attach the exact same Host-Owned session + discovered schema to the Live Model Bridge!
+        modelBridgeRef.current?.attachSession(session, descriptor);
       } catch (err) {
         setChannelState("error");
         setModelFeed((prev) => [
@@ -588,6 +589,34 @@ export function App() {
                     <code>{ch.id}</code>
                     {ch.appUri && <code>{ch.appUri}</code>}
                   </div>
+                  {(ch.clientMessageSchema || ch.serverMessageSchema) && (
+                    <details className="schema-details">
+                      <summary>
+                        Channel Schemas ({extractSchemaMessageTypes(ch.clientMessageSchema).length} client /{" "}
+                        {extractSchemaMessageTypes(ch.serverMessageSchema).length} server ops)
+                      </summary>
+                      {ch.clientMessageSchema && (
+                        <div className="schema-block">
+                          <div className="small muted">Client → Server ops:</div>
+                          <div className="schema-tags">
+                            {extractSchemaMessageTypes(ch.clientMessageSchema).map((op) => (
+                              <code key={op}>{op}</code>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {ch.serverMessageSchema && (
+                        <div className="schema-block">
+                          <div className="small muted">Server → Host events:</div>
+                          <div className="schema-tags">
+                            {extractSchemaMessageTypes(ch.serverMessageSchema).map((op) => (
+                              <code key={op}>{op}</code>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </details>
+                  )}
                   <div className="btn-row">
                     {ch.transports.map((t: "websocket" | "webrtc") => (
                       <button
@@ -711,8 +740,9 @@ export function App() {
               <option value="openai-astra-webrtc">
                 GPT-6.3 Astra WebRTC {envProviders.openaiConfigured ? "(Env Key Ready)" : "(Key Needed)"}
               </option>
-              <option value="gemini-live">
-                Gemini Live Vision {envProviders.geminiConfigured ? "(Env Key Ready)" : "(Key Needed)"}
+              <option value="gemini-vision-http">
+                Gemini Vision (1-frame HTTP fallback){" "}
+                {envProviders.geminiConfigured ? "(Env Key Ready)" : "(Key Needed)"}
               </option>
             </select>
 
@@ -775,6 +805,17 @@ export function App() {
               }
             >
               Pan left + spotlight
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={() =>
+                modelBridgeRef.current?.sendUserPrompt(
+                  "Add a Redis cache and Postgres database and connect them to the API.",
+                )
+              }
+            >
+              + Cache &amp; DB
             </button>
             <button
               type="button"

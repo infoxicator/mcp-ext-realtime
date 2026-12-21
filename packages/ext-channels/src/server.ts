@@ -31,7 +31,11 @@ export interface WebSocketChannelContext {
   channelId: string;
   params: Record<string, unknown>;
   socket: WebSocket;
-  /** Sends a JSON-serializable payload over the host-owned WebSocket. */
+  /**
+   * Sends a message over the host-owned WebSocket.
+   * `Uint8Array` / `ArrayBuffer` / `Buffer` payloads are sent as raw binary frames;
+   * all other values are JSON-serialized as text frames.
+   */
   send: (payload: unknown) => void;
   /** Closes the WebSocket session cleanly. */
   close: (code?: number, reason?: string) => void;
@@ -46,8 +50,12 @@ export interface WebSocketChannelHandlers {
   }) => Promise<Record<string, unknown> | void> | Record<string, unknown> | void;
   /** Called once the Host upgrades the WebSocket with a valid single-use ticket. */
   onConnect: (ctx: WebSocketChannelContext) => void | Promise<void>;
-  /** Called for each parsed JSON message received from the Host (iframe or model). */
-  onMessage?: (ctx: WebSocketChannelContext, payload: unknown) => void | Promise<void>;
+  /** Called for each message (parsed JSON or raw binary `Uint8Array`) received from the Host. */
+  onMessage?: (
+    ctx: WebSocketChannelContext,
+    payload: unknown,
+    meta: { isBinary: boolean },
+  ) => void | Promise<void>;
   /** Called when the WebSocket disconnects or `channels/close` is invoked. */
   onClose?: (ctx: WebSocketChannelContext) => void | Promise<void>;
 }
@@ -309,7 +317,12 @@ export class ChannelRegistry {
       params: pending.params,
       socket,
       send: (payload: unknown) => {
-        if (socket.readyState === socket.OPEN) {
+        if (socket.readyState !== socket.OPEN) return;
+        if (payload instanceof Uint8Array || Buffer.isBuffer(payload)) {
+          socket.send(payload, { binary: true });
+        } else if (payload instanceof ArrayBuffer) {
+          socket.send(new Uint8Array(payload), { binary: true });
+        } else {
           socket.send(JSON.stringify(payload));
         }
       },
@@ -339,11 +352,32 @@ export class ChannelRegistry {
       },
     });
 
-    socket.on("message", async (raw) => {
+    socket.on("message", async (raw, isBinary) => {
       try {
-        const text = typeof raw === "string" ? raw : raw.toString("utf8");
+        if (isBinary) {
+          let bytes: Uint8Array;
+          if (raw instanceof Uint8Array) {
+            bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+          } else if (raw instanceof ArrayBuffer) {
+            bytes = new Uint8Array(raw);
+          } else if (Array.isArray(raw)) {
+            const combined = Buffer.concat(raw);
+            bytes = new Uint8Array(combined.buffer, combined.byteOffset, combined.byteLength);
+          } else {
+            bytes = new Uint8Array(Buffer.from(String(raw)));
+          }
+          await handler.onMessage?.(ctx, bytes, { isBinary: true });
+          return;
+        }
+
+        const text =
+          typeof raw === "string"
+            ? raw
+            : Array.isArray(raw)
+              ? Buffer.concat(raw).toString("utf8")
+              : Buffer.from(raw as ArrayBuffer).toString("utf8");
         const parsed = JSON.parse(text);
-        await handler.onMessage?.(ctx, parsed);
+        await handler.onMessage?.(ctx, parsed, { isBinary: false });
       } catch (err) {
         console.error(`[ext-channels] WS message error (${pending.channelId}):`, err);
       }

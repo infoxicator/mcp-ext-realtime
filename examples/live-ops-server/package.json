@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Demo 3 (WebSocket): Real-time Ops Console & Telemetry Bus (upgrading ext-apps system-monitor-server from polling to Host-Owned WS with instant human/agent Ctrl-C & E-STOP).",
   "scripts": {
-    "build:ui": "INPUT=mcp-app.html vite build",
+    "build:ui": "NODE_ENV=production INPUT=mcp-app.html vite build",
     "build:server": "tsc -p tsconfig.server.json",
     "build": "pnpm run build:ui && pnpm run build:server",
     "typecheck": "tsc --noEmit",

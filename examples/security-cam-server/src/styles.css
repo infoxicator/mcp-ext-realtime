@@ -1,0 +1,183 @@
+:root {
+  font-family: "Inter", system-ui, sans-serif;
+  color-scheme: dark;
+  color: #edf1ee;
+  background: #111619;
+  font-synthesis: none;
+  --surface: #191f23;
+  --line: #313b40;
+  --muted: #a6b2b8;
+  --teal: #83dfb8;
+  --amber: #fce29a;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; min-width: 260px; }
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: inherit;
+  background: #222a2e;
+  font: inherit;
+  font-size: .78rem;
+  cursor: pointer;
+}
+
+button:hover:enabled { background: #303d42; border-color: #74898b; }
+button:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+button:disabled { cursor: default; opacity: .48; }
+
+.camera-monitor { max-width: 1140px; margin: 0 auto; padding: clamp(12px, 3vw, 24px); }
+
+.header, .camera-title, .connection, .feed-stats, .sandbox {
+  display: flex;
+  align-items: center;
+}
+
+.header { justify-content: space-between; gap: 12px; margin-bottom: 17px; }
+.camera-title { gap: 11px; min-width: 0; }
+.camera-icon {
+  display: grid;
+  flex: 0 0 43px;
+  place-items: center;
+  height: 43px;
+  border: 1px solid #36594f;
+  border-radius: 10px;
+  background: #1b302b;
+  color: var(--teal);
+}
+
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.12rem, 3vw, 1.55rem); font-weight: 670; letter-spacing: -.035em; }
+h2 { font-size: .9rem; font-weight: 650; margin-bottom: 11px; }
+
+.camera-id, .connection, .feed-stats, .ptz-values, .actor-label, .recording {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+
+.camera-id { margin-top: 2px; font-size: .71rem; color: var(--muted); }
+.connection {
+  gap: 7px;
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  color: var(--muted);
+  font-size: .72rem;
+}
+
+.indicator { flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.is-live, .test-pass { color: var(--teal); }
+.is-live { border-color: #36594f; background: #1a2b26; }
+
+.monitor-grid { display: grid; grid-template-columns: minmax(0, 1fr) 218px; gap: 14px; align-items: start; }
+
+.feed, .controls {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.viewport {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #0c1113;
+}
+
+canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+.waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  background: #0c1113;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.feed-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; gap: 12px; }
+
+.recording, .spotlight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background: #111619ee;
+  color: #ffa5a2;
+  font-size: .7rem;
+}
+
+.spotlight { margin-left: auto; color: var(--amber); }
+.crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #fff; opacity: .8; filter: drop-shadow(0 0 2px #101514); }
+.anomaly {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  padding: 6px 9px;
+  border: 1px solid #d3a658;
+  border-radius: 5px;
+  background: #352718ee;
+  color: var(--amber);
+  font-size: .82rem;
+  font-weight: 650;
+}
+
+.feed-stats { flex-wrap: wrap; gap: 12px; padding: 9px 12px; color: var(--muted); font-size: .72rem; }
+.feed-stats span:first-child { color: #d2dcd6; }
+.actors { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
+.action { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; min-width: 0; padding: 9px 11px; font-size: .75rem; color: var(--muted); overflow-wrap: anywhere; }
+.action + .action { border-left: 1px solid var(--line); }
+.actor-label { padding: 3px 5px; border-radius: 4px; color: #c1def8; background: #263846; font-size: .67rem; font-weight: 650; }
+.model .actor-label { color: #e2cdf8; background: #352a47; }
+
+.control-section { padding: 13px; }
+.control-section + .control-section { border-top: 1px solid var(--line); }
+.ptz-pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.ptz-pad .up { grid-area: 1 / 2; }
+.ptz-pad .left { grid-area: 2 / 1; }
+.ptz-pad .reset { grid-area: 2 / 2; }
+.ptz-pad .right { grid-area: 2 / 3; }
+.ptz-pad .down { grid-area: 3 / 2; }
+.ptz-pad .zoom_out { grid-area: 3 / 1; }
+.ptz-pad .zoom_in { grid-area: 3 / 3; }
+.ptz-values { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px; margin: 9px 0 12px; font-size: .66rem; color: var(--muted); }
+.ptz-values strong { color: #e0e9e4; font-weight: 600; }
+
+.spotlight-toggle { width: 100%; padding: 0 9px; justify-content: start; }
+.spotlight-toggle[aria-pressed="true"] { color: var(--amber); border-color: #917344; }
+.toggle-state { margin-left: auto; font-size: .71rem; }
+.scene-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.scene-buttons button { padding: 4px 3px; }
+.scene-buttons button:last-child { grid-column: 1 / -1; }
+
+.sandbox { flex-wrap: wrap; gap: 7px 12px; margin-top: 13px; font-size: .75rem; color: var(--muted); }
+.sandbox button { padding: 6px 9px; flex-wrap: wrap; gap: 5px; }
+.sandbox svg { color: var(--teal); }
+.error { color: #ffa5a2; }
+.feed .error { padding: 0 12px 8px; font-size: .78rem; }
+
+@media (max-width: 620px) {
+  .monitor-grid { grid-template-columns: 1fr; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; }
+  .control-section + .control-section { border-top: 0; border-left: 1px solid var(--line); }
+}
+
+@media (max-width: 360px) {
+  .controls { grid-template-columns: 1fr; }
+  .control-section + .control-section { border-left: 0; border-top: 1px solid var(--line); }
+  .actors { grid-template-columns: 1fr; }
+  .action + .action { border-left: 0; border-top: 1px solid var(--line); }
+}

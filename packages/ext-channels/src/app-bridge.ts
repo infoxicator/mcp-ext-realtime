@@ -76,6 +76,7 @@ export class IframeChannelRelay {
           type: "channel/data",
           sessionId: this.session.sessionId,
           payload,
+          isBinary: meta.isBinary,
           sender: meta.sender,
           timestamp: meta.timestamp,
         });
@@ -235,7 +236,10 @@ export class AppChannelClient {
   private readonly attachListeners = new Set<(info: AppChannelAttachedInfo) => void>();
   private readonly stateListeners = new Set<(state: ChannelConnectionState, error?: string) => void>();
   private readonly dataListeners = new Set<
-    (payload: unknown, meta: { sender: "server" | "model" | "host"; timestamp: number }) => void
+    (
+      payload: unknown,
+      meta: { sender: "server" | "model" | "host"; timestamp: number; isBinary?: boolean },
+    ) => void
   >();
   private readonly frameListeners = new Set<(frame: AppChannelVideoFrame) => void>();
   private readonly boundHandler: (ev: MessageEvent) => void;
@@ -258,7 +262,7 @@ export class AppChannelClient {
         for (const cb of this.stateListeners) cb(msg.state, msg.error);
       } else if (msg.type === "channel/data") {
         for (const cb of this.dataListeners) {
-          cb(msg.payload, { sender: msg.sender, timestamp: msg.timestamp });
+          cb(msg.payload, { sender: msg.sender, timestamp: msg.timestamp, isBinary: msg.isBinary });
         }
       } else if (msg.type === "channel/video-frame") {
         if (this.frameListeners.size === 0) {
@@ -317,7 +321,10 @@ export class AppChannelClient {
   }
 
   onData(
-    cb: (payload: unknown, meta: { sender: "server" | "model" | "host"; timestamp: number }) => void,
+    cb: (
+      payload: unknown,
+      meta: { sender: "server" | "model" | "host"; timestamp: number; isBinary?: boolean },
+    ) => void,
   ): () => void {
     this.dataListeners.add(cb);
     return () => this.dataListeners.delete(cb);

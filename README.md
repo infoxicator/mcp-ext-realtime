@@ -45,7 +45,14 @@ Open **http://localhost:8080** in your browser.
 - `GEMINI_API_KEY` — enables **Gemini Live / Vision** frame analysis
 - Without any keys, **Mock Astra (Zero-Key Local)** runs all demos immediately.
 
-### Headless CLI Check
+### Headless CLI Check (WebSocket + WebRTC)
 ```bash
-pnpm cli --url http://localhost:3103/mcp
+# Demo 1 (WebRTC VP8 video + DataChannel PTZ/flag commands, zero browser UI):
+pnpm cli --url http://localhost:3101/mcp --send '{"type":"ptz:move","direction":"left","actor":"model"}' --duration 4
+
+# Demo 2 (WebSocket shared whiteboard room — pure server, agent ops from client/host):
+pnpm cli --url http://localhost:3102/mcp --channel collab-canvas --send '{"type":"cursor:move","actor":"agent","x":420,"y":180}' --duration 3
+
+# Demo 3 (WebSocket 20Hz live telemetry + process interrupts):
+pnpm cli --url http://localhost:3103/mcp --channel ops-telemetry --duration 3
 ```
