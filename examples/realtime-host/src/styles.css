@@ -175,6 +175,13 @@ pre {
 .status-dot.error { background: var(--danger); }
 
 .popover-anchor { position: relative; }
+.topbar-actions {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.new-chat-button { padding-inline: 8px; }
 .settings-anchor { justify-self: end; }
 .settings-trigger { padding-inline: 8px; }
 .mode-label { font-weight: 620; }
@@ -475,6 +482,58 @@ pre {
 .send-button:disabled { color: var(--muted); background: var(--hover); opacity: 1; }
 
 .composer-actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.composer-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.model-anchor { min-width: 0; }
+.model-trigger {
+  max-width: 220px;
+  padding-inline: 8px;
+  border-color: var(--border);
+  background: var(--raised);
+  color: var(--text);
+}
+.model-trigger:not(:disabled):hover { background: var(--hover); }
+.model-trigger-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-popover {
+  left: 0;
+  bottom: calc(100% + 13px);
+  width: min(300px, calc(100vw - 40px));
+  max-height: min(440px, 60dvh);
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+}
+.model-popover h2 { padding: 3px 6px 2px; font-size: 12px; color: var(--muted); }
+.model-option-list { display: grid; gap: 2px; }
+.model-option { min-height: 40px; padding: 6px 8px; }
+.model-option.selected { background: var(--raised); }
+.model-presets {
+  display: grid;
+  gap: 6px;
+  padding: 8px 6px 2px;
+  border-top: 1px solid var(--border);
+}
+.model-presets-label { font-size: 11px; font-weight: 600; color: var(--muted); }
+.preset-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.preset-chip {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.preset-chip:hover { color: var(--text); background: var(--hover); }
+.preset-chip.active {
+  color: var(--text);
+  background: #212639;
+  border-color: rgba(164, 180, 255, 0.35);
+}
+.model-key-cta { width: 100%; }
 .call-controls { display: flex; align-items: center; gap: 4px; }
 .call-button {
   min-height: 32px;

@@ -20,6 +20,8 @@ import {
   PhoneOff,
   Radio,
   Settings2,
+  Sparkles,
+  SquarePen,
   Video,
   X,
 } from "lucide-react";
@@ -45,7 +47,7 @@ import {
 import { agentProviders } from "./agent-protocol";
 import { mergeModelFeed, ModelFeed } from "./ModelFeed";
 import { McpInspector, type CspProofState, type ToolResult } from "./McpInspector";
-import { modelLabels, ModelSettings } from "./ModelSettings";
+import { activeModelLabel, modelLabels, ModelSettings, providerModelPresets } from "./ModelSettings";
 import { Popover } from "./Popover";
 
 const PROXY_READY_METHOD: McpUiSandboxProxyReadyNotification["method"] =
@@ -63,14 +65,16 @@ type View = "chat" | "mcp-client";
 
 export function App() {
   const [view, setView] = useState<View>("chat");
-  const [openPopover, setOpenPopover] = useState<"settings" | "call-key" | "feeds" | null>(null);
+  const [openPopover, setOpenPopover] = useState<"settings" | "call-key" | "feeds" | "model" | null>(null);
   const closePopover = useCallback(() => setOpenPopover(null), []);
   const settingsOpen = openPopover === "settings" || openPopover === "call-key";
   const feedsOpen = openPopover === "feeds";
+  const modelPickerOpen = openPopover === "model";
   const [stageCollapsed, setStageCollapsed] = useState(false);
   const [inspectorError, setInspectorError] = useState<string | null>(null);
   const [toolResult, setToolResult] = useState<ToolResult | null>(null);
   const feedsButtonRef = useRef<HTMLButtonElement>(null);
+  const modelButtonRef = useRef<HTMLButtonElement>(null);
 
   const [sandboxOrigin, setSandboxOrigin] = useState("http://localhost:8081");
   const [serverUrls, setServerUrls] = useState<string[]>([]);
@@ -92,10 +96,20 @@ export function App() {
 
   const [provider, setProvider] = useState<ModelProviderKind>("mock-astra");
   const [modelSettings, setModelSettings] = useState<Partial<Record<ModelProviderKind, { apiKey: string; model: string }>>>({});
-  const keyProvider = provider === "mock-astra" ? "openai-astra-webrtc" : provider;
-  const { apiKey, model } = modelSettings[keyProvider] ?? { apiKey: "", model: "" };
+  const keyProvider = provider === "mock-astra" ? "openai-agent" : provider;
+  const resolveApiKey = useCallback((target: ModelProviderKind): string => {
+    const direct = modelSettings[target]?.apiKey;
+    if (direct !== undefined && direct !== "") return direct;
+    if (target === "openai-astra-webrtc") return modelSettings["openai-agent"]?.apiKey ?? "";
+    if (target === "openai-agent") return modelSettings["openai-astra-webrtc"]?.apiKey ?? "";
+    if (target === "gemini-live-ws") return modelSettings["gemini-agent"]?.apiKey ?? "";
+    if (target === "gemini-agent") return modelSettings["gemini-live-ws"]?.apiKey ?? "";
+    return "";
+  }, [modelSettings]);
+  const apiKey = resolveApiKey(keyProvider);
+  const model = modelSettings[provider]?.model ?? "";
   const astraSettings = modelSettings["openai-astra-webrtc"];
-  const astraKeyInput = astraSettings?.apiKey ?? modelSettings["openai-agent"]?.apiKey ?? "";
+  const astraKeyInput = resolveApiKey("openai-astra-webrtc");
   const astraKey = astraKeyInput.trim();
   const [enableMic, setEnableMic] = useState(true);
   const [micMuted, setMicMuted] = useState(false);
@@ -614,10 +628,27 @@ export function App() {
   const showModelStatus = modelStatus !== "Ready" && !modelStatus.startsWith("Watching ") &&
     modelStatus !== "Live call · Speak to Astra";
 
+  const handleNewChat = useCallback(() => {
+    modelBridgeRef.current?.clearChat(true);
+    setModelFeed([]);
+    setPromptInput("");
+  }, []);
+
   const selectView = (nextView: View) => {
     closePopover();
     setView(nextView);
   };
+
+  const showAstraCallControl = provider === "openai-astra-webrtc" || callLocked;
+  const composerPlaceholder = provider === "openai-astra-webrtc"
+    ? "Ask Astra or type a message…"
+    : `Message ${modelLabels[provider].short}…`;
+  const activePresets = providerModelPresets[provider] ?? [];
+  const providerHasKey = useCallback((target: ModelProviderKind) => {
+    const prov = modelModes[target].provider;
+    if (!prov) return true;
+    return Boolean(resolveApiKey(target).trim() || envProviders[`${prov}Configured`]);
+  }, [envProviders, resolveApiKey]);
 
   return (
     <div className="app-shell">
@@ -632,41 +663,52 @@ export function App() {
           <button type="button" aria-controls="mcp-client-view" aria-pressed={view === "mcp-client"} onClick={() => selectView("mcp-client")}>MCP Client</button>
         </nav>
 
-        <div className="popover-anchor settings-anchor">
-          <button type="button" className="button quiet settings-trigger" aria-label={`Settings · ${modelLabels[provider].short}`}
-            aria-controls="model-settings" aria-haspopup="dialog" aria-expanded={settingsOpen}
-            onClick={() => setOpenPopover(settingsOpen ? null : "settings")}
-          >
-            <Settings2 size={16} aria-hidden="true" />
-            <span className="mode-label">{modelLabels[provider].short}</span>
-            {(selectedKey.trim() || settingsServerKeyReady) && <span className="status-dot online" aria-hidden="true" />}
-          </button>
-
-          {settingsOpen && (
-            <Popover key={openPopover} id="model-settings" label="Model settings" className="settings-popover" onDismiss={closePopover}>
-              <ModelSettings
-                provider={provider}
-                apiKey={selectedKey}
-                apiKeyLabel={apiKeyLabel}
-                model={model}
-                serverKeyReady={settingsServerKeyReady}
-                callLocked={callLocked}
-                missingCallKey={openPopover === "call-key" && provider === "openai-astra-webrtc" && !astraKey}
-                enableMic={enableMic}
-                autoReact={autoReact}
-                onProviderChange={setProvider}
-                onKeyChange={(value) => setModelSettings((prev) => ({ ...prev, [keyProvider]: { apiKey: value, model } }))}
-                onModelChange={(value) => setModelSettings((prev) => ({ ...prev, [provider]: { apiKey: selectedKey, model: value } }))}
-                onActivateLive={() => modelBridgeRef.current?.activateLive()}
-                onEnableMicChange={setEnableMic}
-                onAutoReactChange={setAutoReact}
-                onClearChat={() => {
-                  modelBridgeRef.current?.clearChat(true);
-                  setModelFeed([]);
-                }}
-              />
-            </Popover>
+        <div className="topbar-actions">
+          {view === "chat" && (
+            <button
+              type="button"
+              className="button quiet new-chat-button"
+              onClick={handleNewChat}
+              disabled={modelFeed.length === 0 && !promptInput.trim()}
+              title="Start a new chat"
+            >
+              <SquarePen size={15} aria-hidden="true" />
+              <span>New chat</span>
+            </button>
           )}
+          <div className="popover-anchor settings-anchor">
+            <button type="button" className="button quiet settings-trigger" aria-label={`Settings · ${modelLabels[provider].short}`}
+              aria-controls="model-settings" aria-haspopup="dialog" aria-expanded={settingsOpen}
+              onClick={() => setOpenPopover(settingsOpen ? null : "settings")}
+            >
+              <Settings2 size={16} aria-hidden="true" />
+              <span className="mode-label">Settings</span>
+              {(selectedKey.trim() || settingsServerKeyReady) && <span className="status-dot online" aria-hidden="true" />}
+            </button>
+
+            {settingsOpen && (
+              <Popover key={openPopover} id="model-settings" label="Model settings" className="settings-popover" onDismiss={closePopover}>
+                <ModelSettings
+                  provider={provider}
+                  apiKey={selectedKey}
+                  apiKeyLabel={apiKeyLabel}
+                  model={model}
+                  serverKeyReady={settingsServerKeyReady}
+                  callLocked={callLocked}
+                  missingCallKey={openPopover === "call-key" && provider === "openai-astra-webrtc" && !astraKey}
+                  enableMic={enableMic}
+                  autoReact={autoReact}
+                  onProviderChange={setProvider}
+                  onKeyChange={(value) => setModelSettings((prev) => ({ ...prev, [keyProvider]: { apiKey: value, model: prev[keyProvider]?.model ?? "" } }))}
+                  onModelChange={(value) => setModelSettings((prev) => ({ ...prev, [provider]: { apiKey: prev[provider]?.apiKey ?? selectedKey, model: value } }))}
+                  onActivateLive={() => modelBridgeRef.current?.activateLive()}
+                  onEnableMicChange={setEnableMic}
+                  onAutoReactChange={setAutoReact}
+                  onClearChat={handleNewChat}
+                />
+              </Popover>
+            )}
+          </div>
         </div>
       </header>
 
@@ -738,7 +780,7 @@ export function App() {
             <ModelFeed entries={modelFeed} visible={view === "chat"} emptyTitle={callState === "live" ? "You’re on a call" : "Start a conversation"}
               emptyMessage={callState === "live"
                 ? (enableMic ? "Speak to Astra or type a message." : "Type a message to Astra.")
-                : "Start a call, attach a feed, or type a message."}
+                : "Attach a feed, choose a model, or type a message."}
             />
 
             <div className="composer-dock">
@@ -746,24 +788,115 @@ export function App() {
               <form className="composer" onSubmit={handlePromptSubmit}>
                 <div className="composer-input">
                   <input value={promptInput} onChange={(event) => setPromptInput(event.target.value)}
-                    aria-label="Message" placeholder="Ask Astra or type a message…" />
+                    aria-label="Message" placeholder={composerPlaceholder} />
                   <button type="submit" className="button send-button" aria-label="Send message" title="Send message" disabled={!promptInput.trim()}>
                     <ArrowUp size={18} aria-hidden="true" />
                   </button>
                 </div>
                 <div className="composer-actions">
-                  <div className="call-controls">
-                    <button type="button" className={`button call-button ${callLocked ? "end" : "start"}`}
-                      disabled={callState === "ending"} onClick={handleToggleLiveCall}>
-                      {callLocked ? <PhoneOff size={15} /> : <Phone size={15} />}
-                      <span>{callLabel}</span>
-                    </button>
-                    {callState === "live" && enableMic && (
-                      <button type="button" className={`button icon-button quiet ${micMuted ? "mic-muted" : ""}`}
-                        onClick={handleToggleMicMute} aria-pressed={micMuted}
-                        aria-label="Mute microphone" title={micMuted ? "Unmute microphone" : "Mute microphone"}>
-                        {micMuted ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+                  <div className="composer-left">
+                    <div className="popover-anchor model-anchor">
+                      <button
+                        type="button"
+                        ref={modelButtonRef}
+                        className="button quiet model-trigger"
+                        disabled={callLocked}
+                        aria-controls="model-picker"
+                        aria-haspopup="dialog"
+                        aria-expanded={modelPickerOpen}
+                        onClick={() => setOpenPopover(modelPickerOpen ? null : "model")}
+                      >
+                        <Sparkles size={14} aria-hidden="true" />
+                        <span className="model-trigger-label">{activeModelLabel(provider, model)}</span>
+                        <span className={`status-dot ${providerHasKey(provider) ? "online" : ""}`} aria-hidden="true" />
+                        <ChevronDown size={13} aria-hidden="true" />
                       </button>
+                      {modelPickerOpen && (
+                        <Popover id="model-picker" label="Choose model" className="model-popover" onDismiss={closePopover}>
+                          <h2>Model</h2>
+                          <div className="model-option-list">
+                            {(Object.keys(modelLabels) as ModelProviderKind[]).map((id) => {
+                              const selected = provider === id;
+                              const ready = providerHasKey(id);
+                              return (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  className={`feed-option model-option ${selected ? "selected" : ""}`}
+                                  onClick={() => {
+                                    setProvider(id);
+                                    if (!ready) setOpenPopover("settings");
+                                  }}
+                                >
+                                  <span>
+                                    <strong>{modelLabels[id].full}</strong>
+                                    <small>
+                                      {modelLabels[id].vision}
+                                      {modelModes[id].provider && !ready ? " · Needs API key" : ""}
+                                    </small>
+                                  </span>
+                                  {selected && <Check size={15} className="feed-check" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {activePresets.length > 0 && (
+                            <div className="model-presets">
+                              <span className="model-presets-label">
+                                {provider === "openai-astra-webrtc" ? "Delegation model" : "Model ID"}
+                              </span>
+                              <div className="preset-chips">
+                                {activePresets.map((preset) => {
+                                  const activePreset = (model.trim() || modelModes[provider].model) === preset;
+                                  return (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      className={`preset-chip ${activePreset ? "active" : ""}`}
+                                      onClick={() => {
+                                        setModelSettings((prev) => ({
+                                          ...prev,
+                                          [provider]: { apiKey: prev[provider]?.apiKey ?? selectedKey, model: preset },
+                                        }));
+                                        closePopover();
+                                        modelButtonRef.current?.focus();
+                                      }}
+                                    >
+                                      {preset}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                          {modelModes[provider].provider && !providerHasKey(provider) && (
+                            <button
+                              type="button"
+                              className="button secondary model-key-cta"
+                              onClick={() => setOpenPopover("settings")}
+                            >
+                              Add {agentProviders[modelModes[provider].provider].label} API key…
+                            </button>
+                          )}
+                        </Popover>
+                      )}
+                    </div>
+
+                    {showAstraCallControl && (
+                      <div className="call-controls">
+                        <button type="button" className={`button call-button ${callLocked ? "end" : "start"}`}
+                          disabled={callState === "ending"} onClick={handleToggleLiveCall}>
+                          {callLocked ? <PhoneOff size={15} /> : <Phone size={15} />}
+                          <span>{callLabel}</span>
+                        </button>
+                        {callState === "live" && enableMic && (
+                          <button type="button" className={`button icon-button quiet ${micMuted ? "mic-muted" : ""}`}
+                            onClick={handleToggleMicMute} aria-pressed={micMuted}
+                            aria-label="Mute microphone" title={micMuted ? "Unmute microphone" : "Mute microphone"}>
+                            {micMuted ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                   <div className="popover-anchor feeds-anchor">

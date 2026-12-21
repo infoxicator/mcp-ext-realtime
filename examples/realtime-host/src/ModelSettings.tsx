@@ -1,13 +1,28 @@
 import { modelModes, type ModelProviderKind } from "./model-bridge";
 
 export const modelLabels = {
-  "openai-astra-webrtc": { full: "GPT-6.3 Astra WebRTC", short: "Astra Live" },
-  "openai-agent": { full: "OpenAI Agent", short: "OpenAI" },
-  "anthropic-agent": { full: "Anthropic Claude Agent", short: "Claude" },
-  "gemini-agent": { full: "Gemini Agent", short: "Gemini" },
-  "gemini-live-ws": { full: "Gemini Live WebSocket", short: "Gemini Live" },
-  "mock-astra": { full: "Mock Astra", short: "Mock" },
-} satisfies Record<ModelProviderKind, { full: string; short: string }>;
+  "openai-agent": { full: "OpenAI Agent", short: "OpenAI", vision: "Frames + Data", group: "agents" },
+  "anthropic-agent": { full: "Anthropic Claude", short: "Claude", vision: "Frames + Data", group: "agents" },
+  "gemini-agent": { full: "Gemini Agent", short: "Gemini", vision: "Frames + Data", group: "agents" },
+  "gemini-live-ws": { full: "Gemini Live", short: "Gemini Live", vision: "1 fps Video", group: "live" },
+  "openai-astra-webrtc": { full: "GPT-6.3 Astra Live", short: "Astra Live", vision: "Voice + Video", group: "live" },
+  "mock-astra": { full: "Mock (Zero-Key)", short: "Mock", vision: "Data only", group: "local" },
+} satisfies Record<ModelProviderKind, { full: string; short: string; vision: string; group: "agents" | "live" | "local" }>;
+
+export const providerModelPresets: Partial<Record<ModelProviderKind, readonly string[]>> = {
+  "openai-agent": ["gpt-4o", "gpt-4.1", "gpt-4.1-mini", "gpt-5.2"],
+  "anthropic-agent": ["claude-sonnet-4-5", "claude-opus-4-5", "claude-haiku-4-5"],
+  "gemini-agent": ["gemini-2.5-flash", "gemini-2.5-pro"],
+  "gemini-live-ws": ["gemini-4-live"],
+  "openai-astra-webrtc": ["gpt-6.3-astra"],
+};
+
+export function activeModelLabel(provider: ModelProviderKind, customModel: string): string {
+  const short = modelLabels[provider].short;
+  if (provider === "mock-astra") return short;
+  const chosen = customModel.trim() || modelModes[provider].model;
+  return chosen ? `${short} · ${chosen}` : short;
+}
 
 interface ModelSettingsProps {
   provider: ModelProviderKind;
