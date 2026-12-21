@@ -3,13 +3,15 @@ import net from "node:net";
 /**
  * A TCP proxy between one test arm and its server. It counts every byte in both directions
  * (HTTP headers and WebSocket framing included), can add a fixed round-trip delay, and can cut the
- * link to simulate a lost connection. It does not model bandwidth, jitter or packet loss.
+ * link to simulate a lost connection. With a delay, a new connection first waits two round trips, as a
+ * TCP and TLS 1.3 handshake would. It does not model bandwidth, jitter or packet loss.
  */
 export class Link {
   bytesUp = 0;
   bytesDown = 0;
   /** HTTP requests seen, including any the SDK makes by itself. A WebSocket upgrade is one. */
   requests = 0;
+  connections = 0;
   private readonly sockets = new Set<net.Socket>();
   private down = false;
   private constructor(private readonly server: net.Server, readonly rttMs: number) {}
@@ -24,12 +26,14 @@ export class Link {
         link.sockets.add(socket);
         socket.on("close", () => link.sockets.delete(socket));
       };
+      link.connections += 1;
+      const readyAt = performance.now() + 2 * link.rttMs;
       track(client);
       track(upstream);
       link.pipe(client, upstream, (n, chunk) => {
         link.bytesUp += n;
         if (/^(POST|GET|DELETE) \//.test(chunk.toString("latin1", 0, 8))) link.requests += 1;
-      });
+      }, readyAt);
       link.pipe(upstream, client, (n) => { link.bytesDown += n; });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -37,8 +41,8 @@ export class Link {
     return link;
   }
 
-  private pipe(from: net.Socket, to: net.Socket, count: (bytes: number, chunk: Buffer) => void): void {
-    const later = (work: () => void) => (this.rttMs ? setTimeout(work, this.rttMs / 2) : work());
+  private pipe(from: net.Socket, to: net.Socket, count: (bytes: number, chunk: Buffer) => void, readyAt = 0): void {
+    const later = (work: () => void) => (this.rttMs ? setTimeout(work, Math.max(0, readyAt - performance.now()) + this.rttMs / 2) : work());
     from.on("data", (chunk) => {
       count(chunk.length, chunk);
       later(() => { if (!to.destroyed) to.write(chunk); });
@@ -66,8 +70,8 @@ export class Link {
     this.down = false;
   }
 
-  bytes(): { up: number; down: number; requests: number } {
-    return { up: this.bytesUp, down: this.bytesDown, requests: this.requests };
+  bytes(): { up: number; down: number; requests: number; connections: number } {
+    return { up: this.bytesUp, down: this.bytesDown, requests: this.requests, connections: this.connections };
   }
 
   async close(): Promise<void> {

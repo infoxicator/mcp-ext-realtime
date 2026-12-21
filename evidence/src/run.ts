@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { REALTIME_API } from "./realtime-adapter.js";
 import { runAlert, summariseAlert } from "./tasks/alert.js";
 import { runListening, summariseListening } from "./tasks/listening.js";
+import { runLiveState, summariseLiveState } from "./tasks/live-state.js";
 import { runSharedControl, summariseSharedControl } from "./tasks/shared-control.js";
 import { runWatching, summariseWatching } from "./tasks/watching.js";
 import { writeReport } from "./report.js";
@@ -12,6 +13,7 @@ import { writeReport } from "./report.js";
 const tasks = {
   watching: { runs: 3, run: runWatching, summarise: summariseWatching },
   "shared-control": { runs: 5, run: runSharedControl, summarise: summariseSharedControl },
+  "live-state": { runs: 5, run: runLiveState, summarise: summariseLiveState },
   listening: { runs: 5, run: runListening, summarise: summariseListening },
   alert: { runs: 5, run: runAlert, summarise: summariseAlert },
 } as const;
