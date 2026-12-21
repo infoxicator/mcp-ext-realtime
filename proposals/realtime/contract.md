@@ -120,12 +120,14 @@ Rules for hosts:
 
 ## Authorization and lifetime
 
-- The server checks the caller's access to the source on `realtime/open`.
+- The server checks the caller's access to the source on `realtime/open`. `realtime/list` leaves out
+  sources the caller may not open. Opening one returns the same error as an unknown source.
 - Tickets are single-use, expire within 30 seconds, and are bound to the caller, source and
   connection. The host sends the ticket as a WebSocket subprotocol, never in the URL:
   `["mcp.realtime.v1", "ticket.<ticket>"]`. The server selects `mcp.realtime.v1`.
 - `authorizedUntil` is enforced on the open connection for both profiles. At the deadline the server
-  sends `ended` and closes. The host opens again if it wants to continue.
+  sends `ended` and closes. The host opens again if it wants to continue. It is never later than the
+  expiry of the access token that opened the connection.
 - When either side closes the media or socket connection, the server cleans up without waiting for
   `realtime/close`.
 - Ticket and connection records sit behind a store interface. The default is in memory. With a shared

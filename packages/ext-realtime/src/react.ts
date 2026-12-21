@@ -1,96 +1,67 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   RealtimeAppClient,
-  type RealtimeAppInfo,
-  type RealtimeVideoFrame,
   type CspExfilTestResult,
+  type RealtimeAppInfo,
+  type RealtimeAppState,
+  type RealtimeVideoFrame,
 } from "./app-bridge.js";
-import type { RealtimeConnectionState } from "./protocol.js";
+import type { EndReason } from "./protocol.js";
 
 export interface UseRealtimeAppOptions {
-  onData?: (
-    payload: unknown,
-    meta: { sender: "server" | "model" | "host"; timestamp: number; isBinary?: boolean },
-  ) => void;
+  onApp?: (payload: unknown) => void;
+  onBinary?: (bytes: Uint8Array) => void;
   onVideoFrame?: (frame: RealtimeVideoFrame) => void;
 }
 
 export interface UseRealtimeAppReturn {
   attached: RealtimeAppInfo | null;
-  state: RealtimeConnectionState;
-  error?: string;
-  send: (payload: unknown) => void;
+  state: RealtimeAppState;
+  /** Why the server ended the connection, if it said. */
+  ended?: EndReason;
+  sendApp: (payload: unknown) => void;
+  sendBinary: (bytes: Uint8Array) => void;
   runCspExfilTest: () => Promise<CspExfilTestResult>;
   lastCspTest: CspExfilTestResult | null;
 }
 
-/**
- * React hook for sandboxed MCP Apps (`SEP-1865`) to consume a Host-Owned Realtime Connection
- * over `AppBridge` while maintaining `connect-src 'none'`.
- */
+/** Connects a sandboxed MCP App (`SEP-1865`, `connect-src 'none'`) to the connection its host owns. */
 export function useRealtimeApp(options: UseRealtimeAppOptions = {}): UseRealtimeAppReturn {
   const clientRef = useRef<RealtimeAppClient | null>(null);
-  const onDataRef = useRef(options.onData);
-  const onVideoFrameRef = useRef(options.onVideoFrame);
-  onDataRef.current = options.onData;
-  onVideoFrameRef.current = options.onVideoFrame;
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
 
   const [attached, setAttached] = useState<RealtimeAppInfo | null>(null);
-  const [state, setState] = useState<RealtimeConnectionState>("idle");
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [{ state, ended }, setState] = useState<{ state: RealtimeAppState; ended?: EndReason }>({ state: "idle" });
   const [lastCspTest, setLastCspTest] = useState<CspExfilTestResult | null>(null);
 
   useEffect(() => {
     const client = new RealtimeAppClient();
     clientRef.current = client;
-
-    const u1 = client.onAttach((info) => setAttached(info));
-    const u2 = client.onStateChange((nextState, nextError) => {
-      setState(nextState);
-      setError(nextError);
+    client.onAttach(setAttached);
+    client.onStateChange((state, ended) => setState({ state, ended }));
+    client.onApp((payload) => optionsRef.current.onApp?.(payload));
+    client.onBinary((bytes) => optionsRef.current.onBinary?.(bytes));
+    client.onVideoFrame((frame) => {
+      if (optionsRef.current.onVideoFrame) optionsRef.current.onVideoFrame(frame);
+      else frame.frame.close();
     });
-    const u3 = client.onData((payload, meta) => {
-      onDataRef.current?.(payload, meta);
-    });
-    const u4 = client.onVideoFrame((frame) => {
-      if (onVideoFrameRef.current) {
-        onVideoFrameRef.current(frame);
-      } else {
-        frame.frame.close();
-      }
-    });
-
     return () => {
-      u1();
-      u2();
-      u3();
-      u4();
       client.dispose();
       clientRef.current = null;
     };
   }, []);
 
-  const send = useCallback((payload: unknown) => {
-    clientRef.current?.send(payload);
-  }, []);
+  const sendApp = useCallback((payload: unknown) => clientRef.current?.sendApp(payload), []);
+  const sendBinary = useCallback((bytes: Uint8Array) => clientRef.current?.sendBinary(bytes), []);
 
   const runCspExfilTest = useCallback(async () => {
-    const res = (await clientRef.current?.runCspExfilTest()) ?? {
-      blocked: false,
-      fetchBlocked: false,
-      wsBlocked: false,
-      detail: "Source client not ready",
+    const result = (await clientRef.current?.runCspExfilTest()) ?? {
+      blocked: false, fetchBlocked: false, wsBlocked: false, detail: "Realtime client not ready",
     };
-    setLastCspTest(res);
-    return res;
+    setLastCspTest(result);
+    return result;
   }, []);
 
-  return {
-    attached,
-    state,
-    error,
-    send,
-    runCspExfilTest,
-    lastCspTest,
-  };
+  return { attached, state, ended, sendApp, sendBinary, runCspExfilTest, lastCspTest };
 }

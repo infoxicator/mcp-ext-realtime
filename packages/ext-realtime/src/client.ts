@@ -1,503 +1,340 @@
 import type { Client, ClientExtension } from "@modelcontextprotocol/client";
+import { Listeners } from "./listeners.js";
 import {
-  REALTIME_EXTENSION_ID,
-  REALTIME_METHODS,
-  RealtimeCloseResultSchema,
-  RealtimeListResultSchema,
-  RealtimeOpenResultSchema,
-  type RealtimeConnectionState,
-  type RealtimeSource,
-  type RealtimeOpenParams,
-  type RealtimeOpenResult,
-  type RealtimeStats,
-  type RealtimeProfile,
+  DATA_CHANNEL_LABEL, REALTIME_EXTENSION_ID, REALTIME_METHODS, RealtimeCloseResultSchema, RealtimeListResultSchema,
+  RealtimeOpenResultSchema, ServerMessageSchema, TICKET_PROTOCOL_PREFIX, WEBSOCKET_PROTOCOL,
+  type EndReason, type Observation, type RealtimeConnectionState, type RealtimeOpenParams, type RealtimeOpenResult,
+  type RealtimeProfile, type RealtimeSource,
 } from "./protocol.js";
 
-export type { RealtimeSource, RealtimeProfile, RealtimeConnectionState, RealtimeStats } from "./protocol.js";
+export { getRealtimeReference } from "./protocol.js";
 
-/**
- * Official MCP SDK v2 `ClientExtension` advertising client support for Host-Owned Realtime Connections.
- */
 export function createRealtimeClientExtension(): ClientExtension {
-  return {
-    id: REALTIME_EXTENSION_ID,
-    setup(ctx) {
-      ctx.capability({
-        version: "0.1.0-poc",
-        transports: ["websocket", "webrtc"],
-      });
-    },
-  };
+  return { id: REALTIME_EXTENSION_ID, setup: (ctx) => ctx.capability({}) };
 }
-
-// ============================================================================
-// Stateless Control-Plane Helpers
-// ============================================================================
 
 export async function listSources(client: Client): Promise<RealtimeSource[]> {
-  const result = await client.request(
-    { method: REALTIME_METHODS.LIST, params: {} },
-    RealtimeListResultSchema,
-  );
-  return result.sources;
+  return (await client.request({ method: REALTIME_METHODS.LIST, params: {} }, RealtimeListResultSchema)).sources;
 }
 
-export async function openSource(
-  client: Client,
-  params: RealtimeOpenParams,
-): Promise<RealtimeOpenResult> {
-  return client.request(
-    { method: REALTIME_METHODS.OPEN, params },
-    RealtimeOpenResultSchema,
-  );
+/** The bare request. Hosts normally use `connectSource`. */
+export function openSource(client: Client, params: RealtimeOpenParams, signal?: AbortSignal): Promise<RealtimeOpenResult> {
+  return client.request({ method: REALTIME_METHODS.OPEN, params }, RealtimeOpenResultSchema, { signal });
 }
 
-export async function closeConnection(client: Client, connectionId: string): Promise<boolean> {
-  const result = await client.request(
-    { method: REALTIME_METHODS.CLOSE, params: { connectionId } },
-    RealtimeCloseResultSchema,
-  );
-  return result.closed;
+/** Only for a connection that cannot be closed normally. */
+export async function closeConnection(client: Client, connectionId: string): Promise<void> {
+  await client.request({ method: REALTIME_METHODS.CLOSE, params: { connectionId } }, RealtimeCloseResultSchema);
 }
 
-// ============================================================================
-// Unified Host-Owned Connection Session (WebSocket + WebRTC)
-// ============================================================================
-
-export type RealtimeDataListener = (
-  payload: unknown,
-  meta: { timestamp: number; sender: "server" | "model" | "host"; isBinary?: boolean },
-) => void;
-
-export type RealtimeStateListener = (state: RealtimeConnectionState, error?: string) => void;
-export type RealtimeMediaStreamListener = (stream: MediaStream) => void;
-
+/** A connection the host owns, the same for both profiles. */
 export interface RealtimeConnection {
   readonly connectionId: string;
   readonly sourceId: string;
-  readonly transport: RealtimeProfile;
+  readonly profile: RealtimeProfile;
+  /** The server ends the connection then. Connect again to continue. */
+  readonly authorizedUntil?: Date;
   readonly state: RealtimeConnectionState;
-  readonly meta?: Record<string, unknown>;
+  /** Why the server ended the connection, if it said. */
+  readonly ended?: EndReason;
+  /** The latest observation. Older ones are not kept. Give it to the model as untrusted content. */
+  readonly observation?: Observation;
+  /** All audio and video from the server, or null before any arrived. */
   readonly mediaStream: MediaStream | null;
-  send(payload: unknown, origin?: "human" | "model" | "host"): void;
-  /** Emits a local synthetic/model message to listeners without looping back to the server. */
-  emitLocal(payload: unknown, sender: "model" | "host"): void;
-  onData(listener: RealtimeDataListener): () => void;
-  onStateChange(listener: RealtimeStateListener): () => void;
-  onMediaStream(listener: RealtimeMediaStreamListener): () => void;
-  getStats(): RealtimeStats;
+  /** Pass the user's input from the view to the server. */
+  sendApp(payload: unknown): void;
+  sendBinary(bytes: Uint8Array): void;
+  /** Each returns a function that removes the listener. */
+  onObservation(listener: (observation: Observation) => void): () => void;
+  onApp(listener: (payload: unknown) => void): () => void;
+  onBinary(listener: (bytes: Uint8Array) => void): () => void;
+  onStateChange(listener: (state: RealtimeConnectionState) => void): () => void;
+  /** Also runs at once if media already arrived. */
+  onMediaStream(listener: (stream: MediaStream) => void): () => void;
+  getStats(): { messagesIn: number; messagesOut: number };
   close(): Promise<void>;
 }
 
-export interface WebSocketLike {
-  readonly readyState: number;
-  binaryType?: string;
-  send(data: string | Uint8Array | ArrayBuffer): void;
-  close(code?: number, reason?: string): void;
-  addEventListener?(type: string, listener: (ev: any) => void): void;
-  on?(event: string, listener: (...args: any[]) => void): void;
-}
+type WebSocketConstructor = new (url: string, protocols: string[]) => WebSocket;
 
-export interface OpenWebSocketSessionOptions {
+export interface ConnectSourceOptions {
   params?: Record<string, unknown>;
-  /** Optional WebSocket constructor override (e.g., `ws` in Node CLI). Defaults to globalThis.WebSocket. */
-  WebSocketCtor?: new (url: string) => WebSocketLike;
+  /** Default: the source's first profile. */
+  profile?: RealtimeProfile;
+  /**
+   * Microphone or camera tracks to send, for a source that accepts them. Nothing is sent without one,
+   * so get the user's explicit consent before passing it. The caller stops the tracks.
+   */
+  tracks?: MediaStreamTrack[];
+  /** Use "relay" to keep network addresses from the server. */
+  iceTransportPolicy?: RTCIceTransportPolicy;
+  signal?: AbortSignal;
+  /** For runtimes without these globals, such as `ws` and `werift` in Node. */
+  WebSocket?: WebSocketConstructor;
+  createPeer?: (config: RTCConfiguration) => RTCPeerConnection;
 }
 
-export async function openWebSocketConnection(
-  client: Client,
-  sourceId: string,
-  options: OpenWebSocketSessionOptions = {},
-): Promise<RealtimeConnection> {
-  const opened = await openSource(client, {
-    sourceId,
-    transport: "websocket",
-    params: options.params,
-  });
+const CONNECT_TIMEOUT_MS = 20_000;
+const ICE_GATHERING_TIMEOUT_MS = 1_200;
 
-  if (opened.transport !== "websocket") {
-    throw new Error(`Expected websocket source response, received ${opened.transport}`);
+class HostConnection implements RealtimeConnection {
+  state: RealtimeConnectionState = "open";
+  ended?: EndReason;
+  observation?: Observation;
+  mediaStream: MediaStream | null = null;
+  readonly sourceId: string;
+  readonly connectionId: string;
+  readonly profile: RealtimeProfile;
+  readonly authorizedUntil?: Date;
+  private readonly observations = new Listeners<Observation>();
+  private readonly app = new Listeners<unknown>();
+  private readonly binary = new Listeners<Uint8Array>();
+  private readonly states = new Listeners<RealtimeConnectionState>();
+  private readonly media = new Listeners<MediaStream>();
+  private readonly stats = { messagesIn: 0, messagesOut: 0 };
+
+  constructor(
+    sourceId: string,
+    opened: RealtimeOpenResult,
+    private readonly link: { send(data: string | Uint8Array): void; close(): void | Promise<void> },
+  ) {
+    this.sourceId = sourceId;
+    this.connectionId = opened.connectionId;
+    this.profile = opened.profile;
+    if (opened.authorizedUntil) this.authorizedUntil = new Date(opened.authorizedUntil);
   }
 
-  const wsUrl = new URL(opened.url);
-  wsUrl.searchParams.set("ticket", opened.ticket);
-  wsUrl.searchParams.set("connectionId", opened.connectionId);
-
-  const Ctor = (options.WebSocketCtor ?? globalThis.WebSocket) as unknown as new (
-    url: string,
-  ) => WebSocketLike;
-  if (!Ctor) {
-    throw new Error("No WebSocket implementation available in this runtime");
-  }
-
-  const ws = new Ctor(wsUrl.toString());
-  try {
-    ws.binaryType = "arraybuffer";
-  } catch {
-    // Ignore runtimes with read-only binaryType
-  }
-  let state: RealtimeConnectionState = "connecting";
-  const dataListeners = new Set<RealtimeDataListener>();
-  const stateListeners = new Set<RealtimeStateListener>();
-  const mediaListeners = new Set<RealtimeMediaStreamListener>();
-  const stats: RealtimeStats = {
-    messagesIn: 0,
-    messagesOut: 0,
-    videoFramesTransferred: 0,
-  };
-
-  const setState = (next: RealtimeConnectionState, err?: string) => {
-    state = next;
-    for (const cb of stateListeners) cb(next, err);
-  };
-
-  const emitServerData = (payload: unknown, isBinary: boolean) => {
-    const timestamp = Date.now();
-    stats.messagesIn += 1;
-    stats.lastMessageAt = timestamp;
-    for (const cb of dataListeners) cb(payload, { timestamp, sender: "server", isBinary });
-  };
-
-  const handleRawMessage = (rawData: unknown, explicitBinary?: boolean) => {
+  receive(data: string | Uint8Array) {
+    if (this.state === "closed") return;
+    this.stats.messagesIn += 1;
+    if (typeof data !== "string") return this.binary.emit(data);
+    let message;
     try {
-      // Binary frame path: preserve raw bytes without attempting JSON.parse
-      if (explicitBinary === true) {
-        if (rawData instanceof Uint8Array) {
-          emitServerData(
-            new Uint8Array(rawData.buffer, rawData.byteOffset, rawData.byteLength),
-            true,
-          );
-          return;
-        }
-        if (rawData instanceof ArrayBuffer) {
-          emitServerData(new Uint8Array(rawData), true);
-          return;
-        }
-        if (Array.isArray(rawData) && typeof Buffer !== "undefined") {
-          const combined = Buffer.concat(rawData);
-          emitServerData(
-            new Uint8Array(combined.buffer, combined.byteOffset, combined.byteLength),
-            true,
-          );
-          return;
-        }
-      }
-
-      if (explicitBinary === undefined) {
-        if (rawData instanceof ArrayBuffer) {
-          emitServerData(new Uint8Array(rawData), true);
-          return;
-        }
-        if (rawData instanceof Uint8Array) {
-          emitServerData(
-            new Uint8Array(rawData.buffer, rawData.byteOffset, rawData.byteLength),
-            true,
-          );
-          return;
-        }
-        if (typeof Blob !== "undefined" && rawData instanceof Blob) {
-          void rawData.arrayBuffer().then((buf) => emitServerData(new Uint8Array(buf), true));
-          return;
-        }
-      }
-
-      // Text/JSON frame path
-      const text =
-        typeof rawData === "string"
-          ? rawData
-          : rawData instanceof ArrayBuffer
-            ? new TextDecoder().decode(rawData)
-            : typeof Buffer !== "undefined" && Buffer.isBuffer(rawData)
-              ? rawData.toString("utf8")
-              : String(rawData);
-      const parsed = JSON.parse(text);
-      emitServerData(parsed, false);
-    } catch (err) {
-      console.error("[ext-realtime] Failed to parse WS message:", err);
+      message = ServerMessageSchema.parse(JSON.parse(data));
+    } catch {
+      console.warn(`[ext-realtime] Ignored an invalid message from ${this.sourceId}.`);
+      return;
     }
-  };
-
-  const readyPromise = new Promise<void>((resolve, reject) => {
-    if (typeof ws.addEventListener === "function") {
-      ws.addEventListener("open", () => {
-        setState("open");
-        resolve();
-      });
-      ws.addEventListener("message", (ev: { data: unknown }) => handleRawMessage(ev.data));
-      ws.addEventListener("close", () => setState("closed"));
-      ws.addEventListener("error", () => {
-        setState("error", "WebSocket transport error");
-        reject(new Error("WebSocket connection failed"));
-      });
-    } else if (typeof ws.on === "function") {
-      ws.on("open", () => {
-        setState("open");
-        resolve();
-      });
-      ws.on("message", (data: unknown, isBinary?: boolean) => handleRawMessage(data, Boolean(isBinary)));
-      ws.on("close", () => setState("closed"));
-      ws.on("error", (err: Error) => {
-        setState("error", err.message);
-        reject(err);
-      });
+    if (message.kind === "app") return this.app.emit(message.payload);
+    if (message.kind === "ended") {
+      this.ended = message.reason;
+      void this.close();
+    } else if (!this.observation || message.seq > this.observation.seq) {
+      this.observation = message;
+      this.observations.emit(message);
     }
-  });
+  }
 
-  await readyPromise;
+  addMedia(stream: MediaStream) {
+    this.mediaStream = stream;
+    this.media.emit(stream);
+  }
 
-  const session: RealtimeConnection = {
-    connectionId: opened.connectionId,
-    sourceId: opened.sourceId,
-    transport: "websocket",
-    get state() {
-      return state;
-    },
-    meta: opened.meta,
-    mediaStream: null,
-    send(payload: unknown) {
-      if (ws.readyState !== 1) return;
-      if (payload instanceof Uint8Array || payload instanceof ArrayBuffer) {
-        ws.send(payload);
-      } else {
-        ws.send(JSON.stringify(payload));
-      }
-      stats.messagesOut += 1;
-    },
-    emitLocal(payload: unknown, sender: "model" | "host") {
-      const timestamp = Date.now();
-      for (const cb of dataListeners) cb(payload, { timestamp, sender });
-    },
-    onData(listener) {
-      dataListeners.add(listener);
-      return () => dataListeners.delete(listener);
-    },
-    onStateChange(listener) {
-      stateListeners.add(listener);
-      return () => stateListeners.delete(listener);
-    },
-    onMediaStream(listener) {
-      mediaListeners.add(listener);
-      return () => mediaListeners.delete(listener);
-    },
-    getStats() {
-      return { ...stats };
-    },
-    async close() {
-      ws.close(1000, "Host closed source");
-      setState("closed");
-      try {
-        await closeConnection(client, opened.connectionId);
-      } catch {
-        // Server may already have cleaned up on disconnect
-      }
-    },
-  };
+  private send(data: string | Uint8Array) {
+    if (this.state === "closed") return;
+    this.link.send(data);
+    this.stats.messagesOut += 1;
+  }
 
-  return session;
+  sendApp(payload: unknown) {
+    this.send(JSON.stringify({ kind: "app", payload }));
+  }
+
+  sendBinary(bytes: Uint8Array) {
+    this.send(bytes);
+  }
+
+  onObservation(listener: (observation: Observation) => void) { return this.observations.add(listener); }
+  onApp(listener: (payload: unknown) => void) { return this.app.add(listener); }
+  onBinary(listener: (bytes: Uint8Array) => void) { return this.binary.add(listener); }
+  onStateChange(listener: (state: RealtimeConnectionState) => void) { return this.states.add(listener); }
+  onMediaStream(listener: (stream: MediaStream) => void) {
+    const remove = this.media.add(listener);
+    if (this.mediaStream) listener(this.mediaStream);
+    return remove;
+  }
+
+  getStats() {
+    return { ...this.stats };
+  }
+
+  async close() {
+    if (this.state === "closed") return;
+    this.state = "closed";
+    this.states.emit("closed");
+    await this.link.close();
+  }
 }
 
-// ============================================================================
-// Browser WebRTC Host-Owned Connection Session
-// ============================================================================
-
-export interface OpenWebRTCSessionOptions {
-  params?: Record<string, unknown>;
-  receiveVideo?: boolean;
-  receiveAudio?: boolean;
-  dataChannelLabel?: string;
-  iceServers?: RTCIceServer[];
-  iceGatherTimeoutMs?: number;
-}
-
-async function waitForIceGathering(pc: RTCPeerConnection, timeoutMs: number): Promise<void> {
-  if (pc.iceGatheringState === "complete") return;
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(() => {
-      cleanup();
-      resolve();
-    }, timeoutMs);
-
-    const onChange = () => {
-      if (pc.iceGatheringState === "complete") {
-        cleanup();
-        resolve();
-      }
-    };
-
-    const cleanup = () => {
-      clearTimeout(timer);
-      pc.removeEventListener("icegatheringstatechange", onChange);
-    };
-
-    pc.addEventListener("icegatheringstatechange", onChange);
-  });
-}
-
-export async function openWebRTCConnection(
+/** Opens a source and resolves once messages can flow. Rejects if that fails. */
+export async function connectSource(
   client: Client,
-  sourceId: string,
-  options: OpenWebRTCSessionOptions = {},
+  source: RealtimeSource,
+  options: ConnectSourceOptions = {},
 ): Promise<RealtimeConnection> {
-  if (typeof RTCPeerConnection === "undefined") {
-    throw new Error("RTCPeerConnection is not available in this runtime");
-  }
+  const profile = options.profile ?? source.profiles[0];
+  const connect = profile === "webrtc" ? connectWebRtc : connectWebSocket;
+  options.signal?.throwIfAborted();
 
-  const pc = new RTCPeerConnection({
-    iceServers: options.iceServers ?? [{ urls: "stun:stun.l.google.com:19302" }],
+  // Hold early messages, and a close that follows them, until the caller had a chance to add listeners.
+  let held: Array<() => void> | undefined = [];
+  const connection = await connect(client, source, options, (event) => held ? held.push(event) : event());
+  setTimeout(() => {
+    const events = held!;
+    held = undefined;
+    for (const event of events) event();
+  }, 0);
+  return connection;
+}
+
+/** Waits for `start` to call `resolve`, but not forever. */
+function whenOpen(options: ConnectSourceOptions, start: (resolve: () => void, reject: (error: Error) => void) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => finish(new Error("The realtime connection timed out.")), CONNECT_TIMEOUT_MS);
+    const onAbort = () => finish(options.signal!.reason as Error);
+    const finish = (error?: Error) => {
+      clearTimeout(timer);
+      options.signal?.removeEventListener("abort", onAbort);
+      if (error) reject(error);
+      else resolve();
+    };
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    if (options.signal?.aborted) onAbort();
+    start(finish, finish);
   });
+}
 
-  let state: RealtimeConnectionState = "connecting";
-  let currentStream: MediaStream | null = null;
-  const dataListeners = new Set<RealtimeDataListener>();
-  const stateListeners = new Set<RealtimeStateListener>();
-  const mediaListeners = new Set<RealtimeMediaStreamListener>();
-  const stats: RealtimeStats = {
-    messagesIn: 0,
-    messagesOut: 0,
-    videoFramesTransferred: 0,
-  };
+type Deliver = (event: () => void) => void;
 
-  const setState = (next: RealtimeConnectionState, err?: string) => {
-    state = next;
-    for (const cb of stateListeners) cb(next, err);
-  };
+/** Text stays text. Anything else is bytes: ArrayBuffer in browsers, Buffer in `werift`. */
+function toMessage(data: unknown): string | Uint8Array {
+  return typeof data === "string" ? data : data instanceof Uint8Array ? new Uint8Array(data) : new Uint8Array(data as ArrayBuffer);
+}
 
-  if (options.receiveVideo !== false) {
-    pc.addTransceiver("video", { direction: "recvonly" });
+async function connectWebSocket(client: Client, source: RealtimeSource, options: ConnectSourceOptions, deliver: Deliver) {
+  const WebSocketImpl = options.WebSocket ?? globalThis.WebSocket as WebSocketConstructor | undefined;
+  if (!WebSocketImpl) throw new Error("No WebSocket implementation is available in this runtime.");
+  const opened = await openSource(client, { sourceId: source.id, profile: "websocket", params: options.params }, options.signal);
+  if (opened.profile !== "websocket") throw new Error("The server opened a different profile.");
+
+  const socket = new WebSocketImpl(opened.url, [WEBSOCKET_PROTOCOL, `${TICKET_PROTOCOL_PREFIX}${opened.ticket}`]);
+  socket.binaryType = "arraybuffer";
+  const connection = new HostConnection(source.id, opened, {
+    send: (data) => socket.send(data as Uint8Array<ArrayBuffer>),
+    close: () => socket.close(1000),
+  });
+  socket.addEventListener("message", ({ data }) => deliver(() => connection.receive(toMessage(data))));
+  try {
+    await whenOpen(options, (resolve, reject) => {
+      socket.addEventListener("open", () => resolve());
+      socket.addEventListener("close", () => {
+        reject(new Error("The WebSocket connection failed."));
+        deliver(() => void connection.close());
+      });
+      socket.addEventListener("error", () => reject(new Error("The WebSocket connection failed.")));
+    });
+  } catch (error) {
+    socket.close();
+    void closeConnection(client, opened.connectionId).catch(() => {});
+    throw error;
   }
-  if (options.receiveAudio) {
-    pc.addTransceiver("audio", { direction: "recvonly" });
-  }
+  return connection;
+}
 
-  const label = options.dataChannelLabel ?? "mcp-control";
-  const dc = pc.createDataChannel(label, { ordered: true });
-  const pendingQueue: string[] = [];
-
-  const bindDataChannel = (source: RTCDataChannel) => {
-    source.onopen = () => {
-      while (pendingQueue.length > 0 && source.readyState === "open") {
-        const next = pendingQueue.shift();
-        if (next) source.send(next);
-      }
-    };
-    source.onmessage = (ev) => {
-      try {
-        const parsed = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
-        const timestamp = Date.now();
-        stats.messagesIn += 1;
-        stats.lastMessageAt = timestamp;
-        for (const cb of dataListeners) cb(parsed, { timestamp, sender: "server" });
-      } catch (err) {
-        console.error("[ext-realtime] WebRTC DataChannel parse error:", err);
-      }
-    };
-  };
-
-  bindDataChannel(dc);
-  pc.ondatachannel = (ev) => bindDataChannel(ev.channel);
-
-  pc.ontrack = (ev) => {
-    const stream = ev.streams[0] ?? new MediaStream([ev.track]);
-    currentStream = stream;
-    for (const cb of mediaListeners) cb(stream);
-  };
-
-  pc.onconnectionstatechange = () => {
-    switch (pc.connectionState) {
-      case "connected":
-        setState("open");
-        break;
-      case "failed":
-        setState("error", "WebRTC ICE/DTLS connection failed");
-        break;
-      case "closed":
-      case "disconnected":
-        setState("closed");
-        break;
-      default:
-        break;
+/** One transceiver per track the source declares. Offers to send only what the caller passed. */
+function addMedia(peer: RTCPeerConnection, source: RealtimeSource, tracks: MediaStreamTrack[]) {
+  for (const kind of ["audio", "video"] as const) {
+    const count = (direction: string) =>
+      source.media?.filter((media) => media.kind === kind && media.direction === direction).length ?? 0;
+    const outgoing = tracks.filter((track) => track.kind === kind);
+    const incoming = count("server-to-host");
+    if (outgoing.length > count("host-to-server")) throw new Error(`Source "${source.id}" does not accept this ${kind}.`);
+    for (let index = 0; index < Math.max(incoming, outgoing.length); index++) {
+      const track = outgoing[index];
+      peer.addTransceiver(track ?? kind, {
+        direction: !track ? "recvonly" : index < incoming ? "sendrecv" : "sendonly",
+      });
     }
-  };
-
-  const offer = await pc.createOffer();
-  await pc.setLocalDescription(offer);
-  await waitForIceGathering(pc, options.iceGatherTimeoutMs ?? 1200);
-
-  const localSdp = pc.localDescription?.sdp;
-  if (!localSdp) {
-    pc.close();
-    throw new Error("Failed to gather local SDP offer");
   }
+}
 
-  const opened = await openSource(client, {
-    sourceId,
-    transport: "webrtc",
-    params: options.params,
-    offerSdp: localSdp,
-    dataChannelLabel: label,
-  });
-
-  if (opened.transport !== "webrtc") {
-    pc.close();
-    throw new Error(`Expected webrtc source response, received ${opened.transport}`);
+async function connectWebRtc(client: Client, source: RealtimeSource, options: ConnectSourceOptions, deliver: Deliver) {
+  if (!options.createPeer && typeof RTCPeerConnection === "undefined") {
+    throw new Error("No RTCPeerConnection implementation is available in this runtime.");
   }
+  const config: RTCConfiguration = { iceServers: source.iceServers ?? [], iceTransportPolicy: options.iceTransportPolicy ?? "all" };
+  const peer = options.createPeer?.(config) ?? new RTCPeerConnection(config);
+  let connection: HostConnection | undefined;
+  let stream: MediaStream | undefined;
+  try {
+    addMedia(peer, source, options.tracks ?? []);
+    const dataChannel = peer.createDataChannel(DATA_CHANNEL_LABEL);
+    dataChannel.binaryType = "arraybuffer";
+    dataChannel.onmessage = ({ data }) => deliver(() => connection!.receive(toMessage(data)));
+    peer.ontrack = ({ track, streams }) => {
+      // Servers may put each track in its own stream, but listeners get one with everything.
+      if (typeof MediaStream === "undefined") stream ??= streams[0];
+      else (stream ??= new MediaStream()).addTrack(track);
+      if (stream) connection?.addMedia(stream);
+    };
 
-  await pc.setRemoteDescription({
-    type: "answer",
-    sdp: opened.answerSdp,
+    await peer.setLocalDescription(await peer.createOffer());
+    await gatherCandidates(peer);
+    options.signal?.throwIfAborted();
+    const opened = await openSource(client, {
+      sourceId: source.id, profile: "webrtc", offer: peer.localDescription!.sdp, params: options.params,
+    }, options.signal);
+    if (opened.profile !== "webrtc") throw new Error("The server opened a different profile.");
+
+    const opening = connection = new HostConnection(source.id, opened, {
+      // Older type definitions of `werift` accept only a Buffer.
+      send: (data) => dataChannel.send((typeof data === "string" || typeof Buffer === "undefined" ? data : Buffer.from(data)) as string),
+      async close() {
+        // Stop the microphone and camera first, then let the server see an orderly close.
+        for (const sender of peer.getSenders()) void sender.replaceTrack(null).catch(() => {});
+        if (dataChannel.readyState === "open") {
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, 500);
+            dataChannel.onclose = () => { clearTimeout(timer); resolve(); };
+            dataChannel.close();
+          });
+        }
+        peer.close();
+      },
+    });
+    await whenOpen(options, (resolve, reject) => {
+      const closed = () => {
+        reject(new Error("The WebRTC connection failed."));
+        deliver(() => void opening.close());
+      };
+      dataChannel.onopen = () => resolve();
+      dataChannel.onclose = closed;
+      peer.onconnectionstatechange = () => {
+        if (["disconnected", "failed", "closed"].includes(peer.connectionState)) closed();
+      };
+      peer.setRemoteDescription({ type: "answer", sdp: opened.answer }).catch(reject);
+    });
+    if (stream) opening.addMedia(stream);
+    return opening;
+  } catch (error) {
+    peer.close();
+    if (connection) void closeConnection(client, connection.connectionId).catch(() => {});
+    throw error;
+  }
+}
+
+async function gatherCandidates(peer: RTCPeerConnection): Promise<void> {
+  if (peer.iceGatheringState === "complete") return;
+  await new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      peer.removeEventListener("icegatheringstatechange", onChange);
+      resolve();
+    };
+    const onChange = () => {
+      if (peer.iceGatheringState === "complete") finish();
+    };
+    const timer = setTimeout(finish, ICE_GATHERING_TIMEOUT_MS);
+    peer.addEventListener("icegatheringstatechange", onChange);
   });
-
-  const session: RealtimeConnection = {
-    connectionId: opened.connectionId,
-    sourceId: opened.sourceId,
-    transport: "webrtc",
-    get state() {
-      return state;
-    },
-    meta: opened.meta,
-    get mediaStream() {
-      return currentStream;
-    },
-    send(payload: unknown) {
-      const text = JSON.stringify(payload);
-      if (dc.readyState === "open") {
-        dc.send(text);
-        stats.messagesOut += 1;
-      } else {
-        pendingQueue.push(text);
-      }
-    },
-    emitLocal(payload: unknown, sender: "model" | "host") {
-      const timestamp = Date.now();
-      for (const cb of dataListeners) cb(payload, { timestamp, sender });
-    },
-    onData(listener) {
-      dataListeners.add(listener);
-      return () => dataListeners.delete(listener);
-    },
-    onStateChange(listener) {
-      stateListeners.add(listener);
-      return () => stateListeners.delete(listener);
-    },
-    onMediaStream(listener) {
-      mediaListeners.add(listener);
-      if (currentStream) listener(currentStream);
-      return () => mediaListeners.delete(listener);
-    },
-    getStats() {
-      return { ...stats };
-    },
-    async close() {
-      try {
-        dc.close();
-      } catch {}
-      pc.close();
-      setState("closed");
-      try {
-        await closeConnection(client, opened.connectionId);
-      } catch {}
-    },
-  };
-
-  return session;
 }

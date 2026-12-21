@@ -783,9 +783,15 @@ importers:
       react:
         specifier: ^19.2.0
         version: 19.3.1
+      tsx:
+        specifier: ^4.20.3
+        version: 4.23.16
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      werift:
+        specifier: ^0.22.0
+        version: 0.22.9(supports-color@8.1.1)
 
 packages:
 

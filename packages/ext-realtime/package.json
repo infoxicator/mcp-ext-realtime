@@ -2,7 +2,7 @@
   "name": "@mcp-realtime/ext-realtime",
   "version": "0.1.0",
   "type": "module",
-  "description": "Experimental Host-Owned MCP Realtime Connections (WebSocket + WebRTC) extension built on @modelcontextprotocol/server, client, and ext-apps.",
+  "description": "Experimental MCP realtime extension (WebRTC + WebSocket) built on @modelcontextprotocol/server, client, and ext-apps.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -31,7 +31,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.6.0",
@@ -45,10 +46,14 @@
     "zod": "^4.2.0"
   },
   "peerDependencies": {
-    "react": "^19.0.0"
+    "react": "^19.0.0",
+    "werift": "^0.22.0"
   },
   "peerDependenciesMeta": {
     "react": {
+      "optional": true
+    },
+    "werift": {
       "optional": true
     }
   },
@@ -59,6 +64,8 @@
     "@types/react": "^19.2.2",
     "@types/ws": "^8.18.1",
     "react": "^19.2.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "tsx": "^4.20.3",
+    "werift": "^0.22.0"
   }
 }
