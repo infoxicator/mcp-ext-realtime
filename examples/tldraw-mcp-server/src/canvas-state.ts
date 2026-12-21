@@ -36,7 +36,13 @@ export class CanvasState {
     const shapes = Array.from(this.records.values())
       .filter((record): record is TLShape => record.typeName === "shape" && (!filter || filter.has(record.id)))
       .map(describeShape);
-    return { revision: this.revision, shapes };
+    const presence = Array.from(this.presence.values()).map(({ actor, sessionId, cursor, selectedIds }) => ({
+      actor,
+      sessionId,
+      cursor: cursor ? { x: Math.round(cursor.x * 10) / 10, y: Math.round(cursor.y * 10) / 10 } : null,
+      selectedIds,
+    }));
+    return { revision: this.revision, shapes, presence };
   }
 
   apply(actions: Action[], source: Source = { actor: "agent" }) {

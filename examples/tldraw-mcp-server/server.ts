@@ -52,8 +52,8 @@ export function createServer(): McpServer {
     structuredContent: { channelId: CHANNEL_ID, transport: "websocket", appUri: RESOURCE_URI },
   }));
   server.registerTool("tldraw_get_shapes", {
-    title: "Inspect tldraw shapes",
-    description: "Read the current canvas using simple shape IDs, flat geometry and plain text.",
+    title: "Inspect tldraw shapes and live cursors",
+    description: "Read the current canvas shapes (simple shape IDs, flat geometry, plain text) plus live human/agent cursor coordinates and selections.",
     inputSchema: z.object({ shapeIds: z.array(shapeId).max(1000).optional() }),
     annotations: { readOnlyHint: true },
   }, async ({ shapeIds }) => {
