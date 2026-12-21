@@ -242,6 +242,7 @@ export class LiveModelBridge {
   private discoState: Partial<Arrangement> = {};
   private discoClock: SynthClock | null = null;
   private discoPending: QueuedChange[] = [];
+  private discoCommands: Promise<unknown> = Promise.resolve();
   private readonly camera = new CameraFrameSampler();
   private astra: AstraWebRTC | null = null;
   private geminiLive: GeminiLiveSocket | null = null;
@@ -956,6 +957,32 @@ export class LiveModelBridge {
     });
   }
 
+  /**
+   * Send a studio command and throw if the server rejects it. The channel is ordered, so the
+   * echo of a sync sent right after the command marks the end of that command's replies.
+   */
+  private sendDiscoCommand(session: HostChannelSession, payload: Record<string, unknown>): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      const clientTime = performance.timeOrigin + performance.now();
+      const finish = (settle: () => void) => {
+        clearTimeout(timer);
+        unsubscribe();
+        settle();
+      };
+      const timer = setTimeout(() => finish(() => resolve(false)), 1_500);
+      const unsubscribe = session.onData((reply, { sender }) => {
+        if (sender !== "server") return;
+        const parsed = discoMessage.safeParse(reply);
+        if (!parsed.success) return;
+        const event = parsed.data;
+        if (event.type === "synth:error") finish(() => reject(new Error(event.message)));
+        else if (event.type === "synth:clock" && event.clientTime === clientTime) finish(() => resolve(true));
+      });
+      this.sendModelAction(payload);
+      session.send({ type: "synth:sync", clientTime }, "model");
+    });
+  }
+
   private append(role: ModelFeedEntry["role"], text: string): void {
     this.callbacks.onEntry({
       id: crypto.randomUUID(),
@@ -1281,6 +1308,18 @@ export class LiveModelBridge {
             if (type === "shape:upsert") payload.shape = { ...this.readObject(payload.shape), author: "agent" };
           } else if ("actor" in payload || (typeof type === "string" && /^(camera:|ptz:)/.test(type))) {
             payload.actor = "model";
+          }
+          if (session.channelId === DISCO_CHANNEL_ID && type !== "synth:sync") {
+            // One at a time, so parallel tool calls cannot receive each other's rejection.
+            const command = this.discoCommands.then(() => {
+              signal.throwIfAborted();
+              if (this.session !== session || session.state !== "open") throw new Error("The studio channel closed.");
+              return this.sendDiscoCommand(session, payload);
+            });
+            this.discoCommands = command.catch(() => {});
+            const confirmed = await command;
+            signal.throwIfAborted();
+            return { sent: true, confirmed, channelId: session.channelId };
           }
           this.sendModelAction(payload);
           return { sent: true, channelId: session.channelId };

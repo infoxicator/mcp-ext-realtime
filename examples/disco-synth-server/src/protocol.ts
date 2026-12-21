@@ -111,6 +111,16 @@ export const serverMessage = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("synth:error"), message: z.string() }),
 ]);
 
+/** Name the bad field, using the union branch that the command was aimed at. */
+export function describeInvalidCommand(error: z.ZodError): string {
+  const [issue] = error.issues;
+  const branches = issue.code === "invalid_union" ? issue.errors : [error.issues];
+  const intended = branches.filter((issues) => !issues.some(({ path }) => path[0] === "type" || path[0] === "stem"));
+  const issues = intended.sort((a, b) => a.length - b.length)[0];
+  if (!issues) return "Unknown command type or stem. Check the advertised message schema.";
+  return issues.slice(0, 3).map(({ path, message }) => path.length ? `${path.join(".")}: ${message}` : message).join("; ");
+}
+
 export const clientMessageSchema = z.toJSONSchema(clientMessage, { io: "input" }) as Record<string, unknown>;
 export const serverMessageSchema = z.toJSONSchema(serverMessage) as Record<string, unknown>;
 

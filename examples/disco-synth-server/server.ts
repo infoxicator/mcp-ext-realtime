@@ -5,7 +5,7 @@ import { ChannelRegistry } from "@mcp-realtime/ext-channels/server";
 import { z } from "zod";
 import { DiscoEngine } from "./src/engine.js";
 import {
-  applyPatchInput, CHANNEL_ID, clientMessage, clientMessageSchema, commandToPatch,
+  applyPatchInput, CHANNEL_ID, clientMessage, clientMessageSchema, commandToPatch, describeInvalidCommand,
   RESOURCE_URI, SAMPLE_PROMPT, serverMessageSchema, STUDIO_TITLE,
 } from "./src/protocol.js";
 
@@ -21,7 +21,7 @@ export function createStudio() {
     description: "Shared four-bar disco sequencer. The server sends timed musical state for local Web Audio synthesis.",
     direction: "bidirectional",
     transports: ["websocket"],
-    media: ["data", "audio"],
+    media: ["data"],
     appUri: RESOURCE_URI,
     clientMessageSchema,
     serverMessageSchema,
@@ -35,7 +35,7 @@ export function createStudio() {
     onMessage: ({ sessionId, send }, payload) => {
       const parsed = clientMessage.safeParse(payload);
       if (!parsed.success) {
-        send({ type: "synth:error", message: "Invalid studio command. Check the advertised message schema." });
+        send({ type: "synth:error", message: `Invalid studio command. ${describeInvalidCommand(parsed.error)}` });
         return;
       }
       if (parsed.data.type === "synth:sync") {

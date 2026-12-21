@@ -27,7 +27,7 @@ test("advertises the channel and links the app to the open tool", async (t) => {
   const client = await start(t);
   const channel = (await listChannels(client)).find(({ id }) => id === CHANNEL_ID);
   assert.deepEqual([channel?.transports, channel?.direction, channel?.media, channel?.appUri],
-    [["websocket"], "bidirectional", ["data", "audio"], RESOURCE_URI]);
+    [["websocket"], "bidirectional", ["data"], RESOURCE_URI]);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), ["disco_apply_patch", "disco_get_state", "open_disco_studio"]);
   assert.equal((tools.find(({ name }) => name === "open_disco_studio")?._meta?.ui as { resourceUri: string }).resourceUri, RESOURCE_URI);
@@ -76,7 +76,7 @@ test("invalid commands are reported only to the sender", async (t) => {
   const client = await start(t);
   const [sender, bystander] = [await Listener.open(client), await Listener.open(client)];
   sender.send({ type: "synth:transport", bpm: 900 });
-  assert.match((await sender.next("synth:error")).message, /Invalid studio command/);
+  assert.match((await sender.next("synth:error")).message, /Invalid studio command\. bpm: .*160/);
   assert.ok(!bystander.messages.some(({ type }) => type === "synth:error"));
   const empty = await client.callTool({ name: "disco_apply_patch", arguments: {} });
   assert.ok(empty.isError);

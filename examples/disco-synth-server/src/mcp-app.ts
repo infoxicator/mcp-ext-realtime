@@ -306,6 +306,20 @@ element<HTMLButtonElement>("toggle-events").addEventListener("click", (event) =>
   button.setAttribute("aria-pressed", String(!overlay.hidden));
 });
 
+element<HTMLButtonElement>("test-csp").addEventListener("click", async (event) => {
+  const button = event.currentTarget as HTMLButtonElement;
+  const result = element("csp-result");
+  button.disabled = true;
+  delete result.dataset.blocked;
+  result.textContent = "Testing direct access…";
+  // Aim at this studio's own server, which is known to be up while the channel is live.
+  const { blocked, detail } = await channel.runCspExfilTest("http://localhost:3109/health", "ws://localhost:3109/channel/ws");
+  result.dataset.blocked = String(blocked);
+  result.textContent = blocked ? "Direct fetch and WebSocket blocked" : detail;
+  result.title = detail;
+  button.disabled = false;
+});
+
 function cleanup(): void {
   clearInterval(syncTimer);
   channel.dispose();

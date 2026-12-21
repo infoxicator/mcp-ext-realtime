@@ -120,6 +120,12 @@ h1 { font-size: clamp(18px, 3.6vw, 29px); font-weight: 750; line-height: 1.02; l
 .stem select { width: 100%; padding: 3px 4px; font-size: 10px; background: #181124; }
 .stem-selects { display: grid; gap: 4px; }
 .notice { margin-top: 10px; color: #ffbbb8; font: 11px/1.5 var(--mono); }
+.sandbox-check { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 12px; font-size: 11px; color: var(--muted); }
+.sandbox-check button { background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; color: var(--muted); }
+.sandbox-check button:hover:not(:disabled) { border-color: #c788e365; color: inherit; }
+.sandbox-check code { font: inherit; font-family: var(--mono); }
+.sandbox-check [data-blocked="true"] { color: var(--aqua); }
+.sandbox-check [data-blocked="false"] { color: #ffbbb8; }
 #queue { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 680px) {
