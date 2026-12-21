@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 export const agentProviders = {
-  openai: { key: "OPENAI_API_KEY", model: "gpt-4o", label: "OpenAI" },
-  anthropic: { key: "ANTHROPIC_API_KEY", model: "claude-sonnet-4-5", label: "Anthropic" },
-  gemini: { key: "GEMINI_API_KEY", model: "gemini-2.5-flash", label: "Gemini" },
+  openai: { key: "OPENAI_API_KEY", model: "gpt-6.2-sol", label: "OpenAI" },
+  anthropic: { key: "ANTHROPIC_API_KEY", model: "claude-opus-5-6", label: "Anthropic" },
+  gemini: { key: "GEMINI_API_KEY", model: "gemini-4-neon", label: "Gemini" },
 } as const;
 
 export type AgentProvider = keyof typeof agentProviders;

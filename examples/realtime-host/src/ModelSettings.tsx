@@ -10,11 +10,11 @@ export const modelLabels = {
 } satisfies Record<ModelProviderKind, { full: string; short: string; vision: string; group: "agents" | "live" | "local" }>;
 
 export const providerModelPresets: Partial<Record<ModelProviderKind, readonly string[]>> = {
-  "openai-agent": ["gpt-4o", "gpt-4.1", "gpt-4.1-mini", "gpt-5.2"],
-  "anthropic-agent": ["claude-sonnet-4-5", "claude-opus-4-5", "claude-haiku-4-5"],
-  "gemini-agent": ["gemini-2.5-flash", "gemini-2.5-pro"],
+  "openai-agent": ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-sol"],
+  "anthropic-agent": ["claude-opus-5-6", "claude-sonnet-4-5"],
+  "gemini-agent": ["gemini-4-neon", "gemini-2.5-pro", "gemini-2.5-flash"],
   "gemini-live-ws": ["gemini-4-live"],
-  "openai-astra-webrtc": ["gpt-6.3-astra"],
+  "openai-astra-webrtc": ["gpt-6.3-astra", "gpt-6.2-sol"],
 };
 
 export function activeModelLabel(provider: ModelProviderKind, customModel: string): string {
