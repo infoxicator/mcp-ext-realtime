@@ -41,6 +41,7 @@ export class CanvasState {
 
   apply(actions: Action[], source: Source = { actor: "agent" }) {
     const next = new Map(this.records);
+    let deletedCursor: Presence["cursor"] = null;
     for (const action of actions) {
       const id = nativeId(action.shapeId);
       const current = next.get(id);
@@ -61,12 +62,30 @@ export class CanvasState {
           next.set(id, patchFocusedShape(current, action));
           break;
         case "delete":
+          if (source.actor === "agent" && current?.typeName === "shape") {
+            deletedCursor = shapeCursor(next, current);
+          }
           next.delete(id);
           removeDependents(next, new Set([id]));
           break;
       }
     }
-    return this.commit(next, source);
+    const patch = this.commit(next, source);
+    if (source.actor === "agent" && (patch.upserts.length || patch.removes.length)) {
+      let cursor = deletedCursor;
+      for (let index = actions.length - 1; index >= 0; index--) {
+        const action = actions[index];
+        if (action.op === "delete") continue;
+        const shape = next.get(nativeId(action.shapeId));
+        if (shape?.typeName !== "shape") continue;
+        cursor = shapeCursor(next, shape);
+        break;
+      }
+      if (cursor) {
+        this.setPresence({ actor: "agent", sessionId: source.sessionId ?? "agent", cursor, selectedIds: [] });
+      }
+    }
+    return patch;
   }
 
   receive(sessionId: string, payload: unknown): void {
@@ -166,6 +185,22 @@ export class CanvasState {
   private broadcast(event: CanvasEvent): void {
     for (const send of this.clients.values()) send(event);
   }
+}
+
+function shapeCursor(records: Records, shape: TLShape): NonNullable<Presence["cursor"]> {
+  const { props } = shape;
+  const hasSize = "w" in props && typeof props.w === "number" && "h" in props && typeof props.h === "number";
+  let x = hasSize ? props.w / 2 : 0;
+  let y = hasSize ? props.h / 2 : 0;
+  let current: CanvasRecord | undefined = shape;
+  // Shape coordinates are local to the parent. Presence uses page coordinates.
+  while (current?.typeName === "shape") {
+    const sin = Math.sin(current.rotation);
+    const cos = Math.cos(current.rotation);
+    [x, y] = [current.x + x * cos - y * sin, current.y + x * sin + y * cos];
+    current = records.get(current.parentId as CanvasRecord["id"]);
+  }
+  return { x, y };
 }
 
 function removeDependents(records: Records, removed: Set<CanvasRecord["id"]>): void {

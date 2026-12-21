@@ -23,8 +23,10 @@ registry.registerWebSocketChannel({
   clientMessageSchema: z.toJSONSchema(clientMessage),
   serverMessageSchema: z.toJSONSchema(serverMessage),
   modelHints: {
-    summary: "Use tldraw:apply_ops with create/update/delete actions and tldraw:cursor with a canvas point. "
-      + "Read current shapes with tldraw_get_shapes. Human edits arrive as tldraw:patch and selections as tldraw:presence. "
+    summary: "Use tldraw:apply_ops with create/update/delete actions. The agent cursor follows edits automatically. "
+      + "Use tldraw:cursor to move it to a canvas point or hide it with null. "
+      + "Read current shapes with tldraw_get_shapes. Human edits arrive as tldraw:patch, and human pointers "
+      + "in canvas page coordinates and selections arrive as tldraw:presence. "
       + "Read x/y relative to parentId and place new shapes away from existing shapes.",
     samplePrompt: SAMPLE_PROMPT,
   },

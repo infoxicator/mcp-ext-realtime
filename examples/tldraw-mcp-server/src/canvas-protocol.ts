@@ -4,7 +4,7 @@ import { z } from "zod";
 export const CHANNEL_ID = "tldraw-live-canvas";
 export const RESOURCE_URI = "ui://tldraw/mcp-app.html";
 export const PAGE_ID = "page:page" as TLPageId;
-export const SAMPLE_PROMPT = "Add a violet sticky note labeled ‘Agent was here’ to the tldraw canvas and move your cursor to it.";
+export const SAMPLE_PROMPT = "Add a violet sticky note labeled ‘Agent was here’ to the tldraw canvas.";
 
 export const shapeId = z.string().regex(/^(?:shape:)?[\w-]{1,120}$/)
   .describe("Simple shape ID, or the same ID with its tldraw shape: prefix");
@@ -76,7 +76,7 @@ const presence = z.object({
   actor: z.enum(["human", "agent"]),
   sessionId: z.string(),
   selectedIds: selection,
-  cursor,
+  cursor: z.object({ x: z.number(), y: z.number() }).nullable().describe("Cursor in canvas page coordinates"),
 });
 export type Presence = z.infer<typeof presence>;
 const revision = z.number().int().nonnegative();

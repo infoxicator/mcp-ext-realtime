@@ -225,6 +225,7 @@ function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
 export class LiveModelBridge {
   private readonly tldrawShapes = new Map<string, TldrawShape>();
   private readonly tldrawSelections = new Map<string, string[]>();
+  private readonly tldrawCursors = new Map<string, { x: number; y: number }>();
   private provider: ModelProviderKind = "mock-astra";
   private apiKey = "";
   private model = "";
@@ -598,10 +599,19 @@ export class LiveModelBridge {
 
   private handleTldrawEvent(message: JsonObject): void {
     if (message.type === "tldraw:presence") {
-      if (message.actor === "human" && typeof message.sessionId === "string" && Array.isArray(message.selectedIds)) {
-        const selected = message.selectedIds.filter((id): id is string => typeof id === "string");
-        if (selected.length) this.tldrawSelections.set(message.sessionId, selected);
-        else this.tldrawSelections.delete(message.sessionId);
+      const { actor, sessionId, cursor, selectedIds } = message;
+      if (actor !== "human" || typeof sessionId !== "string") return;
+      if (cursor === null) {
+        this.tldrawCursors.delete(sessionId);
+      } else if (cursor && typeof cursor === "object" && "x" in cursor && "y" in cursor &&
+        typeof cursor.x === "number" && Number.isFinite(cursor.x) &&
+        typeof cursor.y === "number" && Number.isFinite(cursor.y)) {
+        this.tldrawCursors.set(sessionId, { x: cursor.x, y: cursor.y });
+      }
+      if (Array.isArray(selectedIds)) {
+        const selected = selectedIds.filter((id): id is string => typeof id === "string");
+        if (selected.length) this.tldrawSelections.set(sessionId, selected);
+        else this.tldrawSelections.delete(sessionId);
       }
       return;
     }
@@ -614,6 +624,7 @@ export class LiveModelBridge {
     if (snapshot) {
       this.tldrawShapes.clear();
       this.tldrawSelections.clear();
+      this.tldrawCursors.clear();
       if (Array.isArray(message.presence)) {
         for (const presence of message.presence) {
           this.handleTldrawEvent({ ...presence, type: "tldraw:presence" });
@@ -1103,9 +1114,13 @@ export class LiveModelBridge {
         ? { nodes: [...this.boardNodes.values()], edges: [...this.boardEdges.values()] }
         : undefined,
       tldraw: this.clientMessageTypes.has("tldraw:sync") ? {
+        cursors: [...this.tldrawCursors].map(([sessionId, { x, y }]) => ({
+          sessionId, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10,
+        })),
         selectedIds: [...new Set([...this.tldrawSelections.values()].flat())].filter((id) => this.tldrawShapes.has(id)),
         shapes: [...this.tldrawShapes.values()].map(({ id, type, parentId, x, y, props }) => ({
           id, type, parentId, x, y, geo: props?.geo, w: props?.w, h: props?.h,
+          end: type === "arrow" ? props?.end : undefined,
           color: props?.color, text: props?.richText && JSON.stringify(props.richText).slice(0, 400),
         })),
       } : undefined,
@@ -1290,12 +1305,11 @@ export class LiveModelBridge {
         const shapeId = `mock-${crypto.randomUUID()}`;
         const offset = 96 + 32 * (this.tldrawShapes.size % 8);
         const text = prompt.match(/[‘“"']([^’”"']+)[’”"']/)?.[1]?.slice(0, 4000) ?? "Agent was here";
-        this.sendModelAction({ type: "tldraw:cursor", cursor: { x: offset, y: offset } });
         this.sendModelAction({
           type: "tldraw:apply_ops",
           actions: [{ op: "create", _type: "note", shapeId, x: offset, y: offset, color: "violet", text }],
         });
-        this.append("model", "I sent a sticky note and cursor position to the live tldraw canvas.");
+        this.append("model", "I added a sticky note and moved my cursor to it.");
       } else {
         this.append("model", `The live tldraw canvas has ${this.tldrawShapes.size} shapes. Ask me to add a sticky note.`);
       }
@@ -1376,6 +1390,7 @@ export class LiveModelBridge {
     this.boardEdges.clear();
     this.tldrawShapes.clear();
     this.tldrawSelections.clear();
+    this.tldrawCursors.clear();
     this.boardLastReaction.clear();
     this.boardAgentEnabled = true;
     this.recentEvents = [];

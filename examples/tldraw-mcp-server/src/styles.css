@@ -68,6 +68,7 @@ h1 { margin: 0; font-size: 14px; font-weight: 640; }
   pointer-events: none;
   z-index: 500;
   color: var(--surface);
+  transition: left 110ms linear, top 110ms linear;
 }
 
 .peer-cursor.agent { --cursor-color: var(--accent); }
