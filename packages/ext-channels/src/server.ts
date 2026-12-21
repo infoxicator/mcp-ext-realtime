@@ -3,7 +3,9 @@ import type http from "node:http";
 import type { Duplex } from "node:stream";
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
-import { createMcpHandler, type McpServer, type ServerExtension } from "@modelcontextprotocol/server";
+import {
+  createMcpHandler, ProtocolError, ProtocolErrorCode, type McpServer, type ServerExtension,
+} from "@modelcontextprotocol/server";
 import cors from "cors";
 import type { Express, Request, Response } from "express";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -391,10 +393,11 @@ export class ChannelRegistry {
   }): Promise<ChannelsOpenResult> {
     const descriptor = this.descriptors.get(args.channelId);
     if (!descriptor) {
-      throw new Error(`Unknown channelId: ${args.channelId}`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown channelId: ${args.channelId}`);
     }
     if (!descriptor.transports.includes(args.transport)) {
-      throw new Error(
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
         `Channel "${args.channelId}" does not support transport "${args.transport}" (supported: ${descriptor.transports.join(", ")})`,
       );
     }
@@ -444,7 +447,7 @@ export class ChannelRegistry {
       throw new Error(`No WebRTC handler registered for "${args.channelId}"`);
     }
     if (!args.offerSdp) {
-      throw new Error(`WebRTC channels/open requires "offerSdp"`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `WebRTC channels/open requires "offerSdp"`);
     }
 
     const response = await webrtcHandler.onOpen({

@@ -110,7 +110,7 @@ export function createServer(): McpServer {
   const sessionId = z.string().regex(/^ch_[a-f0-9]{16}$/).optional().describe("Select a particular open ops-pty channel session.");
   server.registerTool("pty_get_screen", {
     title: "Read Live Terminal",
-    description: "Read the latest ANSI-free terminal transcript and state. Uses the latest running terminal by default.",
+    description: "Read what is on the terminal screen as plain text, with recent scrollback and process state. Uses the latest running terminal by default.",
     inputSchema: z.object({ sessionId }),
     annotations: { readOnlyHint: true },
   }, async ({ sessionId }) => ptyTool(() => ptyManager.select(sessionId).screen()));
@@ -122,7 +122,7 @@ export function createServer(): McpServer {
   }, async ({ sessionId, ...input }) => ptyTool(() => {
     const session = ptyManager.select(sessionId, true);
     session.input({ ...input, actor: "agent" });
-    return { sent: true, sessionId: session.screen().sessionId };
+    return { sent: true, sessionId: session.id };
   }));
 
   server.registerTool("pty_send_signal", {
@@ -132,7 +132,7 @@ export function createServer(): McpServer {
   }, async ({ sessionId, signal }) => ptyTool(() => {
     const session = ptyManager.select(sessionId, true);
     session.signal({ signal, actor: "agent" });
-    return { sent: true, sessionId: session.screen().sessionId };
+    return { sent: true, sessionId: session.id };
   }));
 
   const htmlUrl = new URL(
@@ -146,10 +146,10 @@ export function createServer(): McpServer {
   return server;
 }
 
-function ptyTool(result: () => Record<string, unknown>) {
+async function ptyTool(result: () => Record<string, unknown> | Promise<Record<string, unknown>>) {
   try {
     requireLocalPtyRequest();
-    const structuredContent = result();
+    const structuredContent = await result();
     return {
       content: [{ type: "text" as const, text: JSON.stringify(structuredContent) }],
       structuredContent,

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { WebSocketChannelContext, WebSocketChannelHandlers } from "@mcp-realtime/ext-channels/server";
 import { ptyDemos } from "./pty-demos.js";
 import { ptyCommandSchema, type PtyCommand, type PtyMessage, type PtyState } from "./pty-protocol.js";
-import { AnsiText, TerminalTranscript } from "./pty-text.js";
+import { AnsiText, TerminalScreen } from "./pty-text.js";
 
 type TerminalSize = Pick<PtyState, "cols" | "rows">;
 type Input = Extract<PtyCommand, { type: "pty:input" }>;
@@ -27,7 +27,7 @@ class PtySession {
     type: "pty:state", runId: 0, running: false, pid: null, cols: 80, rows: 24,
     cwd: null, exitCode: null, preset: "shell", lastActor: null,
   };
-  private transcript = new TerminalTranscript();
+  private terminal = new TerminalScreen(this.state);
   private ansi = new AnsiText();
   private alerts = new Map<Alert["kind"], { key: string; ts: number }>();
   private recentOutput: Output[] = [];
@@ -51,8 +51,13 @@ class PtySession {
     return this.state.running;
   }
 
-  screen() {
-    return { sessionId: this.ctx.sessionId, screen: this.transcript.tail(), state: this.state };
+  get id(): string {
+    return this.ctx.sessionId;
+  }
+
+  async screen() {
+    await this.terminal.flush();
+    return { sessionId: this.id, screen: this.terminal.text(), state: this.state };
   }
 
   async handle(command: PtyCommand): Promise<void> {
@@ -128,6 +133,7 @@ class PtySession {
   private resize({ cols, rows }: TerminalSize): void {
     if (this.state.cols === cols && this.state.rows === rows) return;
     if (this.running) this.send({ type: "resize", cols, rows });
+    this.terminal.resize({ cols, rows });
     this.setState({ cols, rows });
   }
 
@@ -154,7 +160,7 @@ class PtySession {
     await this.stopBridge();
     if (this.closed) return;
     this.startedAt = Date.now();
-    this.transcript = new TerminalTranscript();
+    this.terminal = new TerminalScreen(size);
     this.ansi = new AnsiText();
     this.alerts.clear();
     this.recentOutput = [];
@@ -187,7 +193,9 @@ class PtySession {
     let pending = Buffer.alloc(0);
     let exitCode: number | null = null;
     const done = new Promise<void>((resolve) => {
-      child.once("close", (code) => {
+      child.once("close", async (code) => {
+        // Report alerts from the final output before the exit state.
+        await this.terminal.flush();
         this.bridge = undefined;
         this.setState({ running: false, exitCode: exitCode ?? code });
         started?.();
@@ -225,13 +233,16 @@ class PtySession {
           error(frame.toString("utf8"));
         }
       }
+      if (this.terminal.backlog > 1024 * 1024 && !child.stdout.isPaused()) {
+        child.stdout.pause();
+        void this.terminal.flush().then(() => child.stdout.resume());
+      }
     });
     await ready;
   }
 
   private output(data: string, raw: Buffer): void {
     const plain = this.ansi.strip(data);
-    this.transcript.append(plain);
     const output: Output = {
       type: "pty:output", data, plain, seq: ++this.seq, ts: Date.now(),
       bytes: raw.equals(Buffer.from(data)) ? undefined : raw.toString("base64"),
@@ -244,9 +255,11 @@ class PtySession {
       this.recentBytes -= (oldest.data.length + oldest.plain.length + (oldest.bytes?.length ?? 0)) * 2 + 96;
     }
     this.publish(output);
+    const terminal = this.terminal;
+    terminal.write(data, () => this.detectAlerts(terminal.atCursor()));
+  }
 
-    // Match across chunks and ignore trailing cursor/control sequences in the prompt.
-    const recent = this.transcript.tail(3, 500);
+  private detectAlerts(recent: string): void {
     const alerts = [
       { kind: "prompt", match: recent.match(/[^\n]*[[(](?:y\s*\/\s*n|yes\s*\/\s*no)[\])][ \t]*$/i) },
       { kind: "runaway", match: recent.match(/^\s*RUNAWAY(?: FAULT)?\b[^\n]*/im) },

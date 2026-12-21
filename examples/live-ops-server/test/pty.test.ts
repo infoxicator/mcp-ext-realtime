@@ -5,7 +5,7 @@ import { access } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import {
-  createChannelsClientExtension, listChannels, openWebSocketChannelSession, type HostChannelSession,
+  createChannelsClientExtension, listChannels, openChannel, openWebSocketChannelSession, type HostChannelSession,
 } from "@mcp-realtime/ext-channels/client";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { PTY_CHANNEL, ptyMessageSchema, type PtyMessage, type PtyState } from "../src/pty-protocol.js";
@@ -123,6 +123,10 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   }
   await assert.rejects(() => connect("https://example.com"), /server denied access/);
 
+  for (const [channelId, transport] of [["missing", "websocket"], [PTY_CHANNEL, "webrtc"]] as const) {
+    await assert.rejects(openChannel(client, { channelId, transport, offerSdp: "x" }), { code: -32602 });
+  }
+
   const session = await openWebSocketChannelSession(client, PTY_CHANNEL);
   const events = collect(session);
   const start = (preset?: PtyState["preset"]) => {
@@ -202,6 +206,11 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   await waitOutput("Live system metrics");
   session.send({ type: "pty:resize", cols: 80, rows: 25 });
   await waitOutput("80×25");
+  await waitOutput("Live system metrics"); // Another frame has been drawn over the resized one.
+  const monitor = await client.callTool({ name: "pty_get_screen", arguments: { sessionId: session.sessionId } });
+  const frame = (monitor.structuredContent as { screen: string }).screen;
+  assert.equal(frame.match(/Live system metrics/g)?.length, 1, "Redraws replace the previous frame");
+  assert.match(frame, /TTY +80×25/);
   session.send({ type: "pty:signal", signal: "SIGTERM" });
   await events.next("pty:state", (state) => state.exitCode === 143);
 

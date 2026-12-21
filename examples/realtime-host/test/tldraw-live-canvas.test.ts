@@ -89,11 +89,11 @@ test("live and stateless tldraw edits broadcast cursors and human presence reach
   const pointed = nextEvent(session, "tldraw:presence");
   session.send({ type: "tldraw:presence", cursor: { x: 42.64, y: -17.86 }, selectedIds: ["shape:arrow"] }, "human");
   await pointed;
-  const context = () => {
-    const data = bridge["channelContext"]().split("\n")[1];
+  const context = async () => {
+    const data = (await bridge["channelContext"]()).split("\n")[1];
     return JSON.parse(data).tldraw;
   };
-  const modelState = context();
+  const modelState = await context();
   assert.deepEqual(modelState.cursors, [{ sessionId: session.sessionId, x: 42.6, y: -17.9 }]);
   assert.deepEqual(modelState.selectedIds, ["shape:arrow"]);
   assert.equal(modelState.shapes[0].id, "shape:arrow");
@@ -102,8 +102,8 @@ test("live and stateless tldraw edits broadcast cursors and human presence reach
   const left = nextEvent(session, "tldraw:presence");
   session.send({ type: "tldraw:presence", cursor: null, selectedIds: ["shape:arrow"] }, "human");
   await left;
-  assert.deepEqual(context().cursors, []);
-  assert.deepEqual(context().selectedIds, ["shape:arrow"]);
+  assert.deepEqual((await context()).cursors, []);
+  assert.deepEqual((await context()).selectedIds, ["shape:arrow"]);
 
   const hidden = nextEvent(session, "tldraw:presence");
   session.send({ type: "tldraw:cursor", cursor: null }, "model");
