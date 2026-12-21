@@ -148,7 +148,7 @@ async function livePass(clip: Clip, appearances: Appearance[]) {
   const eventClient = await connect(eventLink.url(), [eventExtension]);
   const subscription = await eventExtension.subscribe<{ frame: number }>({ name: "camera.truck_arrived", delivery: "push" });
   const eventWatcher: Watcher = { sightings: [], images: 0 };
-  let eventCalls = 1;
+  let eventCalls = 0;
   const pending: Array<{ data: string; at: number }> = [];
   const reading = (async () => {
     for await (const event of subscription) {
@@ -192,7 +192,7 @@ async function livePass(clip: Clip, appearances: Appearance[]) {
   const wire = (video.stats.wireBytes + control.up + control.down) / 1024 / minutes;
   const arms: WatchingArm[] = [{
     arm: "realtime-host", intervalMs: null, perDuration: score([{ sightings, images: 0 }], appearances, camera.start),
-    requestsPerMinute: 1 / minutes, wireKBPerMinute: wire, imagesToModelPerMinute: sightings.length / minutes,
+    requestsPerMinute: 0, wireKBPerMinute: wire, imagesToModelPerMinute: sightings.length / minutes,
   }];
   // A model takes images at its own rate. Sampling the received stream is exact, and costs nothing extra.
   for (const interval of INTERVALS_MS) {
@@ -207,7 +207,7 @@ async function livePass(clip: Clip, appearances: Appearance[]) {
     });
     arms.push({
       arm: "realtime-sampled", intervalMs: interval, perDuration: score(sampled, appearances, camera.start),
-      requestsPerMinute: 1 / minutes, wireKBPerMinute: wire,
+      requestsPerMinute: 0, wireKBPerMinute: wire,
       imagesToModelPerMinute: sampled.reduce((sum, item) => sum + item.images, 0) / PHASES / minutes,
     });
   }

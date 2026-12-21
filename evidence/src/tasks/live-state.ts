@@ -14,7 +14,10 @@ import { openState, startRealtimeServer } from "../realtime-adapter.js";
 
 export const RATES = [0.2, 1, 2, 5, 20];
 export const RTTS_MS = [0, 80, 200];
-/** The contract's limit of two updates a second, and no limit at all. */
+/**
+ * The contract's limit of two updates a second, and no limit at all. Observations always have the limit,
+ * so without it the realtime arm sends plain application data to show what the connection could do.
+ */
 export const WINDOWS_MS = [COALESCE_MS, 0];
 const TURNS_MS = [2000, 5000];
 const SECONDS = 40;
@@ -54,8 +57,8 @@ export async function runLiveState(seed: number) {
     }
   } });
   const realtime = await startRealtimeServer({ state: variants.map(({ state, windowMs, name }) => ({
-    id: name, title: name,
-    observe: (send) => { send(state.describe()); return coalesced(state, () => send(state.describe()), windowMs); },
+    id: name, title: name, send: windowMs ? "observation" : "app",
+    observe: (send) => { send(state.describe()); return state.onChange(() => send(state.describe())); },
   })) });
   // Every arm uses the same rule for when to send, on its own copy, so none waits for another.
   const stops = variants.map(({ state, windowMs, uri }, index) => coalesced(state, () => {
@@ -91,7 +94,7 @@ export async function runLiveState(seed: number) {
       entry.stop = async () => { await subscription.cancel(); await reading; await client.close(); };
     }
     {
-      const { entry, got } = await begin("realtime-observation", realtime.port);
+      const { entry, got } = await begin(windowMs ? "realtime-observation" : "live-socket-unpaced", realtime.port);
       const connection = await openState(entry.link.url(), name, got);
       entry.stop = () => connection.close();
     }

@@ -1,3 +1,4 @@
+import OpusScript from "opusscript";
 import { z } from "zod";
 import { callTool, connect, startBaselineServer } from "../lib/mcp.js";
 import { Link } from "../lib/net.js";
@@ -17,19 +18,8 @@ const WORDS = 24;
 const LOW = [697, 770, 852, 941];
 const HIGH = [1209, 1336, 1477, 1633];
 
-export function encodeMulaw(sample: number): number {
-  const sign = sample < 0 ? 0x80 : 0;
-  const magnitude = Math.min(32_635, Math.abs(sample)) + 132;
-  const exponent = Math.floor(Math.log2(magnitude)) - 7;
-  return ~(sign | (exponent << 4) | ((magnitude >> (exponent + 3)) & 15)) & 0xff;
-}
-export function decodeMulaw(byte: number): number {
-  const value = ~byte & 0xff;
-  const magnitude = ((((value & 15) << 3) + 132) << ((value >> 4) & 7)) - 132;
-  return value & 0x80 ? -magnitude : magnitude;
-}
-
-export function utterance(seed: number): { audio: Buffer; words: Array<{ word: number; endMs: number }> } {
+/** The same Opus packets go to every arm, 20 ms each, as a browser would send them. */
+export function utterance(seed: number): { packets: Buffer[]; words: Array<{ word: number; endMs: number }> } {
   const next = random(seed);
   const words: Array<{ word: number; endMs: number }> = [];
   const samples: number[] = Array<number>(RATE * 0.3).fill(0);
@@ -44,23 +34,27 @@ export function utterance(seed: number): { audio: Buffer; words: Array<{ word: n
     for (let n = Math.round(RATE * (0.08 + next() * 0.4)); n > 0; n -= 1) samples.push(0);
   }
   while (samples.length % FRAME) samples.push(0);
-  return { audio: Buffer.from(samples.map((sample) => encodeMulaw(Math.round(sample + (next() - 0.5) * 200)))), words };
+  const opus = new OpusScript(RATE, 1, OpusScript.Application.VOIP);
+  opus.setBitrate(24_000);
+  const packets = [];
+  for (let offset = 0; offset < samples.length; offset += FRAME) {
+    const pcm = Int16Array.from(samples.slice(offset, offset + FRAME), (sample) => sample + (next() - 0.5) * 200);
+    packets.push(Buffer.from(opus.encode(Buffer.from(pcm.buffer), FRAME)));
+  }
+  opus.delete();
+  return { packets, words };
 }
 
-/** Reports a word once the sound after it goes quiet. Works on 20 ms frames, however the audio was cut up. */
+/** Reports a word once the sound after it goes quiet. Takes 20 ms Opus packets in order. */
 export class Recogniser {
   readonly words: number[] = [];
-  private rest = Buffer.alloc(0);
+  private readonly opus = new OpusScript(RATE, 1, OpusScript.Application.VOIP);
   private votes: number[] = [];
   private quiet = 0;
 
-  push(mulaw: Buffer): void {
-    let data = Buffer.concat([this.rest, mulaw]);
-    for (; data.length >= FRAME; data = data.subarray(FRAME)) this.frame(data.subarray(0, FRAME));
-    this.rest = Buffer.from(data);
-  }
-  private frame(mulaw: Buffer): void {
-    const samples = Array.from(mulaw, decodeMulaw);
+  push(packet: Buffer): void {
+    const pcm = this.opus.decode(packet);
+    const samples = Array.from({ length: FRAME }, (_, index) => pcm.readInt16LE(index * 2));
     const level = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / FRAME);
     if (level > 2000) {
       const loudest = (tones: number[]) => {
@@ -85,6 +79,22 @@ function goertzel(samples: number[], tone: number): number {
   return a * a + b * b - k * a * b;
 }
 
+/** Packets in one upload, each with a two-byte length: less overhead than any container format. */
+export const pack = (packets: Buffer[]) => Buffer.concat(packets.flatMap((packet) => {
+  const length = Buffer.alloc(2);
+  length.writeUInt16BE(packet.length);
+  return [length, packet];
+}));
+export function unpack(data: Buffer): Buffer[] {
+  const packets = [];
+  for (let offset = 0; offset < data.length;) {
+    const end = offset + 2 + data.readUInt16BE(offset);
+    packets.push(data.subarray(offset + 2, end));
+    offset = end;
+  }
+  return packets;
+}
+
 const say = (words: number[]) => words.map((word) => `word${word}`).join(" ");
 
 // ---- The arms ------------------------------------------------------------------------------------
@@ -92,15 +102,15 @@ const say = (words: number[]) => words.map((word) => `word${word}`).join(" ");
 interface Heard { count: number; at: number; chars: number }
 
 export async function runListening(seed: number) {
-  const { audio, words } = utterance(seed);
-  const speechMs = (audio.length / RATE) * 1000;
+  const { packets, words } = utterance(seed);
+  const speechMs = packets.length * 20;
   const streams = new Map<string, { recogniser: Recogniser; next: number; waiting: Map<number, Buffer>; sent: number }>();
   const baseline = await startBaselineServer({ name: "speech", register: (server) => {
     server.registerTool("transcribe", {
       description: "Transcribes a finished recording.", inputSchema: z.object({ audio: z.string() }),
     }, async ({ audio: data }) => {
       const recogniser = new Recogniser();
-      recogniser.push(Buffer.from(data, "base64"));
+      for (const packet of unpack(Buffer.from(data, "base64"))) recogniser.push(packet);
       return { content: [{ type: "text", text: say(recogniser.words) }] };
     });
     server.registerTool("transcribe_chunk", {
@@ -112,7 +122,7 @@ export async function runListening(seed: number) {
       // Calls may overlap on a slow link, so put the parts back in order.
       state.waiting.set(sequence, Buffer.from(data, "base64"));
       for (let part = state.waiting.get(state.next); part; part = state.waiting.get(state.next)) {
-        state.recogniser.push(part);
+        for (const packet of unpack(part)) state.recogniser.push(packet);
         state.waiting.delete(state.next);
         state.next += 1;
       }
@@ -122,28 +132,19 @@ export async function runListening(seed: number) {
     });
   } });
 
-  const listen = (minGapMs: number) => (send: (text: string) => void) => {
+  const listen = (send: (text: string) => void) => {
     const recogniser = new Recogniser();
     let known = 0;
-    let last = -Infinity;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const flush = () => { timer = undefined; last = now(); send(say(recogniser.words)); };
-    return {
-      audio: (mulaw: Buffer) => {
-        recogniser.push(mulaw);
-        if (recogniser.words.length === known) return;
-        known = recogniser.words.length;
-        if (timer) return;
-        const wait = last + minGapMs - now();
-        if (wait <= 0) flush();
-        else timer = setTimeout(flush, wait);
-      },
-      close: () => clearTimeout(timer),
+    return (packet: Buffer) => {
+      recogniser.push(packet);
+      if (recogniser.words.length === known) return;
+      known = recogniser.words.length;
+      send(say(recogniser.words));
     };
   };
   const realtime = await startRealtimeServer({ audio: [
-    { id: "speech", title: "Speech, answers at once", listen: listen(0) },
-    { id: "speech-paced", title: "Speech, at most two observations a second", listen: listen(500) },
+    { id: "speech", title: "Speech, answered with observations", listen },
+    { id: "speech-unpaced", title: "Speech, answered without the observation limit", send: "app", listen },
   ] });
 
   interface Arm {
@@ -175,7 +176,7 @@ export async function runListening(seed: number) {
         close: async () => { await client.close(); await link.close(); },
       };
       const flush = () => {
-        const data = Buffer.concat(parts).toString("base64");
+        const data = pack(parts).toString("base64");
         parts = [];
         arm.calls += 1;
         const call = chunkMs === null
@@ -192,11 +193,11 @@ export async function runListening(seed: number) {
       arms.push(arm);
     }
   }
-  for (const [name, source] of [["realtime", "speech"], ["realtime-paced", "speech-paced"]] as const) {
+  for (const [name, source] of [["realtime-observations", "speech"], ["realtime-unpaced", "speech-unpaced"]] as const) {
     const link = await Link.create(realtime.port);
     const heard: Heard[] = [];
     const arm: Arm = {
-      arm: name, chunkMs: null, rttMs: 0, heard, calls: 1, text: "", onFrame: () => {}, onEnd: () => {},
+      arm: name, chunkMs: null, rttMs: 0, heard, calls: 0, text: "", onFrame: () => {}, onEnd: () => {},
       settled: () => sleep(700), wireBytes: () => 0, close: async () => {},
     };
     let dataBytes = 0;
@@ -215,10 +216,9 @@ export async function runListening(seed: number) {
   const eventLoop = watchEventLoop();
   const start = now();
   // A microphone: each 20 ms frame exists only once it has been spoken.
-  for (let index = 0; (index + 1) * FRAME <= audio.length; index += 1) {
+  for (const [index, packet] of packets.entries()) {
     await sleepUntil(start + (index + 1) * 20);
-    const frame = audio.subarray(index * FRAME, (index + 1) * FRAME);
-    for (const arm of arms) arm.onFrame(frame, index);
+    for (const arm of arms) arm.onFrame(packet, index);
   }
   const stopped = now();
   for (const arm of arms) arm.onEnd();

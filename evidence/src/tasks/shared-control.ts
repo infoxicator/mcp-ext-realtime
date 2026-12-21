@@ -104,7 +104,7 @@ export async function runSharedControl(seed: number) {
   });
   const realtime = await startRealtimeServer({ state: [{
     id: "shared-browser", title: "Shared browser",
-    observe: (send) => { send(browser.describe()); return coalesced(browser, () => send(browser.describe())); },
+    observe: (send) => { send(browser.describe()); return browser.onChange(() => send(browser.describe())); },
     onInput: (payload) => { inputAt[(payload as { n: number }).n] = now(); },
   }] });
   const stops = [
