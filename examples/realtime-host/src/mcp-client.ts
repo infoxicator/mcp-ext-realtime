@@ -58,6 +58,7 @@ export async function probeAndConnectServer(
   onWireLog: (entry: WireLogEntry) => void,
 ): Promise<ConnectedServer> {
   const client = new Client(HOST_IMPLEMENTATION, {
+    versionNegotiation: { mode: "auto" },
     extensions: [createChannelsClientExtension()],
   });
 
@@ -68,6 +69,7 @@ export async function probeAndConnectServer(
     const info = client.getServerVersion();
     const name = info?.name ?? url;
     const version = info?.version ?? "0.0.0";
+    const protocolVersion = transport.protocolVersion ?? "2026-07-28";
     const serverCaps = client.getServerCapabilities() as Record<string, any> | undefined;
     const supportsChannels = Boolean(serverCaps?.extensions?.[CHANNEL_EXTENSION_ID]);
 
@@ -75,10 +77,10 @@ export async function probeAndConnectServer(
       id: crypto.randomUUID(),
       timestamp: Date.now(),
       serverName: name,
-      method: "initialize / discover",
+      method: protocolVersion >= "2026-07-28" ? "server/discover" : "initialize (legacy)",
       direction: "control-http",
-      summary: `Connected stateless HTTP (${supportsChannels ? "io.modelcontextprotocol/channels advertised" : "no channels extension"})`,
-      detail: serverCaps,
+      summary: `Connected stateless MCP ${protocolVersion} (${supportsChannels ? "io.modelcontextprotocol/channels advertised" : "no channels extension"})`,
+      detail: { protocolVersion, capabilities: serverCaps },
     });
 
     const [toolsRes, resourcesRes] = await Promise.all([
@@ -203,6 +205,7 @@ export async function openHostChannel(
           params,
           receiveVideo: descriptor.media.includes("video"),
           receiveAudio: descriptor.media.includes("audio"),
+          iceServers: descriptor.iceServers,
         })
       : await openWebSocketChannelSession(server.client, descriptor.id, { params });
 

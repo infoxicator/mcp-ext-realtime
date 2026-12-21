@@ -1,0 +1,67 @@
+# Run all 3 live-video stateless MCP 2026-07-28 servers on any Docker host / VPS.
+# Usage:
+#   WEBRTC_PUBLIC_IP=<your-vps-public-ip> docker compose -f deploy/docker-compose.yml up -d --build
+#
+# Optional TURN for strict corporate NATs:
+#   WEBRTC_ICE_SERVERS='[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:your-turn:3478","username":"u","credential":"p"}]'
+
+services:
+  nasa-video-server:
+    build:
+      context: ..
+      dockerfile: Dockerfile.mcp-server
+      args:
+        SERVER_DIR: nasa-video-server
+    restart: unless-stopped
+    environment:
+      PORT: "3104"
+      PUBLIC_URL: ${NASA_PUBLIC_URL:-}
+      NASA_STREAM_URL: ${NASA_STREAM_URL:-}
+      WEBRTC_USE_STUN: "1"
+      WEBRTC_PUBLIC_IP: ${WEBRTC_PUBLIC_IP:-}
+      WEBRTC_ICE_SERVERS: ${WEBRTC_ICE_SERVERS:-}
+      WEBRTC_ICE_PORT_RANGE: "40000-40049"
+      MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
+    ports:
+      - "3104:3104/tcp"
+      - "40000-40049:40000-40049/udp"
+
+  tokyo-traffic-server:
+    build:
+      context: ..
+      dockerfile: Dockerfile.mcp-server
+      args:
+        SERVER_DIR: tokyo-traffic-server
+    restart: unless-stopped
+    environment:
+      PORT: "3105"
+      PUBLIC_URL: ${TOKYO_PUBLIC_URL:-}
+      TOKYO_STREAM_URL: ${TOKYO_STREAM_URL:-}
+      WEBRTC_USE_STUN: "1"
+      WEBRTC_PUBLIC_IP: ${WEBRTC_PUBLIC_IP:-}
+      WEBRTC_ICE_SERVERS: ${WEBRTC_ICE_SERVERS:-}
+      WEBRTC_ICE_PORT_RANGE: "40050-40099"
+      MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
+    ports:
+      - "3105:3105/tcp"
+      - "40050-40099:40050-40099/udp"
+
+  watering-hole-server:
+    build:
+      context: ..
+      dockerfile: Dockerfile.mcp-server
+      args:
+        SERVER_DIR: watering-hole-server
+    restart: unless-stopped
+    environment:
+      PORT: "3106"
+      PUBLIC_URL: ${WATERING_HOLE_PUBLIC_URL:-}
+      WATERING_HOLE_STREAM_URL: ${WATERING_HOLE_STREAM_URL:-}
+      WEBRTC_USE_STUN: "1"
+      WEBRTC_PUBLIC_IP: ${WEBRTC_PUBLIC_IP:-}
+      WEBRTC_ICE_SERVERS: ${WEBRTC_ICE_SERVERS:-}
+      WEBRTC_ICE_PORT_RANGE: "40100-40149"
+      MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
+    ports:
+      - "3106:3106/tcp"
+      - "40100-40149:40100-40149/udp"

@@ -65,9 +65,18 @@ async function runHeadlessWebRTC(
 ): Promise<void> {
   console.log(`[headless-cli] Opening host-owned WebRTC channel (werift): ${target.id}...`);
 
+  const iceServers = (target.iceServers ?? []).flatMap((entry) => {
+    const urls = Array.isArray(entry.urls) ? entry.urls : [entry.urls];
+    return urls.map((url) => ({
+      urls: url,
+      ...(entry.username ? { username: entry.username } : {}),
+      ...(entry.credential ? { credential: entry.credential } : {}),
+    }));
+  });
+
   const pc = new RTCPeerConnection({
     codecs: { video: [useVP8()] },
-    iceServers: [],
+    iceServers,
     bundlePolicy: "max-bundle",
   });
 
@@ -89,6 +98,18 @@ async function runHeadlessWebRTC(
   const dc = pc.createDataChannel(label, { ordered: true });
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
+  if (iceServers.length > 0 && pc.iceGatheringState !== "complete") {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 1500);
+      const sub = pc.iceGatheringStateChange.subscribe((state) => {
+        if (state === "complete") {
+          clearTimeout(timer);
+          sub.unSubscribe();
+          resolve();
+        }
+      });
+    });
+  }
 
   const opened = await openChannel(client, {
     channelId: target.id,
@@ -231,14 +252,20 @@ async function main() {
 
   const client = new Client(
     { name: "mcp-realtime-headless-cli", version: "0.1.0" },
-    { extensions: [createChannelsClientExtension()] },
+    {
+      versionNegotiation: { mode: "auto" },
+      extensions: [createChannelsClientExtension()],
+    },
   );
 
-  await client.connect(new StreamableHTTPClientTransport(new URL(args.url)));
+  const transport = new StreamableHTTPClientTransport(new URL(args.url));
+  await client.connect(transport);
   const info = client.getServerVersion();
   const caps = client.getServerCapabilities() as Record<string, any> | undefined;
 
-  console.log(`[headless-cli] Server: ${info?.name ?? "unknown"} v${info?.version ?? "?"}`);
+  console.log(
+    `[headless-cli] Server: ${info?.name ?? "unknown"} v${info?.version ?? "?"} (protocol=${transport.protocolVersion ?? "unknown"})`,
+  );
   console.log(
     `[headless-cli] Extension ${CHANNEL_EXTENSION_ID}:`,
     JSON.stringify(caps?.extensions?.[CHANNEL_EXTENSION_ID] ?? null),

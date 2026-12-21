@@ -2,8 +2,8 @@ import crypto from "node:crypto";
 import type http from "node:http";
 import type { Duplex } from "node:stream";
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
-import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
-import type { McpServer, ServerExtension } from "@modelcontextprotocol/server";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler, type McpServer, type ServerExtension } from "@modelcontextprotocol/server";
 import cors from "cors";
 import type { Express, Request, Response } from "express";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -16,11 +16,133 @@ import {
   ChannelsListResultSchema,
   ChannelsOpenParamsSchema,
   ChannelsOpenResultSchema,
+  IceServerConfigSchema,
   type ChannelDescriptor,
   type ChannelsOpenResult,
+  type IceServerConfig,
   type WebRTCOpenResult,
   type WebSocketOpenResult,
 } from "./protocol.js";
+
+// ============================================================================
+// Remote WebRTC ICE / STUN / TURN Configuration Helpers
+// ============================================================================
+
+export interface ServerWebRtcConfig {
+  /** ICE servers passed to server-side `werift` `RTCPeerConnection`. */
+  iceServers: Array<{ urls: string; username?: string; credential?: string }>;
+  /** ICE servers advertised to browser/CLI clients in `channels/list` and `channels/open`. */
+  clientIceServers?: IceServerConfig[];
+  /** Optional UDP port range `[min, max]` for containerized/firewalled deployments. */
+  icePortRange?: [number, number];
+  /** Optional static public IP(s) for 1:1 NAT environments (e.g. Fly.io / VPS). */
+  iceAdditionalHostAddresses?: string[];
+  /** Force TURN over TCP (for platforms that block raw UDP). */
+  forceTurnTCP?: boolean;
+}
+
+function parseIceServersEnv(raw?: string): IceServerConfig[] | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = IceServerConfigSchema.array().parse(JSON.parse(trimmed));
+    return parsed.length > 0 ? parsed : undefined;
+  } catch (err) {
+    console.warn("[ext-channels] Ignoring invalid WEBRTC_ICE_SERVERS JSON:", (err as Error).message);
+    return undefined;
+  }
+}
+
+function parsePortRangeEnv(raw?: string): [number, number] | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  const match = trimmed.match(/^(\d+)\s*[-:]\s*(\d+)$/);
+  if (!match) return undefined;
+  const min = Number(match[1]);
+  const max = Number(match[2]);
+  if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1024 || max > 65535 || min >= max) {
+    return undefined;
+  }
+  return [min, max];
+}
+
+function toWeriftIceServers(servers: IceServerConfig[]): Array<{ urls: string; username?: string; credential?: string }> {
+  const flat: Array<{ urls: string; username?: string; credential?: string }> = [];
+  for (const entry of servers) {
+    const urls = Array.isArray(entry.urls) ? entry.urls : [entry.urls];
+    for (const url of urls) {
+      flat.push({
+        urls: url,
+        ...(entry.username ? { username: entry.username } : {}),
+        ...(entry.credential ? { credential: entry.credential } : {}),
+      });
+    }
+  }
+  return flat;
+}
+
+/**
+ * Resolves server-side and client-side WebRTC ICE/STUN/TURN settings from environment variables.
+ * - Localhost default: empty `iceServers` for zero-latency offline development.
+ * - Remote deployment (`PUBLIC_URL`, `FLY_APP_NAME`, `WEBRTC_PUBLIC_IP`, `WEBRTC_ICE_SERVERS`,
+ *   or `WEBRTC_USE_STUN=1`): enables STUN/TURN, optional UDP port range, and public IP advertisement.
+ */
+export function getServerWebRtcConfig(): ServerWebRtcConfig {
+  const configured = parseIceServersEnv(process.env.WEBRTC_ICE_SERVERS);
+  const clientConfigured = parseIceServersEnv(process.env.WEBRTC_CLIENT_ICE_SERVERS);
+  const isRemote = Boolean(
+    configured ||
+    process.env.PUBLIC_URL?.trim() ||
+    process.env.FLY_APP_NAME?.trim() ||
+    process.env.WEBRTC_PUBLIC_IP?.trim() ||
+    process.env.WEBRTC_USE_STUN === "1" ||
+    process.env.WEBRTC_USE_STUN === "true",
+  );
+  const effectiveServers: IceServerConfig[] =
+    configured ?? (isRemote ? [{ urls: "stun:stun.l.google.com:19302" }] : []);
+  const publicIps = process.env.WEBRTC_PUBLIC_IP
+    ?.split(",")
+    .map((ip) => ip.trim())
+    .filter(Boolean);
+
+  return {
+    iceServers: toWeriftIceServers(effectiveServers),
+    clientIceServers: clientConfigured ?? (effectiveServers.length > 0 ? effectiveServers : undefined),
+    icePortRange: parsePortRangeEnv(process.env.WEBRTC_ICE_PORT_RANGE),
+    iceAdditionalHostAddresses: publicIps && publicIps.length > 0 ? publicIps : undefined,
+    forceTurnTCP: process.env.WEBRTC_FORCE_TURN_TCP === "1" || process.env.WEBRTC_FORCE_TURN_TCP === "true",
+  };
+}
+
+/**
+ * Waits briefly for `werift` ICE gathering to finish when remote STUN/TURN servers are configured,
+ * ensuring the returned SDP answer includes `srflx` / `relay` candidates for NAT traversal.
+ */
+export async function waitForWeriftIceGathering(
+  peer: {
+    iceGatheringState?: string;
+    iceGatheringStateChange?: { subscribe: (cb: (state: string) => void) => { unSubscribe: () => void } };
+  },
+  timeoutMs = 1500,
+): Promise<void> {
+  if (peer.iceGatheringState === "complete" || !peer.iceGatheringStateChange) return;
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    let sub: { unSubscribe: () => void } | undefined;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { sub?.unSubscribe(); } catch {}
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    sub = peer.iceGatheringStateChange!.subscribe((state) => {
+      if (state === "complete") finish();
+    });
+    if (peer.iceGatheringState === "complete") finish();
+  });
+}
 
 // ============================================================================
 // WebSocket Channel Handler Types
@@ -168,7 +290,13 @@ export class ChannelRegistry {
   }
 
   listDescriptors(): ChannelDescriptor[] {
-    return Array.from(this.descriptors.values());
+    const { clientIceServers } = getServerWebRtcConfig();
+    return Array.from(this.descriptors.values()).map((descriptor) => {
+      if (descriptor.transports.includes("webrtc") && !descriptor.iceServers && clientIceServers?.length) {
+        return { ...descriptor, iceServers: clientIceServers };
+      }
+      return descriptor;
+    });
   }
 
   async openChannel(args: {
@@ -451,7 +579,7 @@ export class ChannelRegistry {
 }
 
 // ============================================================================
-// Stateless Streamable HTTP MCP Server + WebSocket Channel Upgrade Server
+// Stateless MCP 2026-07-28 HTTP Server + WebSocket Channel Upgrade Server
 // ============================================================================
 
 export interface StartRealtimeMcpServerOptions {
@@ -459,6 +587,12 @@ export interface StartRealtimeMcpServerOptions {
   port: number;
   host?: string;
   wsPath?: string;
+  /** Public base URL (e.g. `https://nasa-mcp.fly.dev`). Falls back to `PUBLIC_URL` / `FLY_APP_NAME` / request Host. */
+  publicUrl?: string;
+  /** How 2025-era Streamable HTTP clients are handled (`'stateless'` default, or `'reject'` for strict 2026-07-28 only). */
+  legacy?: "stateless" | "reject";
+  /** Response shaping for modern 2026-07-28 exchanges (`'auto'` returns pure JSON for stateless RPCs). */
+  responseMode?: "auto" | "json" | "sse";
   registry: ChannelRegistry;
   createMcpServer: () => McpServer;
   /** Optional callback to add extra Express routes (e.g. demo debug endpoints). */
@@ -472,59 +606,116 @@ export interface RunningRealtimeMcpServer {
   close: () => Promise<void>;
 }
 
+function resolveConfiguredPublicUrl(options: StartRealtimeMcpServerOptions): string | undefined {
+  const explicit = options.publicUrl?.trim() || process.env.PUBLIC_URL?.trim();
+  if (explicit) return explicit.replace(/\/+$/, "");
+  const flyApp = process.env.FLY_APP_NAME?.trim();
+  if (flyApp) return `https://${flyApp}.fly.dev`;
+  return undefined;
+}
+
+function toWsUrl(httpBaseUrl: string, wsPath: string): string {
+  const url = new URL(httpBaseUrl);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  url.pathname = wsPath;
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
+function requestBaseUrl(req: Request, fallbackPort: number): string {
+  const forwardedProto = req.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const proto = forwardedProto || req.protocol || "http";
+  const host = req.get("x-forwarded-host")?.split(",")[0]?.trim() || req.get("host") || `localhost:${fallbackPort}`;
+  return `${proto}://${host}`;
+}
+
+function verifyOptionalBearerToken(req: Request, res: Response): boolean {
+  const expected = process.env.MCP_BEARER_TOKEN?.trim();
+  if (!expected) return true;
+  const auth = req.get("authorization") ?? "";
+  const match = auth.match(/^Bearer\s+(.+)$/i);
+  const provided = match?.[1]?.trim() ?? "";
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    res.setHeader("WWW-Authenticate", 'Bearer realm="mcp"');
+    res.status(401).json({
+      jsonrpc: "2.0",
+      error: { code: -32001, message: "Unauthorized: invalid or missing Bearer token" },
+      id: null,
+    });
+    return false;
+  }
+  return true;
+}
+
 export async function startRealtimeMcpServer(
   options: StartRealtimeMcpServerOptions,
 ): Promise<RunningRealtimeMcpServer> {
   const host = options.host ?? "0.0.0.0";
   const wsPath = options.wsPath ?? "/channel/ws";
-  options.registry.setWsPublicUrl(`ws://localhost:${options.port}${wsPath}`);
+  const configuredPublicUrl = resolveConfiguredPublicUrl(options);
+  const initialHttpBase = configuredPublicUrl ?? `http://localhost:${options.port}`;
+  options.registry.setWsPublicUrl(toWsUrl(initialHttpBase, wsPath));
+
+  const legacyMode: "stateless" | "reject" =
+    options.legacy ?? (process.env.MCP_LEGACY_MODE === "reject" ? "reject" : "stateless");
 
   const app = createMcpExpressApp({ host });
-  app.use(cors());
+  app.set("trust proxy", true);
+  app.use(
+    cors({
+      origin: true,
+      exposedHeaders: ["MCP-Protocol-Version", "Mcp-Session-Id", "WWW-Authenticate"],
+    }),
+  );
 
-  app.get("/health", (_req: Request, res: Response) => {
+  app.get("/health", (req: Request, res: Response) => {
+    const base = configuredPublicUrl ?? requestBaseUrl(req, options.port);
+    const webrtc = getServerWebRtcConfig();
     res.json({
       ok: true,
       name: options.name,
       port: options.port,
-      mcpUrl: `http://localhost:${options.port}/mcp`,
+      protocol: "2026-07-28",
+      stateless: true,
+      legacyMode,
+      mcpUrl: `${base}/mcp`,
+      wsUrl: toWsUrl(base, wsPath),
+      webrtcRemoteReady: webrtc.iceServers.length > 0 || Boolean(webrtc.iceAdditionalHostAddresses?.length),
       channels: options.registry.listDescriptors(),
     });
   });
 
   options.configureApp?.(app);
 
-  // Stateless Streamable HTTP MCP endpoint (same pattern as ext-apps/examples)
+  // Modern 2026-07-28 stateless per-request MCP handler (`server/discover` + pure JSON responses).
+  const mcpHandler = createMcpHandler(() => options.createMcpServer(), {
+    legacy: legacyMode,
+    responseMode: options.responseMode ?? "auto",
+    onerror: (error) => {
+      console.error(`[${options.name}] MCP handler error:`, error);
+    },
+  });
+  const nodeHandler = toNodeHandler(mcpHandler, {
+    onerror: (error) => {
+      console.error(`[${options.name}] MCP node adapter error:`, error);
+    },
+  });
+
   app.all("/mcp", async (req: Request, res: Response) => {
-    const server = options.createMcpServer();
-    const transport = new NodeStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-    });
-
-    res.on("close", () => {
-      transport.close().catch(() => {});
-      server.close().catch(() => {});
-    });
-
-    try {
-      await server.connect(transport);
-      await transport.handleRequest(req, res, req.body);
-    } catch (error) {
-      console.error(`[${options.name}] MCP request error:`, error);
-      if (!res.headersSent) {
-        res.status(500).json({
-          jsonrpc: "2.0",
-          error: { code: -32603, message: "Internal server error" },
-          id: null,
-        });
-      }
+    if (!verifyOptionalBearerToken(req, res)) return;
+    if (!configuredPublicUrl) {
+      options.registry.setWsPublicUrl(toWsUrl(requestBaseUrl(req, options.port), wsPath));
     }
+    await nodeHandler(req, res, req.body);
   });
 
   const wss = new WebSocketServer({ noServer: true });
 
   const httpServer = await new Promise<http.Server>((resolve, reject) => {
-    const srv = app.listen(options.port, (err?: Error) => {
+    const srv = app.listen(options.port, host, (err?: Error) => {
       if (err) reject(err);
       else resolve(srv);
     });
@@ -558,11 +749,12 @@ export async function startRealtimeMcpServer(
     }
   });
 
-  console.log(`[${options.name}] MCP HTTP: http://localhost:${options.port}/mcp`);
-  console.log(`[${options.name}] Channel WS: ws://localhost:${options.port}${wsPath}`);
+  console.log(`[${options.name}] MCP Stateless HTTP (2026-07-28, legacy=${legacyMode}): ${initialHttpBase}/mcp`);
+  console.log(`[${options.name}] Channel WS: ${toWsUrl(initialHttpBase, wsPath)}`);
 
   const close = async () => {
     await options.registry.closeAllSessions();
+    await mcpHandler.close().catch(() => {});
     await new Promise<void>((resolve) => wss.close(() => resolve()));
     await new Promise<void>((resolve) => httpServer.close(() => resolve()));
   };

@@ -141,13 +141,12 @@ function configuredSource(): NasaSource | undefined {
 
 const youtubeSource = cached(async (): Promise<NasaSource> => {
   const { stdout } = await exec("yt-dlp", [
-    "--no-playlist", "--match-filter", "is_live", "--socket-timeout", "3",
+    "--no-playlist", "--match-filter", "is_live", "--socket-timeout", "8",
     "-f", "best[protocol^=m3u8][height<=720]/best[protocol^=m3u8]",
     "--print", "%(title)s", "--print", "%(url)s", NASA_LIVE,
-  ], { timeout: 5000, killSignal: "SIGKILL" });
+  ], { timeout: 15_000, killSignal: "SIGKILL" });
   const [title, href] = stdout.trim().split(/\r?\n/);
-  if (!title || !/\b(?:ISS|space station)\b/i.test(title) || !href || !URL.canParse(href)
-    || new URL(href).protocol !== "https:") {
+  if (!title || !href || !URL.canParse(href) || new URL(href).protocol !== "https:") {
     throw new Error("No NASA YouTube live HLS stream");
   }
   return {

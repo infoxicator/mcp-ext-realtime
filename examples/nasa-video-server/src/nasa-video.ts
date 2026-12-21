@@ -39,8 +39,10 @@ function inputArgs(source?: NasaSource): string[] {
   }
 
   const network = /^rtsps?:/.test(source.url)
-    ? ["-rtsp_transport", "tcp", "-timeout", "4000000"]
-    : ["-rw_timeout", "4000000", "-re"];
+    ? ["-rtsp_transport", "tcp", "-timeout", "8000000"]
+    : source.loop
+      ? ["-rw_timeout", "8000000", "-re"]
+      : ["-rw_timeout", "8000000", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "4", "-re"];
   return [...network, ...(source.loop ? ["-stream_loop", "-1"] : []), "-i", source.url];
 }
 
@@ -97,7 +99,7 @@ export async function streamVideo(
     signal.addEventListener("abort", stop, { once: true });
     if (signal.aborted) stop();
     const watchdog = setInterval(() => {
-      if (Date.now() - lastPacketAt < 6000) return;
+      if (Date.now() - lastPacketAt < 12_000) return;
       failure = new Error("FFmpeg stopped producing video packets");
       stop();
     }, 500);

@@ -38,10 +38,10 @@ function resolveYouTube() {
   if (youtube && Date.now() < youtubeExpiresAt) return youtube;
   youtubeExpiresAt = Date.now() + 60_000;
   youtube = exec("yt-dlp", [
-    "--no-playlist", "--match-filter", "is_live", "--socket-timeout", "3",
+    "--no-playlist", "--match-filter", "is_live", "--socket-timeout", "8",
     "-f", "best[protocol^=m3u8][height<=720]/best[protocol^=m3u8]",
     "--print", "%(title)s", "--print", "%(url)s", LIVE_PAGE,
-  ], { timeout: 5000, killSignal: "SIGKILL" }).then(({ stdout }): VideoSource | undefined => {
+  ], { timeout: 15_000, killSignal: "SIGKILL" }).then(({ stdout }): VideoSource | undefined => {
     const [title, href] = stdout.trim().split(/\r?\n/);
     if (!title || !href || !URL.canParse(href) || new URL(href).protocol !== "https:") return undefined;
     youtubeExpiresAt = Date.now() + 5 * 60_000;

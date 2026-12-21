@@ -24,6 +24,13 @@ export type ChannelDirection = z.infer<typeof ChannelDirectionSchema>;
 export const ChannelMediaKindSchema = z.enum(["video", "audio", "data"]);
 export type ChannelMediaKind = z.infer<typeof ChannelMediaKindSchema>;
 
+export const IceServerConfigSchema = z.object({
+  urls: z.union([z.string(), z.array(z.string())]),
+  username: z.string().optional(),
+  credential: z.string().optional(),
+});
+export type IceServerConfig = z.infer<typeof IceServerConfigSchema>;
+
 export const ChannelDescriptorSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -35,6 +42,8 @@ export const ChannelDescriptorSchema = z.object({
   appUri: z.string().optional(),
   /** Optional default params for `channels/open`. */
   defaultParams: z.record(z.string(), z.unknown()).optional(),
+  /** Optional ICE/STUN/TURN servers advertised for remote WebRTC negotiation before `createOffer()`. */
+  iceServers: z.array(IceServerConfigSchema).optional(),
   /** Optional JSON Schema describing messages the Host/client may send over this channel. */
   clientMessageSchema: z.record(z.string(), z.unknown()).optional(),
   /** Optional JSON Schema describing messages the Server emits over this channel. */
@@ -71,12 +80,6 @@ export const ChannelsOpenParamsSchema = z.object({
   dataChannelLabel: z.string().optional(),
 });
 export type ChannelsOpenParams = z.infer<typeof ChannelsOpenParamsSchema>;
-
-export const IceServerConfigSchema = z.object({
-  urls: z.union([z.string(), z.array(z.string())]),
-  username: z.string().optional(),
-  credential: z.string().optional(),
-});
 
 export const WebSocketOpenResultSchema = z.object({
   sessionId: z.string(),

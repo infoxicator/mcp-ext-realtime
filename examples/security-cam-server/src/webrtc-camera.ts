@@ -1,4 +1,9 @@
-import type { WebRTCOpenContext, WebRTCOpenResponse } from "@mcp-realtime/ext-channels/server";
+import {
+  getServerWebRtcConfig,
+  waitForWeriftIceGathering,
+  type WebRTCOpenContext,
+  type WebRTCOpenResponse,
+} from "@mcp-realtime/ext-channels/server";
 import { MediaStreamTrack, RTCPeerConnection, useVP8, type RTCDataChannel } from "werift";
 import {
   cameraCommandSchema, cameraIdSchema, cameras, CONTROL_LABEL,
@@ -33,9 +38,13 @@ export async function openCamera(
     lastActions: {},
   };
 
+  const webrtcConfig = getServerWebRtcConfig();
   const peer = new RTCPeerConnection({
     codecs: { video: [useVP8()] },
-    iceServers: [],
+    iceServers: webrtcConfig.iceServers,
+    icePortRange: webrtcConfig.icePortRange,
+    iceAdditionalHostAddresses: webrtcConfig.iceAdditionalHostAddresses,
+    forceTurnTCP: webrtcConfig.forceTurnTCP,
     bundlePolicy: "max-bundle",
   });
   const track = new MediaStreamTrack({ kind: "video" });
@@ -163,12 +172,22 @@ export async function openCamera(
     if (!transceiver.codecs.some((codec) => codec.mimeType.toLowerCase() === "video/vp8") || !peer.sctpTransport) {
       throw new Error("The WebRTC offer must include VP8 video and a DataChannel.");
     }
-    const answer = await peer.setLocalDescription(await peer.createAnswer());
-    if (abort.signal.aborted || transceiver.currentDirection !== "sendonly") {
+    await peer.setLocalDescription(await peer.createAnswer());
+    if (webrtcConfig.iceServers.length > 0) {
+      await waitForWeriftIceGathering(peer, 1500);
+    }
+    const answerSdp = peer.localDescription?.sdp;
+    if (abort.signal.aborted || !answerSdp || transceiver.currentDirection !== "sendonly") {
       throw new Error("The WebRTC offer must accept outgoing camera video.");
     }
     handshakeTimeout = setTimeout(end, 15_000);
-    return { answerSdp: answer.toSdp().sdp, dataChannelLabel: label, meta, onClose: close };
+    return {
+      answerSdp,
+      iceServers: webrtcConfig.clientIceServers,
+      dataChannelLabel: label,
+      meta,
+      onClose: close,
+    };
   } catch (error) {
     await close();
     throw error;
