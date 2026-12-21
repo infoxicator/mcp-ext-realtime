@@ -11,6 +11,7 @@
     "build:ext": "pnpm --filter @mcp-realtime/ext-channels build",
     "build:host": "pnpm --filter @mcp-realtime/realtime-host build",
     "build:cli": "pnpm --filter @mcp-realtime/headless-cli build",
+    "build:live-doc": "pnpm --filter @mcp-realtime/live-doc-server build",
     "build:demos": "pnpm --filter './examples/*-server' build",
     "build": "pnpm build:ext && pnpm build:host && pnpm build:cli && pnpm build:demos",
     "typecheck": "pnpm -r --if-present typecheck",
@@ -20,7 +21,9 @@
     "cli": "pnpm --filter @mcp-realtime/headless-cli start --",
     "disco": "pnpm --filter @mcp-realtime/disco-synth-server dev",
     "test:disco": "pnpm --filter @mcp-realtime/disco-synth-server test",
-    "smoke:disco": "pnpm --filter @mcp-realtime/disco-synth-server smoke"
+    "smoke:disco": "pnpm --filter @mcp-realtime/disco-synth-server smoke",
+    "live-doc": "pnpm --filter @mcp-realtime/live-doc-server dev",
+    "test:live-doc": "pnpm --filter @mcp-realtime/live-doc-server test"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

@@ -1,0 +1,121 @@
+:root {
+  color-scheme: dark;
+  font: 14px/1.5 system-ui, sans-serif;
+  color: #e4e9f4;
+  background: #10131d;
+  --surface: #151a27;
+  --border: #2a3244;
+  --secondary: #a4afc5;
+  --accent: #66e4d6;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 290px; }
+button, select, input { font: inherit; }
+button, select { cursor: pointer; }
+button:disabled, select:disabled { cursor: default; opacity: .48; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+main { max-width: 1120px; margin: auto; padding: clamp(14px, 3vw, 36px); }
+.masthead, .brand, .toolbar, .file-controls, .peers, .statusbar { display: flex; align-items: center; }
+.masthead { justify-content: space-between; gap: 8px; margin-bottom: 20px; }
+.brand { gap: 12px; }
+.brand-icon {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
+  background: #1c373d; color: var(--accent); font-size: 24px; font-family: var(--mono);
+}
+h1 { margin: 0; font-size: clamp(17px, 3vw, 23px); font-weight: 650; letter-spacing: -.035em; }
+.brand p { margin: 0; color: var(--secondary); font-size: 12px; }
+.connection {
+  border-radius: 20px; white-space: nowrap; padding: 5px 10px; background: #1e2534;
+  color: var(--secondary); border: 1px solid var(--border); font-size: 11px; font-weight: 650;
+}
+.connection::before, .peer::before {
+  content: ""; display: inline-block; vertical-align: 1px; border-radius: 50%;
+  width: 6px; height: 6px; background: currentColor; margin-right: 6px;
+}
+.connection[data-state="live"] { background: #173332; border-color: #2b504e; color: var(--accent); }
+
+.workspace {
+  position: relative; border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+  background: #131824; box-shadow: 0 12px 30px #090c1550;
+}
+.toolbar {
+  justify-content: space-between; min-height: 53px; padding: 8px 12px; gap: 10px; flex-wrap: wrap;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.file-controls { gap: 6px; min-width: 0; }
+.file-picker { position: relative; min-width: 0; }
+.file-picker select {
+  max-width: 100%; padding: 6px 12px 6px 24px; border: 1px solid var(--border); border-radius: 18px;
+  background: #20283a; color: #e6ecfa; font-family: var(--mono); font-size: 12px;
+}
+.file-icon { position: absolute; left: 9px; top: 5px; color: var(--accent); pointer-events: none; }
+.new-document {
+  border-radius: 50%; border: 1px solid var(--border); background: transparent;
+  color: var(--secondary); font-size: 18px; width: 29px; height: 29px; line-height: 20px;
+}
+.new-document:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.peers { gap: 5px; flex-wrap: wrap; }
+.peer {
+  line-height: 1.4; padding: 3px 8px; border-radius: 10px; color: var(--peer-color);
+  background: color-mix(in srgb, var(--peer-color) 12%, transparent); font-size: 11px; font-weight: 620;
+}
+
+.editor, .waiting { height: clamp(240px, calc(100dvh - 185px), 780px); }
+.editor:empty { display: none; }
+.waiting { display: grid; place-items: center; margin: 0; color: var(--secondary); padding: 16px; }
+.editor .cm-editor { height: 100%; font-size: 13px; }
+.editor .cm-editor.cm-focused { outline: none; }
+.editor .cm-scroller { font: 13px/1.68 var(--mono); }
+.editor .cm-content { min-width: 0; padding: 20px 0 24px; caret-color: var(--accent); }
+.editor .cm-line { padding: 0 15px; }
+.editor .cm-gutters { background: #131824; border-right: 1px solid #252d40; color: #8c9ab4; }
+.editor .cm-lineNumbers .cm-gutterElement { box-sizing: content-box; min-width: 22px; padding: 0 9px 0 6px; }
+.editor .cm-activeLine, .editor .cm-activeLineGutter { background: #1d2739; }
+.editor .cm-activeLineGutter { color: #bfccdf; }
+.editor .cm-cursor, .editor .cm-dropCursor { border-left-color: var(--accent); }
+.editor .cm-selectionBackground, .editor .cm-focused .cm-selectionBackground { background: #305970; }
+.editor .cm-content ::selection { background: #305970; }
+
+.peer-selection { background: color-mix(in srgb, var(--peer-color) 24%, transparent); }
+.peer-caret {
+  position: relative; display: inline-block; height: 1.2em; vertical-align: text-bottom;
+  border-left: 2px solid var(--peer-color); margin-left: -2px; pointer-events: none;
+}
+.peer-pill {
+  position: absolute; z-index: 4; left: -2px; bottom: calc(100% - 2px); padding: 1px 5px;
+  border-radius: 4px 4px 4px 0; background: var(--peer-color); color: #171225;
+  font: 650 10px/1.4 system-ui, sans-serif; white-space: nowrap;
+}
+.statusbar {
+  gap: 12px; justify-content: space-between; flex-wrap: wrap; min-height: 35px; padding: 6px 12px;
+  border-top: 1px solid var(--border); color: var(--secondary); background: var(--surface);
+  font: 11px/1.5 var(--mono); font-variant-numeric: tabular-nums;
+}
+.statusbar #position { margin-left: auto; }
+.statusbar #bytes { padding-left: 12px; border-left: 1px solid var(--border); }
+.below { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin: 12px 2px 0; }
+.csp { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--accent); }
+.csp [data-blocked="false"] { color: #ffc098; }
+.csp button {
+  padding: 3px 10px; border-radius: 14px; border: 1px solid var(--border); background: #20283a; color: #e6ecfa;
+}
+.hint { color: var(--secondary); font-size: 12px; margin: 0; }
+.hint span { color: var(--accent); margin-right: 6px; font-weight: 650; }
+.notice { color: #ffc098; margin: 10px 0 0; }
+
+dialog {
+  width: min(390px, calc(100% - 24px)); padding: 20px; border: 1px solid var(--border); border-radius: 14px;
+  background: var(--surface); color: inherit;
+}
+dialog::backdrop { background: #080b14bd; }
+dialog h2 { margin: 0 0 16px; font-size: 17px; }
+dialog label { display: block; padding-bottom: 4px; }
+dialog input { width: 100%; padding: 7px; color: inherit; border: 1px solid var(--border); border-radius: 5px; background: #10131d; }
+dialog p { color: var(--secondary); font-size: 12px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.dialog-actions button { padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: #20283a; color: inherit; }
+.dialog-actions .primary { color: #092528; background: var(--accent); font-weight: 650; }

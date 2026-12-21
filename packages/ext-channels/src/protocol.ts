@@ -258,4 +258,10 @@ export const DEFAULT_DEMO_SERVERS = [
     port: 3109,
     url: "http://localhost:3109/mcp",
   },
+  {
+    id: "live-doc-server",
+    title: "Live Document & Code Editor (WebSocket)",
+    port: 3110,
+    url: "http://localhost:3110/mcp",
+  },
 ] as const;
