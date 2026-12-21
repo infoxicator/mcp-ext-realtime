@@ -24,7 +24,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   findUiUriForTool,
   invokeServerTool,
@@ -38,9 +38,13 @@ import {
 import {
   extractSchemaMessageTypes,
   LiveModelBridge,
+  modelModes,
+  SECURITY_CAM_PROMPT,
   type ModelFeedEntry,
   type ModelProviderKind,
 } from "./model-bridge";
+
+import { agentProviders } from "./agent-protocol";
 
 const PROXY_READY_METHOD: McpUiSandboxProxyReadyNotification["method"] =
   "ui/notifications/sandbox-proxy-ready";
@@ -66,7 +70,8 @@ export function App() {
   const [activeDescriptor, setActiveDescriptor] = useState<ChannelDescriptor | null>(null);
   const [channelState, setChannelState] = useState<string>("idle");
   const [channelStats, setChannelStats] = useState({ messagesIn: 0, messagesOut: 0 });
-  const [activeAppUi, setActiveAppUi] = useState<UiResourcePayload | null>(null);
+  const [activeApp, setActiveApp] = useState<{ ui: UiResourcePayload; server: ConnectedServer } | null>(null);
+  const activeAppUi = activeApp?.ui;
   const [iframeKey, setIframeKey] = useState(0);
 
   const [wireLogs, setWireLogs] = useState<WireLogEntry[]>([]);
@@ -79,8 +84,16 @@ export function App() {
   });
 
   const [provider, setProvider] = useState<ModelProviderKind>("mock-astra");
-  const [apiKey, setApiKey] = useState("");
-  const [envProviders, setEnvProviders] = useState({ openaiConfigured: false, geminiConfigured: false });
+  const [modelSettings, setModelSettings] = useState<Partial<Record<ModelProviderKind, { apiKey: string; model: string }>>>({});
+  const { apiKey, model } = modelSettings[provider] ?? { apiKey: "", model: "" };
+  const [enableMic, setEnableMic] = useState(false);
+  const [envProviders, setEnvProviders] = useState({
+    openaiConfigured: false,
+    anthropicConfigured: false,
+    geminiConfigured: false,
+  });
+  const mode = modelModes[provider];
+  const serverKeyReady = mode.provider ? envProviders[`${mode.provider}Configured`] : false;
   const [autoReact, setAutoReact] = useState(true);
   const [modelStatus, setModelStatus] = useState("Idle — open a channel to start dual fan-out");
   const [modelFeed, setModelFeed] = useState<ModelFeedEntry[]>([
@@ -99,6 +112,17 @@ export function App() {
   const appBridgeRef = useRef<AppBridge | null>(null);
   const channelRelayRef = useRef<IframeChannelRelay | null>(null);
 
+  const serversRef = useRef<ConnectedServer[]>([]);
+  const currentChannelRef = useRef<{ session: HostChannelSession; server: ConnectedServer; unsubscribe: () => void } | null>(null);
+  const channelRequestRef = useRef(0);
+  const openChannelRef = useRef<(
+    server: ConnectedServer,
+    descriptor: ChannelDescriptor,
+    transport: "websocket" | "webrtc",
+    params: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) => Promise<HostChannelSession>>(null);
+
   const appendWireLog = useCallback((entry: WireLogEntry) => {
     setWireLogs((prev) => [entry, ...prev].slice(0, 80));
   }, []);
@@ -108,18 +132,43 @@ export function App() {
     modelBridgeRef.current = new LiveModelBridge({
       onEntry: (entry) => setModelFeed((prev) => [...prev, entry].slice(-80)),
       onStatusChange: (status) => setModelStatus(status),
+      getServers: () => serversRef.current,
+      callTool: (server, name, args) => invokeServerTool(server, name, args, appendWireLog),
+      openChannel: (server, descriptor, transport, params, signal) => {
+        if (!openChannelRef.current) throw new Error("Host channel controller is unavailable.");
+        return openChannelRef.current(server, descriptor, transport, params, signal);
+      },
     });
   }
 
   useEffect(() => {
-    modelBridgeRef.current?.configure({ provider, apiKey, autoReact });
-  }, [provider, apiKey, autoReact]);
+    modelBridgeRef.current?.configure({
+      provider, apiKey, model, autoReact, enableMic: provider === "openai-astra-webrtc" && enableMic, serverKeyReady,
+    });
+  }, [provider, apiKey, model, autoReact, enableMic, serverKeyReady]);
+
+  useEffect(() => {
+    modelBridgeRef.current?.activateLive();
+  }, [provider, enableMic, serverKeyReady]);
+
+  useEffect(() => () => {
+    channelRequestRef.current += 1;
+    modelBridgeRef.current?.clearChat();
+    modelBridgeRef.current?.detachSession();
+    const current = currentChannelRef.current;
+    if (current) {
+      current.unsubscribe();
+      void current.session.close();
+      currentChannelRef.current = null;
+    }
+  }, []);
 
   const refreshServers = useCallback(
     async (urls: string[]) => {
       setIsRefreshing(true);
       try {
         const results = await Promise.all(urls.map((u) => probeAndConnectServer(u, appendWireLog)));
+        serversRef.current = results;
         setServers(results);
         setSelectedServerUrl((curr) => {
           if (curr && results.some((r) => r.url === curr)) return curr;
@@ -182,8 +231,11 @@ export function App() {
   }, [activeSession]);
 
   // Mount official SEP-1865 AppBridge + IframeChannelRelay whenever activeAppUi or activeSession changes
-  useEffect(() => {
-    if (!activeAppUi || !selectedServer?.client) return;
+  useLayoutEffect(() => {
+    if (!activeApp?.server.client) return;
+    const { ui, server } = activeApp;
+    const client = server.client;
+    if (!client) return;
     const iframe = iframeRef.current;
     if (!iframe) return;
 
@@ -201,12 +253,12 @@ export function App() {
       if (event.origin !== sandboxOrigin) return;
       if (event.source !== iframe.contentWindow) return;
       if (event.data?.method !== PROXY_READY_METHOD) return;
-      if (disposed || !iframe.contentWindow || !selectedServer.client) return;
+      if (disposed || !iframe.contentWindow) return;
 
       window.removeEventListener("message", onProxyReady);
 
       const bridge = new AppBridge(
-        selectedServer.client,
+        client,
         { name: "MCP Realtime Host Playground", version: "0.1.0" },
         { openLinks: {}, serverTools: {}, logging: {} },
       );
@@ -214,6 +266,7 @@ export function App() {
 
       const transport = new PostMessageTransport(iframe.contentWindow, iframe.contentWindow);
       await bridge.connect(transport);
+      if (disposed) return;
 
       // Push single-file MCP App HTML into the double-sandboxed inner iframe
       iframe.contentWindow.postMessage(
@@ -221,9 +274,9 @@ export function App() {
           jsonrpc: "2.0",
           method: "ui/notifications/sandbox-resource-ready",
           params: {
-            html: activeAppUi.html,
+            html: ui.html,
             sandbox: "allow-scripts allow-same-origin allow-forms",
-            permissions: activeAppUi.permissions,
+            permissions: ui.permissions,
           },
         },
         sandboxOrigin,
@@ -259,164 +312,135 @@ export function App() {
       window.removeEventListener("message", onProxyReady);
       cleanup();
     };
-  }, [activeAppUi, activeSession, iframeKey, sandboxOrigin, selectedServer]);
+  }, [activeApp, activeSession, iframeKey, sandboxOrigin]);
 
-  // If a session opens AFTER the iframe is already mounted, attach relay immediately
-  useEffect(() => {
-    const iframe = iframeRef.current;
-    if (!activeSession || !activeAppUi || !iframe?.contentWindow) return;
-    if (channelRelayRef.current) return;
-
-    channelRelayRef.current = new IframeChannelRelay({
-      targetWindow: iframe.contentWindow,
-      targetOrigin: sandboxOrigin,
-      session: activeSession,
-      videoFps: 24,
-      onHumanSend: (payload) => {
-        modelBridgeRef.current?.notifyHumanChannelAction(payload);
-      },
-      onCspTestResult: (res) => {
-        setCspProof({
-          tested: true,
-          blocked: res.blocked,
-          fetchBlocked: res.fetchBlocked,
-          wsBlocked: res.wsBlocked,
-          detail: res.detail,
-          timestamp: res.timestamp,
-        });
-      },
-    });
-
-    return () => {
-      channelRelayRef.current?.dispose();
-      channelRelayRef.current = null;
-    };
-  }, [activeSession, activeAppUi, sandboxOrigin]);
-
-  const handleCloseChannel = useCallback(async () => {
+  const closeCurrentChannel = useCallback(async () => {
     channelRelayRef.current?.dispose();
     channelRelayRef.current = null;
     modelBridgeRef.current?.detachSession();
-    if (activeSession) {
-      await activeSession.close();
-      appendWireLog({
-        id: crypto.randomUUID(),
-        timestamp: Date.now(),
-        serverName: selectedServer?.name ?? "host",
-        method: `channels/close (${activeSession.sessionId})`,
-        direction: "control-http",
-        summary: `Closed ${activeSession.transport.toUpperCase()} channel ${activeSession.channelId}`,
-      });
-    }
+    const current = currentChannelRef.current;
+    currentChannelRef.current = null;
     setActiveSession(null);
     setActiveDescriptor(null);
-    setChannelState("idle");
+    setActiveApp(null);
     setChannelStats({ messagesIn: 0, messagesOut: 0 });
-    setModelStatus("Channel closed");
-  }, [activeSession, appendWireLog, selectedServer]);
+    if (!current) return;
+    current.unsubscribe();
+    const { session, server } = current;
+    await session.close();
+    appendWireLog({
+      id: crypto.randomUUID(),
+      timestamp: Date.now(),
+      serverName: server.name,
+      method: `channels/close (${session.sessionId})`,
+      direction: "control-http",
+      summary: `Closed ${session.transport.toUpperCase()} channel ${session.channelId}`,
+    });
+  }, [appendWireLog]);
 
-  const handleOpenChannel = useCallback(
+  const handleCloseChannel = useCallback(() => {
+    channelRequestRef.current += 1;
+    modelBridgeRef.current?.cancelAgentTurns();
+    void closeCurrentChannel();
+    setChannelState("idle");
+    setModelStatus("Channel closed");
+  }, [closeCurrentChannel]);
+
+  const openChannel = useCallback(
     async (
       server: ConnectedServer,
       descriptor: ChannelDescriptor,
       transport: "websocket" | "webrtc",
+      params: Record<string, unknown>,
+      signal?: AbortSignal,
     ) => {
-      await handleCloseChannel();
+      signal?.throwIfAborted();
+      if (!signal) modelBridgeRef.current?.cancelAgentTurns();
+      const request = ++channelRequestRef.current;
+      const checkRequest = () => {
+        signal?.throwIfAborted();
+        if (request !== channelRequestRef.current) throw new DOMException("Channel selection changed", "AbortError");
+      };
       setSelectedServerUrl(server.url);
       setChannelState("connecting");
 
       try {
-        // Load associated SEP-1865 MCP App UI resource if advertised
-        if (descriptor.appUri) {
-          const uiRes = await readAppUiResource(server, descriptor.appUri);
-          setActiveAppUi(uiRes);
-          setIframeKey((k) => k + 1);
-        } else {
-          setActiveAppUi(null);
+        await closeCurrentChannel();
+        checkRequest();
+        const ui = descriptor.appUri ? await readAppUiResource(server, descriptor.appUri) : null;
+        checkRequest();
+        const session = await openHostChannel(server, descriptor, transport, params, appendWireLog);
+        try {
+          checkRequest();
+        } catch (error) {
+          await session.close();
+          throw error;
         }
 
-        const session = await openHostChannel(
-          server,
-          descriptor,
-          transport,
-          descriptor.defaultParams,
-          appendWireLog,
-        );
+        const unsubscribe = session.onStateChange((next) => setChannelState(next));
+        currentChannelRef.current = { session, server, unsubscribe };
         setActiveSession(session);
         setActiveDescriptor(descriptor);
         setChannelState(session.state);
-        session.onStateChange((next) => setChannelState(next));
-
-        // Dual Fan-Out: attach the exact same Host-Owned session + discovered schema to the Live Model Bridge!
+        setActiveApp(ui ? { ui, server } : null);
+        setIframeKey((k) => k + 1);
         modelBridgeRef.current?.attachSession(session, descriptor);
-      } catch (err) {
-        setChannelState("error");
-        setModelFeed((prev) => [
-          ...prev,
-          {
-            id: crypto.randomUUID(),
-            timestamp: Date.now(),
-            role: "system",
-            provider,
-            text: `Failed to open channel "${descriptor.id}": ${err instanceof Error ? err.message : String(err)}`,
-          },
-        ]);
+        return session;
+      } catch (error) {
+        if (request === channelRequestRef.current) setChannelState(signal?.aborted ? "idle" : "error");
+        throw error;
       }
     },
-    [appendWireLog, handleCloseChannel, provider],
+    [appendWireLog, closeCurrentChannel],
   );
 
-  const handleRunSecurityCamQuickScenario = useCallback(async () => {
+  useLayoutEffect(() => {
+    openChannelRef.current = openChannel;
+  }, [openChannel]);
+
+  const showChannelError = useCallback((error: unknown) => {
+    if (error instanceof DOMException && error.name === "AbortError") return;
+    setModelFeed((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        timestamp: Date.now(),
+        role: "system",
+        provider,
+        text: error instanceof Error ? error.message : String(error),
+      },
+    ]);
+  }, [provider]);
+
+  const handleOpenChannel = useCallback(
+    (server: ConnectedServer, descriptor: ChannelDescriptor, transport: "websocket" | "webrtc") =>
+      openChannel(server, descriptor, transport, descriptor.defaultParams ?? {}).catch(showChannelError),
+    [openChannel, showChannelError],
+  );
+
+  const handleRunSecurityCamQuickScenario = useCallback(async (prompt = SECURITY_CAM_PROMPT) => {
+    if (provider !== "mock-astra") {
+      await modelBridgeRef.current?.sendUserPrompt(prompt);
+      return;
+    }
     const camServer = servers.find(
-      (s) => s.status === "online" && (s.name.includes("security") || s.url.includes("3101")),
+      (server) => server.status === "online" && (server.name.includes("security") || server.url.includes("3101")),
     );
-    if (!camServer) {
-      setModelFeed((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-          role: "system",
-          provider,
-          text: "Security Cam server (http://localhost:3101/mcp) is offline. Start it with `pnpm start` and click Refresh.",
-        },
-      ]);
-      return;
+    try {
+      if (!camServer) throw new Error("Security Cam server is offline. Start it with `pnpm start` and click Refresh.");
+      const channel = camServer.channels.find((item) => item.transports.includes("webrtc"));
+      if (!channel) throw new Error(`${camServer.name} did not advertise a WebRTC channel.`);
+      if (currentChannelRef.current?.server.url !== camServer.url ||
+          currentChannelRef.current.session.channelId !== channel.id) {
+        const tool = camServer.tools.find((item) => item.name === "connect_camera_feed");
+        if (tool) await invokeServerTool(camServer, tool.name, {}, appendWireLog);
+        await openChannel(camServer, channel, "webrtc", channel.defaultParams ?? {});
+      }
+      await modelBridgeRef.current?.sendUserPrompt(prompt);
+    } catch (error) {
+      showChannelError(error);
     }
-
-    const camTool = camServer.tools.find((t) => t.name.includes("connect") || t.name.includes("camera"));
-    if (camTool) {
-      await invokeServerTool(camServer, camTool.name, {}, appendWireLog).catch(() => {});
-    }
-
-    const webrtcChannel =
-      camServer.channels.find((c) => c.transports.includes("webrtc")) ?? camServer.channels[0];
-    if (!webrtcChannel) {
-      setModelFeed((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-          role: "system",
-          provider,
-          text: `Connected to ${camServer.name}, but no realtime channel was advertised by channels/list.`,
-        },
-      ]);
-      return;
-    }
-
-    await handleOpenChannel(
-      camServer,
-      webrtcChannel,
-      webrtcChannel.transports.includes("webrtc") ? "webrtc" : "websocket",
-    );
-
-    setTimeout(() => {
-      modelBridgeRef.current?.sendUserPrompt(
-        "Connect to my security cam feed and tell me what you see.",
-      );
-    }, 600);
-  }, [appendWireLog, handleOpenChannel, provider, servers]);
+  }, [appendWireLog, openChannel, provider, servers, showChannelError]);
 
   const handleCallTool = useCallback(
     async (server: ConnectedServer, toolName: string) => {
@@ -426,7 +450,11 @@ export function App() {
       const uiUri = findUiUriForTool(tool);
       if (uiUri) {
         const uiPayload = await readAppUiResource(server, uiUri);
-        setActiveAppUi(uiPayload);
+        if (currentChannelRef.current && (currentChannelRef.current.server.url !== server.url ||
+            activeAppUi?.uri !== uiUri)) {
+          handleCloseChannel();
+        }
+        setActiveApp({ ui: uiPayload, server });
         setIframeKey((k) => k + 1);
       }
       setModelFeed((prev) => [
@@ -440,7 +468,7 @@ export function App() {
         },
       ]);
     },
-    [appendWireLog, provider],
+    [activeAppUi?.uri, appendWireLog, handleCloseChannel, provider],
   );
 
   const handlePromptSubmit = async (e: React.FormEvent) => {
@@ -449,12 +477,8 @@ export function App() {
     if (!text) return;
     setPromptInput("");
 
-    // Natural-language trigger for the killer security cam scenario!
-    if (
-      !activeSession &&
-      /security|camera|cam feed|what you see/i.test(text)
-    ) {
-      await handleRunSecurityCamQuickScenario();
+    if (provider === "mock-astra" && !activeSession && /security|camera|cam feed|what you see/i.test(text)) {
+      await handleRunSecurityCamQuickScenario(text);
       return;
     }
 
@@ -516,7 +540,7 @@ export function App() {
         </div>
 
         <div className="topbar-actions">
-          <button className="btn-primary" onClick={handleRunSecurityCamQuickScenario}>
+          <button className="btn-primary" onClick={() => void handleRunSecurityCamQuickScenario()}>
             <Camera size={14} />
             <span>Ask Astra: Security Cam</span>
           </button>
@@ -642,7 +666,7 @@ export function App() {
                     <button
                       key={t.name}
                       className="tool-chip"
-                      onClick={() => handleCallTool(selectedServer, t.name)}
+                      onClick={() => void handleCallTool(selectedServer, t.name).catch(showChannelError)}
                       title={t.description}
                     >
                       <Terminal size={12} />
@@ -732,44 +756,68 @@ export function App() {
           </div>
 
           <div className="model-controls">
-            <select
-              value={provider}
-              onChange={(e) => setProvider(e.target.value as ModelProviderKind)}
-            >
-              <option value="mock-astra">Mock Astra / Agent (Zero-Key Local)</option>
-              <option value="openai-astra-webrtc">
-                GPT-6.3 Astra WebRTC {envProviders.openaiConfigured ? "(Env Key Ready)" : "(Key Needed)"}
-              </option>
-              <option value="gemini-vision-http">
-                Gemini Vision (1-frame HTTP fallback){" "}
-                {envProviders.geminiConfigured ? "(Env Key Ready)" : "(Key Needed)"}
-              </option>
-            </select>
+            <label className="model-field">
+              <span>Model Bridge</span>
+              <select value={provider} onChange={(e) => setProvider(e.target.value as ModelProviderKind)}>
+                {Object.entries(modelModes).map(([id, option]) => (
+                  <option key={id} value={id}>{option.label}</option>
+                ))}
+              </select>
+            </label>
 
-            {provider !== "mock-astra" && (
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={
-                  provider === "openai-astra-webrtc"
-                    ? "Optional OPENAI_API_KEY override"
-                    : "Optional GEMINI_API_KEY override"
-                }
-              />
+            <div className="provider-readiness" aria-label="Server key readiness">
+              {Object.entries(agentProviders).map(([id, option]) => {
+                const ready = envProviders[`${id as keyof typeof agentProviders}Configured`];
+                return <span key={id} className={ready ? "key-ready" : ""} title={option.key}>
+                  {option.label} {ready ? "ready" : "key unset"}
+                </span>;
+              })}
+            </div>
+
+            {mode.provider && (
+              <div className="model-fields">
+                <label className="model-field">
+                  <span>Model ID</span>
+                  <input
+                    value={model}
+                    placeholder={mode.model}
+                    onChange={(e) => setModelSettings({ ...modelSettings, [provider]: { apiKey, model: e.target.value } })}
+                    onBlur={() => modelBridgeRef.current?.activateLive()}
+                  />
+                </label>
+                <label className="model-field">
+                  <span>API Key</span>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={apiKey}
+                    onChange={(e) => setModelSettings({ ...modelSettings, [provider]: { apiKey: e.target.value, model } })}
+                    onBlur={() => modelBridgeRef.current?.activateLive()}
+                    placeholder={provider === "gemini-live-ws" ? "Browser key for Live" : "Optional override"}
+                  />
+                </label>
+              </div>
             )}
 
-            <div className="row-between small muted">
-              <span>{modelStatus}</span>
+            <div className="model-options">
               <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={autoReact}
-                  onChange={(e) => setAutoReact(e.target.checked)}
-                />
+                <input type="checkbox" checked={autoReact} onChange={(e) => setAutoReact(e.target.checked)} />
                 Auto-react
               </label>
+              {provider === "openai-astra-webrtc" && (
+                <label className="checkbox-row">
+                  <input type="checkbox" checked={enableMic} onChange={(e) => setEnableMic(e.target.checked)} />
+                  Enable Mic
+                </label>
+              )}
+              <button type="button" className="btn-ghost clear-chat" onClick={() => {
+                modelBridgeRef.current?.clearChat();
+                setModelFeed([]);
+              }}>
+                Clear Chat
+              </button>
             </div>
+            <p className="small muted" role="status">{modelStatus}</p>
           </div>
 
           <div className="model-feed">
@@ -789,11 +837,7 @@ export function App() {
             <button
               type="button"
               className="chip"
-              onClick={() =>
-                modelBridgeRef.current?.sendUserPrompt(
-                  "Connect to my security cam feed and tell me what you see.",
-                )
-              }
+              onClick={() => void handleRunSecurityCamQuickScenario()}
             >
               Tell me what you see
             </button>
@@ -837,7 +881,7 @@ export function App() {
                 'Ask Astra: "Connect to my security cam feed and tell me what you see"'
               }
             />
-            <button type="submit" className="btn-primary">
+            <button type="submit" className="btn-primary" aria-label="Send prompt">
               <Send size={14} />
             </button>
           </form>

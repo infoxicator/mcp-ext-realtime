@@ -465,6 +465,40 @@ select {
   background: var(--panel);
 }
 
+.model-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.model-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.provider-readiness,
+.model-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.provider-readiness .key-ready {
+  color: var(--ok);
+}
+
+.clear-chat {
+  margin-left: auto;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
 .checkbox-row {
   display: inline-flex;
   align-items: center;
@@ -517,6 +551,11 @@ select {
   font-size: 10px;
   color: var(--muted);
   margin-bottom: 3px;
+}
+
+.feed-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .quick-prompts {

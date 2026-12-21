@@ -10,6 +10,8 @@ import cors from "cors";
 import express from "express";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runAgentTurn } from "./agent-providers";
+import { agentProviders, agentTurnRequestSchema, ASTRA_MODEL } from "./src/agent-protocol";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -47,8 +49,33 @@ hostApp.get("/api/servers", (_req, res) => {
 hostApp.get("/api/providers", (_req, res) => {
   res.json({
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY),
+    anthropicConfigured: Boolean(process.env.ANTHROPIC_API_KEY),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
   });
+});
+
+hostApp.post("/api/agent/turn", async (req, res) => {
+  const parsed = agentTurnRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    res.status(400).json({ error: `Invalid agent turn (${issue.path.join(".") || "body"}): ${issue.message}` });
+    return;
+  }
+  const request = parsed.data;
+  const provider = agentProviders[request.provider];
+  const apiKey = request.apiKey || process.env[provider.key];
+  if (!apiKey) {
+    res.status(400).json({ error: `${provider.key} is not configured. Set it in the environment or enter an API key in the Model panel.` });
+    return;
+  }
+  try {
+    res.json(await runAgentTurn(request, apiKey));
+  } catch (err) {
+    const status = err instanceof Error && /^Upstream HTTP \d{3}$/.test(err.message)
+      ? ` (${err.message})`
+      : "";
+    res.status(502).json({ error: `${provider.label} agent request failed${status}. Check the API key and model ID.` });
+  }
 });
 
 /**
@@ -56,9 +83,9 @@ hostApp.get("/api/providers", (_req, res) => {
  * Keeps OPENAI_API_KEY off the browser and out of any MCP server or iframe.
  */
 hostApp.post("/api/v1/live/sessions", async (req, res) => {
-  const apiKey = (req.body?.apiKey as string | undefined) || process.env.OPENAI_API_KEY;
-  const sdp = req.body?.sdp as string | undefined;
-  const model = (req.body?.model as string | undefined) || "gpt-6.3-astra";
+  const apiKey = (typeof req.body?.apiKey === "string" && req.body.apiKey.trim()) || process.env.OPENAI_API_KEY;
+  const sdp = req.body?.sdp;
+  const model = (typeof req.body?.model === "string" && req.body.model.trim()) || ASTRA_MODEL;
 
   if (!apiKey) {
     res.status(400).json({
@@ -66,7 +93,7 @@ hostApp.post("/api/v1/live/sessions", async (req, res) => {
     });
     return;
   }
-  if (!sdp) {
+  if (typeof sdp !== "string" || !sdp) {
     res.status(400).json({ error: "Missing SDP offer" });
     return;
   }
@@ -79,27 +106,39 @@ hostApp.post("/api/v1/live/sessions", async (req, res) => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model,
+        session: {
+          model: "gpt-live-1.2",
+          instructions: "Be concise. Delegate MCP tools and questions about the camera to the Responses model.",
+          delegation: {
+            type: "responses",
+            responses: {
+              model,
+              include_input_audio: req.body?.enableMic === true,
+              parallel_tool_calls: false,
+            },
+          },
+        },
         transport: { type: "webrtc", sdp },
       }),
+      signal: AbortSignal.timeout(30_000),
     });
 
-    const text = await upstream.text();
     if (!upstream.ok) {
-      res.status(upstream.status).json({
-        error: `OpenAI Live API error (${upstream.status}): ${text}`,
+      await upstream.body?.cancel();
+      res.status(502).json({
+        error: `OpenAI Live WebRTC request failed (upstream HTTP ${upstream.status}). Check the API key and model ID.`,
       });
       return;
     }
 
-    try {
-      res.json(JSON.parse(text));
-    } catch {
-      res.json({ sdp: text });
-    }
-  } catch (err) {
+    const text = await upstream.text();
+    const data = text.startsWith("v=0") ? { sdp: text } : JSON.parse(text);
+    const answer = data.transport?.sdp ?? data.sdp;
+    if (typeof answer !== "string" || !answer) throw new Error("Missing SDP answer");
+    res.json({ sdp: answer });
+  } catch {
     res.status(502).json({
-      error: err instanceof Error ? err.message : String(err),
+      error: "OpenAI Live WebRTC negotiation did not return an SDP answer.",
     });
   }
 });
@@ -128,7 +167,7 @@ hostApp.post("/api/gemini/describe", async (req, res) => {
 
   try {
     const { GoogleGenAI } = await import("@google/genai");
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 45_000 } });
     const response = await ai.models.generateContent({
       model,
       contents: [
@@ -147,9 +186,9 @@ hostApp.post("/api/gemini/describe", async (req, res) => {
       ],
     });
     res.json({ text: response.text ?? "(No text returned)" });
-  } catch (err) {
+  } catch {
     res.status(502).json({
-      error: err instanceof Error ? err.message : String(err),
+      error: "Gemini frame description failed. Check the API key and model ID.",
     });
   }
 });
