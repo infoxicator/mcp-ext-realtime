@@ -1185,7 +1185,7 @@ export class LiveModelBridge {
       {
         name: "channel_send",
         description: schema
-          ? `Send a live operation over "${this.session?.channelId}" using the payload schema below.`
+          ? `Send a live operation over "${this.session?.channelId}" using the payload schema below. MCP tools that need the active channel's sessionId take "${this.session?.sessionId}".`
           : "Send a live operation over the active host-owned channel. Use the payload schema returned by channels_open or the current channel context.",
         parameters: {
           type: "object",
@@ -1204,6 +1204,9 @@ export class LiveModelBridge {
       switch (call.name) {
         case "mcp_list_servers":
           return {
+            activeChannel: this.session
+              ? { channelId: this.session.channelId, sessionId: this.session.sessionId, state: this.session.state }
+              : null,
             servers: this.callbacks.getServers().filter((server) => server.status === "online").map((server) => ({
               url: server.url,
               name: server.name,

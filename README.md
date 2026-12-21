@@ -62,6 +62,8 @@ pnpm cli --url http://localhost:3103/mcp --channel ops-telemetry --duration 3
 
 `pnpm start` includes the browser server on port 3108. In the host, select **Live Remote Browser** and open the `browser-kvm` channel. The session starts on an offline room-booking page. With Chrome or Chromium installed, the URL bar also accepts public HTTP and HTTPS pages. FFmpeg with libvpx encodes video at 12 fps. If Chrome is absent, the offline renderer still supports the local booking form.
 
+The feed shows one tab, so links and scripts that open a new tab continue in the same view. If the host tab closes or a client crashes, the server ends that session's Chrome and FFmpeg within about 10 seconds.
+
 The toolbar sets Human, Shared, or Agent control. Clicking inside the viewport while the agent is in control hands input back to the human. The model can view the feed throughout the handoff and can request control over `mcp-control`.
 
 ```bash

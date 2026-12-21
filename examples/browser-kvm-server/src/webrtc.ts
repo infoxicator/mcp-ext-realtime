@@ -73,6 +73,10 @@ export async function openBrowserWebRtc(
   peer.connectionStateChange.subscribe((state) => {
     if (state === "failed" || state === "disconnected" || state === "closed") disconnected();
   });
+  // werift reports a peer that vanished (closed tab, crashed client) only as an ICE state change.
+  peer.iceConnectionStateChange.subscribe((state) => {
+    if (state === "failed" || state === "disconnected" || state === "closed") disconnected();
+  });
 
   try {
     await peer.setRemoteDescription({ type: "offer", sdp: context.offerSdp });

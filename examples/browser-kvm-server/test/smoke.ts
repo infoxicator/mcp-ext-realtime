@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -11,9 +13,11 @@ const port = 13108;
 const origin = `http://127.0.0.1:${port}`;
 const url = `${origin}/mcp`;
 
-async function until<T>(check: () => T | undefined | Promise<T | undefined>, description: string, diagnostics = () => ""): Promise<T> {
+async function until<T>(
+  check: () => T | undefined | Promise<T | undefined>, description: string, diagnostics = () => "", timeout = 11_000,
+): Promise<T> {
   const start = Date.now();
-  while (Date.now() - start < 11_000) {
+  while (Date.now() - start < timeout) {
     const value = await check();
     if (value !== undefined) return value;
     await delay(50);
@@ -50,11 +54,11 @@ function runningBrowser(server: ChildProcessWithoutNullStreams) {
   return chrome && ffmpeg ? { chrome, ffmpeg } : undefined;
 }
 
-async function assertStopped(active: NonNullable<ReturnType<typeof runningBrowser>>) {
+async function assertStopped(active: NonNullable<ReturnType<typeof runningBrowser>>, timeout?: number) {
   const profile = active.chrome.command.match(/mcp-browser-kvm-[\w-]+/)?.[0];
   assert.ok(profile);
   await until(() => processes().every(({ pid, group, command }) => pid !== active.ffmpeg.pid &&
-    group !== active.chrome.group && !command.includes(profile)) || undefined, "Chrome and FFmpeg teardown");
+    group !== active.chrome.group && !command.includes(profile)) || undefined, "Chrome and FFmpeg teardown", undefined, timeout);
 }
 
 async function call(method: string, params: Record<string, unknown>) {
@@ -111,7 +115,7 @@ function headless() {
   return { ...client, state, packets, send };
 }
 
-test("headless Chrome streams VP8, accepts browser input and tears down on close and shutdown", { timeout: 55_000 }, async (t) => {
+test("headless Chrome streams VP8, accepts browser input and tears down on close, client crash and shutdown", { timeout: 80_000 }, async (t) => {
   assert.ok(await findChromium(), "Chrome or Chromium is required for this smoke test.");
   const server = launch("main.ts", [], { PORT: String(port), BROWSER_KVM_HOST: "127.0.0.1" });
   t.after(async () => { server.child.kill("SIGTERM"); await server.exited; });
@@ -163,10 +167,54 @@ test("headless Chrome streams VP8, accepts browser input and tears down on close
 
   const second = headless();
   t.after(async () => { second.child.kill("SIGINT"); await second.exited; });
-  await second.state(({ engine }) => engine === "chromium");
+  const { sessionId: secondSession } = await second.state(({ engine }) => engine === "chromium");
   const secondActive = await until(() => runningBrowser(server.child), "second browser and encoder", server.logs);
   await second.packets();
+
+  const requests: string[] = [];
+  const site = createServer((request, response) => {
+    requests.push(request.url!);
+    response.setHeader("Content-Type", "text/html");
+    response.end(request.url === "/" ? `<style>* { margin: 0 } a, button, select { display: block; width: 400px; height: 60px }</style>
+      <a href="/link" target="_blank">Link</a>
+      <button onclick="window.open('/script')">Script</button>
+      <button onclick="const tab = window.open(); tab.location = '/blank-first'">Blank first</button>
+      <select onchange="location = '/picked-' + this.value"><option>Fern<option>Birch</select>` : "Opened");
+  }).listen(0, "127.0.0.1");
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  await until(() => site.address() ?? undefined, "test site");
+  const home = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
+  const visit = async () => {
+    await second.send({ type: "browser:navigate", url: `${home}/` });
+    await second.state(({ url: page }) => page === `${home}/`);
+    await delay(300);
+  };
+  const latest = (path: string) => until(async () => {
+    const result = await call("tools/call", { name: "browser_get_state", arguments: { sessionId: secondSession } });
+    return result.structuredContent.url === home + path || undefined;
+  }, `feed to show ${path}`, second.logs);
+  for (const [path, y] of [["/script", 90], ["/link", 30], ["/blank-first", 150]] as const) {
+    await visit();
+    await second.send({ type: "browser:click", x: 50, y });
+    await latest(path);
+    assert.equal(requests.filter((request) => request === path).length, 1, requests.join(" "));
+  }
+  await visit();
+  await second.send({ type: "browser:click", x: 50, y: 210 });
+  await delay(300);
+  await second.send({ type: "browser:click", x: 50, y: 277 });
+  await latest("/picked-Birch");
+
+  // A crashed client sends no close, so teardown relies on the peer's ICE state.
+  second.child.kill("SIGKILL");
+  await second.exited;
+  await assertStopped(secondActive, 20_000);
+
+  const third = headless();
+  t.after(async () => { third.child.kill("SIGINT"); await third.exited; });
+  await third.state(({ engine }) => engine === "chromium");
+  const thirdActive = await until(() => runningBrowser(server.child), "third browser and encoder", server.logs);
   server.child.kill("SIGTERM");
   assert.equal(await server.exited, 0, server.logs());
-  await assertStopped(secondActive);
+  await assertStopped(thirdActive);
 });

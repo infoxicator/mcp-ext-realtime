@@ -42,8 +42,9 @@ function BrowserApp() {
   const [browser, setBrowser] = useState<BrowserState>();
   const [urlDraft, setUrlDraft] = useState<string>();
   const [actionError, setActionError] = useState("");
+  const [testingCsp, setTestingCsp] = useState(false);
   const { error: appError } = useApp({ appInfo, capabilities: {} });
-  const { attached, state, error, send } = useAppChannel({
+  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useAppChannel({
     onData(payload, meta) {
       if (meta.sender !== "server") return;
       const parsed = serverMessageSchema.safeParse(payload);
@@ -141,6 +142,15 @@ function BrowserApp() {
     command({ type: "browser:key", key: event.key, code: event.code || undefined, modifiers });
   }
 
+  async function testCsp() {
+    setTestingCsp(true);
+    try {
+      await runCspExfilTest();
+    } finally {
+      setTestingCsp(false);
+    }
+  }
+
   const connection = state === "error" ? "Channel error" : state === "closed" ? "Disconnected" :
     state === "open" ? "Starting remote browser…" : "Waiting for host…";
   const issue = actionError || (active ? browser.error : "") || error || appError?.message;
@@ -195,6 +205,14 @@ function BrowserApp() {
         </div>
       </div>
       {active && videoReady && issue && <div className="issue" role="status">{issue}</div>}
+      <footer>
+        <button type="button" disabled={testingCsp} onClick={() => void testCsp()}>
+          Test CSP (<code>connect-src 'none'</code>) Exfil
+        </button>
+        {!testingCsp && lastCspTest && <span role="status" className={lastCspTest.blocked ? "blocked" : "issue"} title={lastCspTest.detail}>
+          {lastCspTest.blocked ? "Direct fetch and WebSocket blocked" : "A direct connection succeeded"}
+        </span>}
+      </footer>
     </main>
   );
 }

@@ -279,6 +279,33 @@ test("a voice call discovers and attaches NASA, switches feeds, renders transcri
   assert.deepEqual(states, ["connecting", "live", "ending", "ended"]);
 });
 
+test("a voice call can use the session of a feed that a person opened first", async (t) => {
+  const { peers, requests } = mockBrowser(t, async () => stream(new Track("audio")));
+  const channel = mockChannel("browser-kvm", new Track("video"), true);
+  const session = Object.defineProperty(channel.session, "sessionId", { value: "ch_opened_by_person" });
+  const bridge = new LiveModelBridge({
+    onEntry() {}, onStatusChange() {}, getServers: () => [],
+    callTool: async () => assert.fail("Unexpected MCP tool"),
+    openChannel: async () => assert.fail("Unexpected channel"),
+  });
+  t.after(() => bridge.clearChat());
+  bridge.attachSession(session, {
+    id: "browser-kvm", title: "Live remote browser", direction: "bidirectional",
+    transports: ["webrtc"], media: ["video", "data"], clientMessageSchema: { type: "object" },
+  });
+  bridge.configure({ ...settings, serverKeyReady: true });
+  bridge.startLiveCall();
+  await setImmediate();
+  const send = requests[0].tools.find(({ name }) => name === "channel_send") as { description?: string } | undefined;
+  assert.match(send?.description ?? "", /ch_opened_by_person/);
+  peers[0].data.functionCall("delegation", "list", "mcp_list_servers", {});
+  await setImmediate();
+  const item = peers[0].data.sent.map((event) => event.item as { call_id?: string; output: string } | undefined)
+    .find((item) => item?.call_id === "list");
+  assert.deepEqual(JSON.parse(item!.output).activeChannel,
+    { channelId: "browser-kvm", sessionId: "ch_opened_by_person", state: "open" });
+});
+
 test("canceling during microphone permission releases tracks when permission resolves", async (t) => {
   const mic = new Track("audio");
   let allowMicrophone!: (media: MediaStream) => void;

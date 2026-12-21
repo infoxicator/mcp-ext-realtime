@@ -129,10 +129,23 @@ const virtualKeys: Record<string, number> = {
   Backspace: 8, Tab: 9, Enter: 13, Escape: 27, " ": 32, PageUp: 33, PageDown: 34, End: 35, Home: 36,
   ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Insert: 45, Delete: 46,
 };
+const isWebUrl = (url?: string): url is string => /^https?:/i.test(url ?? "");
 const accessibleRoles = new Set([
   "banner", "main", "navigation", "complementary", "contentinfo", "search", "region", "form", "heading",
   "link", "button", "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "tab", "switch", "slider", "status",
 ]);
+
+// Native select menus are separate OS widgets that a screencast cannot capture. Base-select menus render in the page.
+const selectMenuScript = `{
+  const sheet = new CSSStyleSheet();
+  const select = "select:not([multiple], [size])";
+  // The built-in arrow wraps onto its own line under display: block, so draw one that takes no space.
+  sheet.replaceSync(select + "," + select + "::picker(select) { appearance: base-select !important }" +
+    select + "::picker-icon { display: none }" +
+    select + "{ background: linear-gradient(45deg, transparent 50%, currentColor 50%) right 14px center / 5px 5px no-repeat," +
+    "linear-gradient(135deg, currentColor 50%, transparent 50%) right 9px center / 5px 5px no-repeat, Field }");
+  document.adoptedStyleSheets.push(sheet);
+}`;
 
 export async function openChromium(
   executable: string, startUrl: string, signal: AbortSignal,
@@ -178,7 +191,31 @@ export async function openChromium(
     const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
     const send = <Result = unknown>(method: string, params?: object) => cdp.send<Result>(method, params, sessionId);
     let nextFrame = 0;
+    let popupUrl: string | undefined;
+    const blankPopups = new Set<string>();
+    // The feed shows one tab, so a page that opens another tab continues in this one.
+    const followPopup = async (url: string, popupId: string) => {
+      await cdp.send("Target.closeTarget", { targetId: popupId }).catch(() => {});
+      await navigate(url).catch(() => {});
+    };
     cdp.onEvent = ({ method, params, sessionId: source }) => {
+      if (params && !signal.aborted && (method === "Target.attachedToTarget" || method === "Target.targetInfoChanged")) {
+        const popup = params.targetInfo as { targetId: string; url: string };
+        if (popup.targetId === targetId) return;
+        if (method === "Target.attachedToTarget") {
+          const url = popupUrl;
+          popupUrl = undefined;
+          // Offline first, so the page loads only once. Closing a tab that is still paused makes Chrome drop later clicks.
+          for (const [method, options] of [
+            ["Network.enable", {}],
+            ["Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }],
+            ["Runtime.runIfWaitingForDebugger", {}],
+          ] as const) void cdp.send(method, options, params.sessionId as string).catch(() => {});
+          if (isWebUrl(url)) void followPopup(url, popup.targetId);
+          else blankPopups.add(popup.targetId); // Scripts can open a blank tab and set its address afterwards.
+        } else if (isWebUrl(popup.url) && blankPopups.delete(popup.targetId)) void followPopup(popup.url, popup.targetId);
+        return;
+      }
       if (source !== sessionId || !params || signal.aborted) return;
       if (method === "Page.screencastFrame") {
         void send("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
@@ -190,6 +227,7 @@ export async function openChromium(
       }
       if (method === "Page.loadEventFired" || method === "Page.navigatedWithinDocument" ||
           (method === "Page.frameNavigated" && !(params.frame as { parentId?: string }).parentId)) onPageChange();
+      if (method === "Page.windowOpen") popupUrl = String(params.url);
       if (method === "Page.javascriptDialogOpening") {
         void send("Page.handleJavaScriptDialog", { accept: false }).catch(() => {});
       }
@@ -201,6 +239,10 @@ export async function openChromium(
     await send("Page.bringToFront");
     await send("Emulation.setDeviceMetricsOverride", { ...VIEWPORT, deviceScaleFactor: 1, mobile: false });
     await cdp.send("Browser.setDownloadBehavior", { behavior: "deny" });
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: selectMenuScript, worldName: "browser-kvm" });
+    const filter = [{ type: "page" }];
+    await cdp.send("Target.setDiscoverTargets", { discover: true, filter });
+    await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter });
     await send("Page.startScreencast", { format: "jpeg", quality: 84, maxWidth: VIEWPORT.width, maxHeight: VIEWPORT.height });
     const navigate = async (url: string) => {
       const destination = new URL(url);
