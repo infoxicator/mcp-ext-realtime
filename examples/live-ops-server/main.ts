@@ -1,5 +1,5 @@
 import { startRealtimeMcpServer } from "@mcp-realtime/ext-channels/server";
-import { createServer, engine, registry, SERVER_NAME } from "./server.js";
+import { createServer, engine, ptyManager, ptyRequest, registry, SERVER_NAME } from "./server.js";
 
 let shuttingDown = false;
 
@@ -9,13 +9,19 @@ const running = await startRealtimeMcpServer({
   host: "localhost",
   registry,
   createMcpServer: createServer,
+  onShutdown: () => ptyManager.close(),
   configureApp(app) {
-    app.use("/mcp", (_request, response, next) => {
+    app.use("/mcp", (request, response, next) => {
       if (shuttingDown) {
         response.set("Connection", "close").sendStatus(503);
         return;
       }
-      next();
+      const origin = request.get("origin");
+      const host = request.get("host") ?? "";
+      const loopback = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
+      const originAllowed = origin === undefined
+        || /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(origin);
+      ptyRequest.run(loopback.test(host) && originAllowed, next);
     });
   },
 });

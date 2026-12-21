@@ -37,6 +37,7 @@ function parseArgs(argv: string[]) {
     durationSec: Number(get("--duration") ?? "0"),
     sendJson: get("--send"),
     listOnly: argv.includes("--list"),
+    terminal: argv.includes("--terminal"),
   };
 }
 
@@ -189,6 +190,7 @@ async function runHeadlessWebSocket(
   target: ChannelDescriptor,
   args: ReturnType<typeof parseArgs>,
 ): Promise<void> {
+  if (args.terminal && target.id !== "ops-pty") throw new Error("--terminal requires --channel ops-pty.");
   console.log(`[headless-cli] Opening host-owned WebSocket channel: ${target.id}...`);
   const session = await openWebSocketChannelSession(client, target.id, {
     params: target.defaultParams,
@@ -196,6 +198,14 @@ async function runHeadlessWebSocket(
   });
 
   console.log(`[headless-cli] Connected! sessionId=${session.sessionId}`);
+  if (args.terminal) {
+    try {
+      await runPtyTerminal(session, args);
+    } finally {
+      await session.close();
+    }
+    return;
+  }
   console.log(`[headless-cli] Type JSON + Enter to send on the channel, or Ctrl-C to close.\n`);
 
   session.onData((payload, meta) => {
@@ -221,7 +231,9 @@ async function runHeadlessWebSocket(
     try {
       session.send(JSON.parse(trimmed));
     } catch {
-      session.send({ type: "input", text: trimmed, actor: "cli" });
+      session.send(target.id === "ops-pty"
+        ? { type: "pty:input", data: line + "\r", actor: "human" }
+        : { type: "input", text: trimmed, actor: "cli" });
     }
   });
 
@@ -240,6 +252,75 @@ async function runHeadlessWebSocket(
     if (args.durationSec > 0) {
       setTimeout(() => void shutdown(), args.durationSec * 1000);
     }
+  });
+}
+
+async function runPtyTerminal(
+  session: Awaited<ReturnType<typeof openWebSocketChannelSession>>,
+  args: ReturnType<typeof parseArgs>,
+): Promise<void> {
+  const { stdin, stdout } = process;
+  const dimensions = () => ({
+    cols: Math.max(2, Math.min(500, stdout.columns || 80)),
+    rows: Math.max(1, Math.min(200, stdout.rows || 24)),
+  });
+  const start = args.sendJson ? JSON.parse(args.sendJson) : { type: "pty:start", ...dimensions() };
+  const wasRaw = stdin.isRaw;
+  let running = false;
+  const onMessage = session.onData((payload) => {
+    const message = payload as { type: string; data?: string; bytes?: string; message?: string; running?: boolean };
+    if (message.type === "pty:output") {
+      stdout.write(message.bytes === undefined ? message.data ?? "" : Buffer.from(message.bytes, "base64"));
+    } else if (message.type === "pty:state") {
+      running = Boolean(message.running);
+    } else if (message.type === "pty:error") {
+      console.error(`[headless-cli] ${message.message}`);
+    }
+  });
+  const resize = () => {
+    if (running) session.send({ type: "pty:resize", ...dimensions() });
+  };
+  console.log("[headless-cli] Ctrl-C interrupts the foreground job. Ctrl-] disconnects.\n");
+
+  await new Promise<void>((resolve) => {
+    const close = () => {
+      clearTimeout(timer);
+      onMessage();
+      onState();
+      stdin.off("data", input);
+      stdin.off("end", close);
+      stdin.pause();
+      if (stdin.isTTY) stdin.setRawMode(wasRaw);
+      stdout.off("resize", resize);
+      process.off("SIGTERM", close);
+      process.off("SIGINT", close);
+      resolve();
+    };
+    const input = (data: Buffer) => {
+      if (data.includes(0x1d)) {
+        close();
+        return;
+      }
+      if (running) {
+        for (let offset = 0; offset < data.length; offset += 12_288) {
+          session.send({
+            type: "pty:input", encoding: "base64", actor: "human",
+            data: data.subarray(offset, offset + 12_288).toString("base64"),
+          });
+        }
+      }
+    };
+    const onState = session.onStateChange((state) => {
+      if (state === "closed" || state === "error") close();
+    });
+    const timer = args.durationSec > 0 ? setTimeout(close, args.durationSec * 1000) : undefined;
+    if (stdin.isTTY) stdin.setRawMode(true);
+    stdin.on("data", input);
+    if (!args.durationSec) stdin.once("end", close);
+    stdout.on("resize", resize);
+    process.once("SIGTERM", close);
+    process.once("SIGINT", close);
+    session.send(start);
   });
 }
 

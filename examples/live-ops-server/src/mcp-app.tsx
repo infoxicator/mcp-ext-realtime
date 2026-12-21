@@ -7,10 +7,12 @@ import {
   Play, Radio, RotateCcw, ShieldCheck, Terminal as TerminalIcon, Thermometer, Zap,
 } from "lucide-react";
 import {
-  PROCESS_CHANNEL, TELEMETRY_CHANNEL, TEMPERATURE_THRESHOLD,
+  PROCESS_CHANNEL, PROCESS_CHANNEL_ALIAS, TELEMETRY_CHANNEL, TEMPERATURE_THRESHOLD,
   type OpsCommand, type OpsEvent, type OpsMessage, type OpsStatus,
   type ProcessOutput, type ProcessState, type TelemetryTick,
 } from "./ops-protocol.js";
+import { LiveTerminal } from "./live-terminal.js";
+import { PTY_CHANNEL, type PtyMessage } from "./pty-protocol.js";
 import "./styles.css";
 
 const HISTORY_LENGTH = 121;
@@ -195,10 +197,15 @@ function LiveOps() {
   const [events, setEvents] = useState<OpsEvent[]>([]);
   const [notice, setNotice] = useState("");
   const [testingCsp, setTestingCsp] = useState(false);
+  const receivePty = useRef<((message: PtyMessage) => void) | null>(null);
 
   const { attached, state, error, send, runCspExfilTest, lastCspTest } = useAppChannel({
     onData(payload, { sender }) {
       if (sender !== "server" || !payload || typeof payload !== "object" || !("type" in payload)) return;
+      if (typeof payload.type === "string" && payload.type.startsWith("pty:")) {
+        receivePty.current?.(payload as PtyMessage);
+        return;
+      }
       const message = payload as OpsMessage;
       switch (message.type) {
         case "telemetry:tick":
@@ -229,10 +236,11 @@ function LiveOps() {
   });
 
   const connected = state === "open";
-  const processOnly = attached?.channelId === PROCESS_CHANNEL;
+  const terminalOnly = attached?.channelId === PTY_CHANNEL;
+  const processOnly = attached?.channelId === PROCESS_CHANNEL || attached?.channelId === PROCESS_CHANNEL_ALIAS;
   useEffect(() => {
-    if (connected) send({ type: "ops:sync" } satisfies OpsCommand);
-  }, [connected, attached?.sessionId, send]);
+    if (connected && attached && !terminalOnly) send({ type: "ops:sync" } satisfies OpsCommand);
+  }, [connected, attached, terminalOnly, send]);
 
   function command(payload: OpsCommand) {
     setNotice("");
@@ -264,10 +272,11 @@ function LiveOps() {
         </div></div>
         <div className="headline-status">
           <span className={`pill connection ${connected ? "online" : ""}`} role="status"><i />{connected ? "Connected" : state === "error" ? "Channel error" : state === "closed" ? "Disconnected" : "Waiting for Host"}</span>
-          <span className={`pill reactor ${connected ? status ?? "" : ""}`} role="status">{connected && status ? statusLabels[status] : "Status unavailable"}</span>
+          {!terminalOnly && <span className={`pill reactor ${connected ? status ?? "" : ""}`} role="status">{connected && status ? statusLabels[status] : "Status unavailable"}</span>}
         </div>
       </header>
 
+      {terminalOnly ? <LiveTerminal connected={connected} receive={receivePty} send={send} error={error} /> : <>
       {!processOnly && <section className="telemetry" aria-labelledby="telemetry-heading">
         <div className="section-heading">
           <h2 id="telemetry-heading">Live telemetry</h2>
@@ -308,6 +317,7 @@ function LiveOps() {
       </div>
 
       <AuditLog events={events} />
+      </>}
 
       <footer className="sandbox">
         <button type="button" disabled={testingCsp} onClick={() => void testCsp()}><ShieldCheck size={17} aria-hidden="true" />Test CSP (<code>connect-src 'none'</code>) Exfil</button>

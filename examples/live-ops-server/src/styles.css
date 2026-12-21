@@ -238,3 +238,18 @@ button.interrupt { color: #ffacb7; }
   .metric-reading > span:first-child { font-size: 26px; }
   .control-content { grid-template-columns: 1fr; }
 }
+
+.pty-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 12px; align-items: start; }
+.pty-panel { overflow: hidden; }
+.pty-viewport { position: relative; padding: 10px 12px; background: #0c131c; }
+.pty-screen { height: clamp(270px, 60vh, 590px); }
+.pty-empty { position: absolute; inset: 20px 24px auto; color: var(--muted); font: 12px var(--mono); pointer-events: none; }
+.pty-presets, .pty-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.pty-presets button { border-radius: 999px; }
+.pty-actions kbd { font: inherit; }
+.pty-actors { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 11px; }
+.pty-actors .actor { border: 1px solid var(--border); }
+.pty-actors [aria-current="true"] { border-color: currentColor; }
+@media (max-width: 670px) {
+  .pty-workspace { grid-template-columns: minmax(0, 1fr); }
+}

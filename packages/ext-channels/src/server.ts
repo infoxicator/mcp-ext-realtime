@@ -680,6 +680,8 @@ export interface StartRealtimeMcpServerOptions {
   createMcpServer: () => McpServer;
   /** Optional callback to add extra Express routes (e.g. demo debug endpoints). */
   configureApp?: (app: Express) => void;
+  /** Await demo-owned resources after channel sessions close and before the server exits. */
+  onShutdown?: () => void | Promise<void>;
 }
 
 export interface RunningRealtimeMcpServer {
@@ -838,6 +840,7 @@ export async function startRealtimeMcpServer(
 
   const close = async () => {
     await options.registry.closeAllSessions();
+    await options.onShutdown?.();
     await mcpHandler.close().catch(() => {});
     await new Promise<void>((resolve) => wss.close(() => resolve()));
     await new Promise<void>((resolve) => httpServer.close(() => resolve()));

@@ -25,7 +25,7 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 │   ├── headless-cli/            # Zero-UI CLI proving UI-independent channel usage
 │   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — "Connect to my security cam feed and tell me what you see"
 │   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Human-Agent live whiteboard (no updateModelContext round-trip)
-│   └── live-ops-server/         # Demo 3 (:3103, WebSocket) — Upgraded system-monitor + interactive process w/ Ctrl-C / E-STOP
+│   └── live-ops-server/         # Demo 3 (:3103, WebSocket) — Live PTY, telemetry and allowlisted jobs
 └── docs/
     └── DEMO_CONTRACT.md         # Shared contract for all 3 demo servers
 ```
@@ -53,6 +53,15 @@ pnpm cli --url http://localhost:3101/mcp --send '{"type":"ptz:move","direction":
 # Demo 2 (WebSocket shared whiteboard room — pure server, agent ops from client/host):
 pnpm cli --url http://localhost:3102/mcp --channel collab-canvas --send '{"type":"cursor:move","actor":"agent","x":420,"y":180}' --duration 3
 
-# Demo 3 (WebSocket 20Hz live telemetry + process interrupts):
+# Demo 3 (live PTY and 20 Hz telemetry):
+pnpm cli --url http://localhost:3103/mcp --channel ops-pty --terminal
 pnpm cli --url http://localhost:3103/mcp --channel ops-telemetry --duration 3
 ```
+
+### Pair Debugging in Live Ops
+
+Open **Live Interactive Terminal (PTY)** in the host and choose a preset. **Deploy Wizard** waits for a y/N response. **Runaway Loop** gives the model a fault to interrupt. **ANSI Monitor** uses the terminal's alternate screen and updates its layout when resized. With Mock Astra, try `run ls`, `answer y`, or `send Ctrl-C`.
+
+The terminal uses `python3` and Bash on macOS and Linux. It starts in a disposable workspace with its own home directory and a scoped environment. It accepts MCP connections from loopback and runs commands with the Live Ops server user's permissions.
+
+The CLI terminal forwards keystrokes directly. Use **Ctrl-C** to interrupt and **Ctrl-]** to disconnect. For scripted use, omit `--terminal` and send newline-delimited channel commands. MCP clients can inspect and control an open terminal with `pty_get_screen`, `pty_send_input`, and `pty_send_signal`.
