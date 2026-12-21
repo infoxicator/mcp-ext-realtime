@@ -246,4 +246,10 @@ export const DEFAULT_DEMO_SERVERS = [
     port: 3106,
     url: "http://localhost:3106/mcp",
   },
+  {
+    id: "tldraw-mcp-server",
+    title: "Live tldraw Canvas (WebSocket)",
+    port: 3107,
+    url: "http://localhost:3107/mcp",
+  },
 ] as const;
