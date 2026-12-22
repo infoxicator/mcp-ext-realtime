@@ -45,6 +45,7 @@ import {
   type ModelFeedEntry,
   type ModelProviderKind,
 } from "./model-bridge";
+import { appPrompt } from "./model-context";
 
 import { agentProviders } from "./agent-protocol";
 import { mergeModelFeed, ModelFeed } from "./ModelFeed";
@@ -405,7 +406,7 @@ export function App() {
       const bridge = new AppBridge(
         client,
         { name: "MCP Realtime Host Playground", version: "0.1.0" },
-        { openLinks: {}, serverTools: {}, logging: {} },
+        { openLinks: {}, serverTools: {}, logging: {}, message: { text: {} } },
       );
       appBridgeRef.current = bridge;
       if (call) {
@@ -414,6 +415,14 @@ export function App() {
           void bridge.sendToolResult(call.result as McpUiToolResultNotification["params"]);
         };
       }
+
+      bridge.onmessage = async ({ content }) => {
+        const prompt = appPrompt(server.name, content);
+        if (!prompt) return { isError: true };
+        // The App gets its answer now. The chat shows the message and what the model does with it.
+        void modelBridgeRef.current?.sendUserPrompt(prompt);
+        return {};
+      };
 
       const transport = new PostMessageTransport(iframe.contentWindow, iframe.contentWindow);
       await bridge.connect(transport);

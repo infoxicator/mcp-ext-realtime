@@ -1,6 +1,6 @@
 import type { LiveState, RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
 import type { Observation, ObservationContent } from "@mcp-realtime/ext-realtime/protocol";
-import type { CallToolResult, Tool } from "@modelcontextprotocol/client";
+import type { CallToolResult, ContentBlock, Tool } from "@modelcontextprotocol/client";
 import { isToolVisibilityAppOnly } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { AgentContent, AgentImage, AgentTool } from "./agent-protocol";
 import type { ConnectedServer } from "./mcp-client";
@@ -57,6 +57,13 @@ export function toolResultForModel(result: CallToolResult): { text: string; imag
   const structured = result.structuredContent ? JSON.stringify(result.structuredContent) : undefined;
   if (structured && !texts.includes(structured)) texts.push(structured);
   return { text: clip(texts.join("\n")) || "(empty result)", images };
+}
+
+/** What an App asked the chat to say (MCP Apps `ui/message`). It is marked, so that nobody takes it for the user's own words. */
+export function appPrompt(server: string, content: ContentBlock[]): string | undefined {
+  if (!content.length || !content.every((block) => block.type === "text")) return undefined;
+  const text = clip(content.map((block) => block.type === "text" ? block.text : "").join("\n").trim());
+  return text ? `[Sent by the App of ${JSON.stringify(clip(server, 200))}]\n${text}` : undefined;
 }
 
 export type LiveSource = OpenedSource & { connection?: RealtimeConnection; model?: ModelState };

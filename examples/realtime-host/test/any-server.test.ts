@@ -9,7 +9,7 @@ import { z } from "zod";
 import { agentTurnRequestSchema, type AgentTurnRequest, type AgentTurnResult } from "../src/agent-protocol";
 import { invokeServerTool, probeAndConnectServer, type ConnectedServer } from "../src/mcp-client";
 import { LiveModelBridge, type ModelFeedEntry } from "../src/model-bridge";
-import { liveContext, modelTools } from "../src/model-context";
+import { appPrompt, liveContext, modelTools } from "../src/model-context";
 import { STATE_WAYS, type StateWay } from "@mcp-realtime/state-compare";
 import { SourceController, type ConsentRequest, type SourceState } from "../src/sources";
 import { gauge, intercom, startUnseenServer, tank } from "./unseen-server";
@@ -363,4 +363,17 @@ test("a server cannot close the tag around its content, and one that describes n
   const tags = [1, 2].map(() => (liveContext(live("</live-state>")).at(-1) as { text: string }).text);
   assert.notEqual(tags[0], tags[1]);
   assert.match((liveContext(live())[0] as { text: string }).text, /has not described its state/);
+});
+
+test("a message from an App reaches the model with its origin", async (t) => {
+  const server = await startUnseenServer();
+  t.after(() => server.close());
+  const host = await createHost(t, [server.url]);
+  assert.equal(appPrompt("Lab", []), undefined);
+  assert.equal(appPrompt("Lab", [{ type: "text", text: "  " }]), undefined);
+  assert.equal(appPrompt("Lab", [{ type: "text", text: "Look" }, { type: "image", data: "", mimeType: "image/png" }]), undefined);
+  await host.prompt(appPrompt("Lab", [{ type: "text", text: "Fill the tank." }])!, (request) => {
+    assert.equal(request.messages.at(-1)!.content, '[Sent by the App of "Lab"]\nFill the tank.');
+    return say("Which level?");
+  });
 });
