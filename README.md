@@ -24,7 +24,7 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 │   ├── realtime-host/           # Dual-origin Host Playground (:8080 host + :8081 connect-src 'none' sandbox)
 │   ├── headless-cli/            # Zero-UI CLI proving UI-independent source usage
 │   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — "Connect to my security cam feed and tell me what you see"
-│   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Human-Agent live whiteboard (no updateModelContext round-trip)
+│   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Live whiteboard for people and models
 │   ├── live-ops-server/         # Demo 3 (:3103, WebSocket) — Live PTY, telemetry and allowlisted jobs
 │   ├── browser-kvm-server/      # Live remote browser (:3108, WebRTC) — VP8 video with human/agent control
 │   ├── disco-synth-server/      # Disco Studio (:3109, WebSocket) — Voice-driven synth jam on a server-owned musical clock
@@ -34,6 +34,10 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 ```
 
 The extension is described in [proposals/realtime/proposal.md](proposals/realtime/proposal.md), and what the code implements in [proposals/realtime/contract.md](proposals/realtime/contract.md). `pnpm test:ext` checks the package against it.
+
+### What a model gets from the data servers
+
+[collab-canvas](examples/collab-canvas-server/README.md), [live-ops](examples/live-ops-server/README.md), [tldraw](examples/tldraw-mcp-server/README.md), [disco-synth](examples/disco-synth-server/README.md) and [live-doc](examples/live-doc-server/README.md) describe their state in the same text twice: as a resource that any MCP host can subscribe to, and as observations on the realtime connection. Models act only with tools. Each README compares what works with tools, subscriptions, Events, an App and a realtime connection, gives the case for and against realtime in that demo, and has steps to show it.
 
 ## Quick Start
 
