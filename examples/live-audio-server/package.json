@@ -1,0 +1,26 @@
+{
+  "name": "@mcp-realtime/live-audio-server",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Live audio in both directions over WebRTC: a simulated motor to listen to, and a microphone that is analysed while the user speaks.",
+  "scripts": {
+    "build": "tsc -p tsconfig.server.json",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "start": "tsx main.ts",
+    "dev": "tsx --watch main.ts"
+  },
+  "dependencies": {
+    "@mcp-realtime/ext-realtime": "workspace:*",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "opusscript": "^0.1.1",
+    "werift": "^0.22.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@mcp-realtime/testing": "workspace:*",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.3"
+  }
+}

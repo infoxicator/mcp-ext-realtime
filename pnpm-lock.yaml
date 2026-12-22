@@ -220,6 +220,37 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  examples/live-audio-server:
+    dependencies:
+      '@mcp-realtime/ext-realtime':
+        specifier: workspace:*
+        version: link:../../packages/ext-realtime
+      '@modelcontextprotocol/server':
+        specifier: ^2.6.0
+        version: 2.6.0
+      opusscript:
+        specifier: ^0.1.1
+        version: 0.1.1
+      werift:
+        specifier: ^0.22.0
+        version: 0.22.9(supports-color@8.1.1)
+      zod:
+        specifier: ^4.2.0
+        version: 4.6.7
+    devDependencies:
+      '@mcp-realtime/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.8
+      tsx:
+        specifier: ^4.20.3
+        version: 4.23.16
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   examples/live-doc-server:
     dependencies:
       '@codemirror/commands':
@@ -3148,6 +3179,9 @@ packages:
   once@1.4.0:
     resolution: {integrity: sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==}
 
+  opusscript@0.1.1:
+    resolution: {integrity: sha512-mL0fZZOUnXdZ78woRXp18lApwpp0lF5tozJOD1Wut0dgrA9WuQTgSels/CSmFleaAZrJi/nci5KOVtbuxeWoQA==}
+
   orderedmap@2.1.1:
     resolution: {integrity: sha512-TvAWxi0nDe1j/rtMcWcIj94+Ffe6n7zhow33h40SKxmsmozs6dz/e+EajymfoFcHd7sxNn8yHM8839uixMOV6g==}
 
@@ -6011,6 +6045,8 @@ snapshots:
   once@1.4.0:
     dependencies:
       wrappy: 1.0.2
+
+  opusscript@0.1.1: {}
 
   orderedmap@2.1.1: {}
 

@@ -9,12 +9,12 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { MediaStreamTrack, RTCPeerConnection, useOPUS, useVP8, type RtpPacket } from "werift";
 import WebSocket from "ws";
 
-export async function until<T>(check: () => T | Promise<T>, what: string, timeout = 15_000): Promise<NonNullable<T>> {
+export async function until<T>(check: () => T | Promise<T>, what: string | (() => string), timeout = 15_000): Promise<NonNullable<T>> {
   const start = Date.now();
   for (;;) {
     const value = await check();
     if (value) return value;
-    if (Date.now() - start > timeout) throw new Error(`Timed out waiting for ${what}`);
+    if (Date.now() - start > timeout) throw new Error(`Timed out waiting for ${typeof what === "string" ? what : what()}`);
     await delay(25);
   }
 }
@@ -90,7 +90,7 @@ function watch(connection: RealtimeConnection) {
     observations, app,
     /** Resolves to the first observation after `from` that matches. */
     observation: (pattern: RegExp, from = 0) =>
-      until(() => observations.slice(from).find((text) => pattern.test(text)), `an observation like ${pattern}, got ${JSON.stringify(observations)}`),
+      until(() => observations.slice(from).find((text) => pattern.test(text)), () => `an observation like ${pattern}, got ${JSON.stringify(observations)}`),
   };
 }
 
