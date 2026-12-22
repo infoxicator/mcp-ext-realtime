@@ -22,25 +22,26 @@ WORKDIR /app
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/ext-realtime/package.json packages/ext-realtime/package.json
+COPY packages/video-feed/package.json packages/video-feed/package.json
+COPY packages/testing/package.json packages/testing/package.json
 COPY examples/nasa-video-server/package.json examples/nasa-video-server/package.json
 COPY examples/tokyo-traffic-server/package.json examples/tokyo-traffic-server/package.json
 COPY examples/watering-hole-server/package.json examples/watering-hole-server/package.json
 
 RUN pnpm install \
-      --filter "@mcp-realtime/ext-realtime" \
-      --filter "@mcp-realtime/nasa-video-server" \
-      --filter "@mcp-realtime/tokyo-traffic-server" \
-      --filter "@mcp-realtime/watering-hole-server" \
+      --filter "@mcp-realtime/nasa-video-server..." \
+      --filter "@mcp-realtime/tokyo-traffic-server..." \
+      --filter "@mcp-realtime/watering-hole-server..." \
       --no-frozen-lockfile \
       --config.minimum-release-age=0 \
       --config.strict-dep-builds=false
 
-COPY packages/ext-realtime packages/ext-realtime
+COPY packages packages
 COPY examples/nasa-video-server examples/nasa-video-server
 COPY examples/tokyo-traffic-server examples/tokyo-traffic-server
 COPY examples/watering-hole-server examples/watering-hole-server
 
-RUN pnpm --filter "@mcp-realtime/ext-realtime" build \
+RUN pnpm --filter "@mcp-realtime/ext-realtime" --filter "@mcp-realtime/video-feed" build \
  && pnpm --filter "@mcp-realtime/nasa-video-server" build \
  && pnpm --filter "@mcp-realtime/tokyo-traffic-server" build \
  && pnpm --filter "@mcp-realtime/watering-hole-server" build

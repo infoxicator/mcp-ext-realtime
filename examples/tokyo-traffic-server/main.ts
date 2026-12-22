@@ -1,5 +1,5 @@
 import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
-import { createServer, registry, warmFeeds } from "./server.js";
+import { createServer, registry, warm } from "./server.js";
 
 await startRealtimeMcpServer({
   name: "tokyo-traffic-server",
@@ -8,4 +8,4 @@ await startRealtimeMcpServer({
   createMcpServer: createServer,
 });
 
-warmFeeds();
+warm();

@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build:ext": "pnpm --filter @mcp-realtime/ext-realtime build",
+    "build:ext": "pnpm --filter @mcp-realtime/ext-realtime --filter @mcp-realtime/video-feed build",
     "build:host": "pnpm --filter @mcp-realtime/realtime-host build",
     "build:cli": "pnpm --filter @mcp-realtime/headless-cli build",
     "build:live-doc": "pnpm --filter @mcp-realtime/live-doc-server build",

@@ -27,15 +27,16 @@ WORKDIR /app
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/ext-realtime/package.json packages/ext-realtime/package.json
+COPY packages/video-feed/package.json packages/video-feed/package.json
+COPY packages/testing/package.json packages/testing/package.json
 COPY examples/${SERVER_DIR}/package.json examples/${SERVER_DIR}/package.json
 
 RUN pnpm install --filter "@mcp-realtime/ext-realtime" --filter "@mcp-realtime/${SERVER_DIR}..." --no-frozen-lockfile --config.minimum-release-age=0 --config.strict-dep-builds=false
 
-COPY packages/ext-realtime packages/ext-realtime
+COPY packages packages
 COPY examples/${SERVER_DIR} examples/${SERVER_DIR}
 
-RUN pnpm --filter "@mcp-realtime/ext-realtime" build \
- && pnpm --filter "@mcp-realtime/${SERVER_DIR}" build
+RUN pnpm --filter "@mcp-realtime/${SERVER_DIR}..." build
 
 ENV NODE_ENV=production
 ENV PORT=8080

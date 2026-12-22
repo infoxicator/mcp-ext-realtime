@@ -8,20 +8,20 @@
     "build:server": "tsc -p tsconfig.server.json",
     "build": "pnpm run build:ui && pnpm run build:server",
     "typecheck": "tsc --noEmit",
+    "test": "VIDEO_FEED_YOUTUBE=0 tsx --test test/*.test.ts",
     "start": "tsx main.ts",
     "dev": "concurrently \"INPUT=mcp-app.html vite build --watch\" \"tsx --watch main.ts\""
   },
   "dependencies": {
     "@mcp-realtime/ext-realtime": "workspace:*",
-    "@modelcontextprotocol/ext-apps": "^2.2.0",
-    "@modelcontextprotocol/server": "^2.6.0",
+    "@mcp-realtime/video-feed": "workspace:*",
     "lucide-react": "^0.511.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "werift": "^0.22.0",
     "zod": "^4.2.0"
   },
   "devDependencies": {
+    "@mcp-realtime/testing": "workspace:*",
     "@types/node": "^22.10.0",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",

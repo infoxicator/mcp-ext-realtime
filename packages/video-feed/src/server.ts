@@ -1,0 +1,165 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { RealtimeRegistry, withRealtimeReference } from "@mcp-realtime/ext-realtime/server";
+import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { noteTextSchema, type FeedProtocol, type Note } from "./protocol.js";
+import { describeFootage, FeedSession } from "./session.js";
+import type { VideoSource } from "./sources.js";
+import { captureStill } from "./video.js";
+
+export { cached, fetchJson } from "./fetch.js";
+export { archiveCameras, configuredSource, youtubeSource, type Archive, type VideoSource } from "./sources.js";
+export { describeWeather, localTime, openMeteo } from "./weather.js";
+
+const MAX_NOTES = 20;
+
+export interface FeedCamera {
+  name: string;
+  location: string;
+  /** Says whether the footage is live, before it is opened. */
+  footage: string;
+  /** Why this camera cannot be opened now, if it cannot. */
+  unavailable?: () => string | undefined;
+}
+
+interface ToolText { name: string; title: string; description: string }
+
+export interface FeedOptions<Conditions> {
+  name: string;
+  sourceId: string;
+  title: string;
+  description: string;
+  appUri: string;
+  appHtml: URL;
+  cameras: Record<string, FeedCamera>;
+  protocol: FeedProtocol<Conditions>;
+  /** Footage for a camera, best first. */
+  resolve: (cameraId: string) => AsyncIterable<VideoSource>;
+  conditions: () => Promise<Conditions>;
+  /** "brief" goes into observations, so it must only change when that would matter to a model. */
+  describeConditions: (conditions: Conditions, detail: "brief" | "full") => string;
+  /** Saved with a note, such as a position. */
+  noteDetail?: (conditions: Conditions) => string | null;
+  tools: Record<"connect" | "conditions" | "list" | "snapshot" | "note", ToolText>;
+}
+
+export interface FeedDefinition extends FeedOptions<any> {
+  paramsSchema: z.ZodType<{ cameraId: string }>;
+}
+
+/** An MCP server for a set of public cameras. */
+export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
+  const { name, cameras, tools, protocol, sourceId } = options;
+  const { cameraIdSchema } = protocol;
+  const cameraParams = z.object({ cameraId: cameraIdSchema.default(cameraIdSchema.options[0]) });
+  const feed: FeedDefinition = { ...options, paramsSchema: cameraParams };
+
+  const registry = new RealtimeRegistry();
+  const sessions = new Map<string, FeedSession>();
+  /** Notes belong to a caller, on every connection they have. */
+  const notes = new Map<string, Note[]>();
+
+  async function addNote(caller: string, note: Pick<Note, "kind" | "text" | "cameraId" | "by">) {
+    const conditions = options.noteDetail && await options.conditions().catch(() => undefined);
+    const detail = conditions && options.noteDetail?.(conditions) || null;
+    notes.set(caller, [...notes.get(caller) ?? [], { ...note, id: randomUUID(), detail, timestamp: Date.now() }].slice(-MAX_NOTES));
+    for (const session of sessions.values()) if (session.connection.caller === caller) session.publish();
+    return detail;
+  }
+
+  registry.registerSource({
+    id: sourceId, title: options.title, description: options.description,
+    profiles: ["webrtc"],
+    media: [{ kind: "video", direction: "server-to-host" }],
+    data: ["observations", "app"],
+  }, {
+    authorize: ({ params }) => {
+      const { data } = cameraParams.safeParse(params);
+      return !!data && !cameras[data.cameraId].unavailable?.();
+    },
+    onPeer(connection, peer) {
+      const { caller, connectionId } = connection;
+      sessions.set(connectionId, new FeedSession(connection, peer, feed, () => notes.get(caller) ?? [], (note) => addNote(caller, note)));
+    },
+    onConnect: ({ connectionId }) => sessions.get(connectionId)?.start(),
+    onApp: ({ connectionId }, payload) => sessions.get(connectionId)?.receive(payload),
+    async onClose({ connectionId }) {
+      const session = sessions.get(connectionId);
+      sessions.delete(connectionId);
+      await session?.stop();
+    },
+  });
+
+  const refuse = (text: string): CallToolResult => ({ isError: true, content: [{ type: "text", text }] });
+  const read = { readOnlyHint: true };
+
+  function createServer() {
+    const server = new McpServer({ name, version: "0.1.0" }, { extensions: [registry.createServerExtension()] });
+
+    registerAppTool(server, tools.connect.name, {
+      ...tools.connect, inputSchema: cameraParams, _meta: { ui: { resourceUri: options.appUri } },
+    }, async ({ cameraId }) => {
+      const { name: cameraName, location, footage, unavailable } = cameras[cameraId];
+      const problem = unavailable?.();
+      if (problem) return refuse(problem);
+      const conditions = await options.conditions();
+      return withRealtimeReference<CallToolResult>({
+        content: [{
+          type: "text",
+          text: `${cameraName} (${location}). ${footage}\nCurrent: ${options.describeConditions(conditions, "full")}\nFor one picture, use ${tools.snapshot.name}.`,
+        }],
+        structuredContent: { camera: { id: cameraId, name: cameraName, location }, conditions },
+      }, { sourceId, params: { cameraId } });
+    });
+
+    server.registerTool(tools.conditions.name, { ...tools.conditions, inputSchema: z.object({}), annotations: read }, async () => {
+      const conditions = await options.conditions();
+      return {
+        content: [{ type: "text", text: options.describeConditions(conditions, "full") }],
+        structuredContent: { conditions },
+      };
+    });
+
+    server.registerTool(tools.list.name, { ...tools.list, inputSchema: z.object({}), annotations: read }, async () => ({
+      content: [{ type: "text", text: Object.entries(cameras).map(([id, { name, location, footage, unavailable }]) =>
+        `${id}: ${name} (${location}). ${unavailable?.() ?? footage}`).join("\n") }],
+    }));
+
+    server.registerTool(tools.snapshot.name, { ...tools.snapshot, inputSchema: cameraParams, annotations: read }, async ({ cameraId }) => {
+      const problem = cameras[cameraId].unavailable?.();
+      if (problem) return refuse(problem);
+      for await (const source of options.resolve(cameraId)) {
+        const picture = await captureStill(source).catch(() => undefined);
+        if (!picture) continue;
+        const text = source.footage === "live"
+          ? `${cameras[cameraId].name} now, from the live stream “${source.title}”.`
+          : `${describeFootage({ footage: source.footage, videoTitle: source.title })} This is its first picture, so it says nothing about ${cameras[cameraId].location} now.`;
+        return { content: [{ type: "text", text }, { type: "image", data: picture.toString("base64"), mimeType: "image/jpeg" }] };
+      }
+      return refuse("No footage could be opened for this camera.");
+    });
+
+    server.registerTool(tools.note.name, {
+      ...tools.note, inputSchema: cameraParams.extend({ kind: protocol.kindSchema, text: noteTextSchema }),
+    }, async ({ cameraId, kind, text }, ctx) => {
+      const detail = await addNote(registry.callerId(ctx.http?.authInfo), { by: "model", kind, text, cameraId });
+      return { content: [{ type: "text", text: `Saved a ${kind} on ${cameras[cameraId].name}${detail ? ` (${detail})` : ""}: ${text}` }] };
+    });
+
+    registerAppResource(server, options.title, options.appUri, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
+      contents: [{ uri: options.appUri, mimeType: RESOURCE_MIME_TYPE, text: await readFile(options.appHtml, "utf8") }],
+    }));
+
+    return server;
+  }
+
+  /** Looks up the first camera's stream and the conditions early, so that the first viewer waits less. */
+  function warm() {
+    void options.resolve(cameraIdSchema.options[0])[Symbol.asyncIterator]().next().catch(() => {});
+    void options.conditions().catch(() => {});
+  }
+
+  return { registry, createServer, warm };
+}

@@ -133,18 +133,6 @@ h1 { font-size: clamp(17px, 3.1vw, 24px); letter-spacing: -.045em; }
   color: #b0cbea;
   font-size: 13px;
 }
-.anomaly {
-  position: absolute;
-  top: 43px;
-  left: 14px;
-  right: 14px;
-  border-left: 3px solid #f9b16b;
-  color: #ffdfad;
-  background: #311d12ed;
-  padding: 6px 9px;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-}
 .video-details { padding: 11px 12px; border-top: 1px solid var(--edge); }
 .feed-title { min-width: 0; }
 .feed-title p { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -161,7 +149,6 @@ h2 { font-size: 13px; letter-spacing: -.01em; }
 
 .side { display: flex; flex-direction: column; gap: 12px; }
 .tracker, .crew-panel, .log { padding: 12px; }
-.icon-button { padding: 5px; }
 .map { display: block; width: 100%; margin-top: 8px; border-radius: 6px; background: #09111e; border: 1px solid #263850; }
 .meridians { stroke: #283b55; stroke-width: .65px; }
 .land { fill: #28415a; stroke: #5d789a; stroke-width: .4px; }
@@ -179,8 +166,7 @@ h2 { font-size: 13px; letter-spacing: -.01em; }
 .crew li { color: #c9d9ec; background: #19263b; border: 1px solid #2d425e; border-radius: 15px; padding: 4px 7px; font-size: 11px; }
 
 .log { margin-top: 12px; }
-.actors { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
-.action, .bookmarks li {
+.bookmarks li {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -192,15 +178,15 @@ h2 { font-size: 13px; letter-spacing: -.01em; }
   color: #d2dff0;
   font-size: 11px;
 }
-.action svg, .bookmarks svg { flex: none; color: var(--muted); }
+.bookmarks svg { flex: none; color: var(--muted); }
 .actor { padding: 3px 5px; border-radius: 4px; background: #174439; color: #a2f8dc; font-size: 10px; font-weight: 650; }
 [data-actor="model"] .actor { background: #352a58; color: #dfccff; }
-.action time, .bookmarks time { margin-left: auto; white-space: nowrap; color: var(--muted); font: 10px var(--mono); }
+.bookmarks time { margin-left: auto; white-space: nowrap; color: var(--muted); font: 10px var(--mono); }
 .bookmarks { display: grid; gap: 4px; margin-top: 6px; }
 .coordinates { color: var(--blue); font: 10px var(--mono); white-space: nowrap; }
 .sandbox { flex-wrap: wrap; margin-top: 12px; gap: 8px; color: var(--muted); font-size: 11px; }
 .error { color: #ffadb8; font-size: 12px; margin-top: 8px; }
-.test-pass { color: var(--teal); }
+.pass { color: var(--teal); }
 
 @media (max-width: 660px) {
   .mission { padding: 11px; }
@@ -209,7 +195,7 @@ h2 { font-size: 13px; letter-spacing: -.01em; }
 }
 
 @media (max-width: 400px) {
-  .side, .actors { grid-template-columns: minmax(0, 1fr); }
+  .side { grid-template-columns: minmax(0, 1fr); }
   .hud div { padding-inline: 5px; }
   .identity p { font-size: 10px; }
   .connection { font-size: 9px; }

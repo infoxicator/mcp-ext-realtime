@@ -4,5 +4,5 @@
     "outDir": "./dist",
     "rootDir": "."
   },
-  "include": ["server.ts", "main.ts", "src/webrtc*.ts"]
+  "include": ["server.ts", "main.ts"]
 }

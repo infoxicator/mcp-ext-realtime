@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Test helpers for the media servers: a host with no UI that follows references and counts media.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./feed": "./src/feed.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
