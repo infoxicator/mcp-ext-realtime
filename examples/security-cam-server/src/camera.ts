@@ -8,9 +8,9 @@ export type CameraId = z.infer<typeof cameraIdSchema>;
 export const DEFAULT_CAMERA: CameraId = "front-driveway";
 
 export const cameras = {
-  "front-driveway": { id: "front-driveway", name: "Front Driveway", objects: ["Garage", "Driveway", "Front door"] },
-  "back-patio": { id: "back-patio", name: "Back Patio", objects: ["Fence", "Patio", "Garden"] },
-} satisfies Record<CameraId, { id: CameraId; name: string; objects: string[] }>;
+  "front-driveway": { id: "front-driveway", name: "Front Driveway" },
+  "back-patio": { id: "back-patio", name: "Back Patio" },
+} satisfies Record<CameraId, { id: CameraId; name: string }>;
 
 export const sourceSchema = z.enum(["sim", "webcam", "screen", "rtsp"]);
 export type SourceKind = z.infer<typeof sourceSchema>;
@@ -35,18 +35,21 @@ export const ptzLabels = {
   zoom_out: "Zoom out",
   reset: "Reset view",
 } as const;
-const directionSchema = z.enum(Object.keys(ptzLabels) as Array<keyof typeof ptzLabels>);
+export type Direction = keyof typeof ptzLabels;
+export const directionSchema = z.enum(Object.keys(ptzLabels) as Array<keyof typeof ptzLabels>);
 
-const actor = z.enum(["human", "model"]).default("human");
+// Input from the user's side only. A host may add an `actor`, which is ignored: the model acts through tools.
 export const cameraCommandSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("ptz:move"), direction: directionSchema, actor }),
-  z.object({ type: z.literal("camera:spotlight"), enabled: z.boolean(), actor }),
-  z.object({ type: z.literal("camera:flag"), reason: z.string().trim().min(1).max(500), actor }),
-  z.object({ type: z.literal("scene:inject_event"), event: eventSchema, actor }),
+  z.object({ type: z.literal("ptz:move"), direction: directionSchema }),
+  z.object({ type: z.literal("camera:spotlight"), enabled: z.boolean() }),
+  z.object({ type: z.literal("scene:inject_event"), event: eventSchema }),
 ]);
 export type CameraCommand = z.input<typeof cameraCommandSchema>;
 
 const actionSchema = z.object({ label: z.string(), timestamp: z.number() });
+/** Which path an action came through, shown as a hint. An App can also call tools, so it proves nothing. */
+export type Actor = "human" | "model";
+/** For the user's view. The model gets an observation instead. */
 export const sceneStateSchema = z.object({
   type: z.literal("scene:state"),
   cameraId: cameraIdSchema,
@@ -55,8 +58,7 @@ export const sceneStateSchema = z.object({
   ptz: z.object({ pan: z.number(), tilt: z.number(), zoom: z.number() }),
   spotlight: z.boolean(),
   anomaly: z.string().nullable(),
-  objects: z.array(z.string()),
-  timestamp: z.number(),
+  flags: z.array(z.object({ note: z.string(), timestamp: z.number() })),
   lastActions: z.object({ human: actionSchema.optional(), model: actionSchema.optional() }),
 });
 export type SceneState = z.infer<typeof sceneStateSchema>;

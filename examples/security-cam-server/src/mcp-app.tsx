@@ -89,14 +89,14 @@ function SecurityCamera() {
   const cameraName = scene?.cameraName ?? requestedCamera?.name ?? "Security camera";
   const cameraId = scene?.cameraId ?? requestedCamera?.id;
   const source = scene?.source ?? requestedCamera?.source;
-  const canControl = state === "open" && !!scene;
+  const canControl = state === "open" && scene?.source === "sim";
   const live = state === "open" && stats.fps > 0;
   const stateText = live ? "Live" : state === "open" ? "Waiting for video" : ({
     idle: "Waiting for host", closed: "Disconnected",  } as const)[state];
   const showVideo = state === "open" && stats.count > 0;
 
   function command(payload: CameraCommand) {
-    send({ ...payload, actor: "human" });
+    send(payload);
   }
 
   async function testCsp() {
@@ -158,6 +158,13 @@ function SecurityCamera() {
               </div>
             ))}
           </div>
+          {!!scene?.flags.length && (
+            <ul className="flags" aria-label="Flagged by the model">
+              {scene.flags.map(({ note, timestamp }) => (
+                <li key={timestamp}><time>{new Date(timestamp).toLocaleTimeString()}</time> {note}</li>
+              ))}
+            </ul>
+          )}
         </section>
 
         <aside className="controls" aria-label="Camera controls">

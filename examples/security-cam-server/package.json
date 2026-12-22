@@ -8,17 +8,14 @@
     "build:server": "tsc -p tsconfig.server.json",
     "build": "pnpm run build:ui && pnpm run build:server",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
     "start": "tsx main.ts",
     "dev": "concurrently \"INPUT=mcp-app.html vite build --watch\" \"tsx --watch main.ts\""
   },
   "dependencies": {
     "@mcp-realtime/ext-realtime": "workspace:*",
-    "@modelcontextprotocol/express": "^2.0.2",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
-    "@modelcontextprotocol/node": "^2.1.3",
     "@modelcontextprotocol/server": "^2.6.0",
-    "cors": "^2.8.5",
-    "express": "^5.1.0",
     "lucide-react": "^0.511.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -26,8 +23,7 @@
     "zod": "^4.2.0"
   },
   "devDependencies": {
-    "@types/cors": "^2.8.19",
-    "@types/express": "^5.0.0",
+    "@mcp-realtime/testing": "workspace:*",
     "@types/node": "^22.10.0",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",

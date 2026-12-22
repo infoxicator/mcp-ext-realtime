@@ -1,0 +1,25 @@
+{
+  "name": "@mcp-realtime/testing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Test helpers for the media servers: a host with no UI that follows references and counts media.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mcp-realtime/ext-realtime": "workspace:*",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "werift": "^0.22.0",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.18.1",
+    "typescript": "^5.9.3"
+  }
+}

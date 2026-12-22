@@ -2,14 +2,15 @@ import { spawn } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import type { MediaStreamTrack } from "werift";
-import { createSimulation, FPS, HEIGHT, WIDTH } from "./camera-sim.js";
-import type { SceneEvent, SceneState } from "./camera.js";
+import { FPS, HEIGHT, WIDTH } from "./camera-sim.js";
 
 export type CameraSource =
   | { kind: "sim" | "webcam" | "screen" }
   | { kind: "rtsp"; url: string };
 
 const RTP_PAYLOAD_TYPE = 96;
+const FIT = `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+const SIM_FILTER = "vignette=angle=PI/6";
 
 export function readCameraSource(value: string): CameraSource {
   if (value === "sim" || value === "webcam" || value === "screen") return { kind: value };
@@ -40,11 +41,30 @@ function inputArgs(source: CameraSource): string[] {
   }
 }
 
+/** One current frame as a JPEG, for hosts that cannot open the feed. */
+export function captureStill(source: CameraSource, renderFrame: () => Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-nostdin", ...inputArgs(source),
+      "-map", "0:v:0", "-frames:v", "1", "-vf", source.kind === "sim" ? SIM_FILTER : FIT,
+      "-c:v", "mjpeg", "-pix_fmt", "yuvj420p", "-q:v", "4", "-f", "image2pipe", "pipe:1",
+    ], { stdio: ["pipe", "pipe", "ignore"], timeout: 12_000, killSignal: "SIGKILL" });
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.stdin.on("error", () => {});
+    child.on("error", reject);
+    child.once("close", () => {
+      if (chunks.length > 0) resolve(Buffer.concat(chunks));
+      else reject(new Error("The camera returned no picture."));
+    });
+    child.stdin.end(source.kind === "sim" ? renderFrame() : undefined);
+  });
+}
+
 export async function startCameraVideo(
   source: CameraSource,
   track: MediaStreamTrack,
-  scene: SceneState,
-  currentEvent: () => SceneEvent,
+  renderFrame: () => Buffer,
   signal: AbortSignal,
   fail: (error: Error) => void,
 ): Promise<() => Promise<void>> {
@@ -74,8 +94,8 @@ export async function startCameraVideo(
     "-hide_banner", "-loglevel", "error", "-nostdin", ...input,
     "-map", "0:v:0", "-an",
     "-vf", source.kind === "sim"
-      ? "vignette=angle=PI/6"
-      : `fps=${FPS},scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1`,
+      ? SIM_FILTER
+      : `fps=${FPS},${FIT}`,
     "-c:v", "libvpx", "-pix_fmt", "yuv420p", "-deadline", "realtime", "-cpu-used", "6",
     "-lag-in-frames", "0", "-g", String(FPS), "-threads", "2", "-b:v", "900k",
     "-payload_type", String(RTP_PAYLOAD_TYPE), "-f", "rtp",
@@ -103,10 +123,9 @@ export async function startCameraVideo(
 
   let frames: ReturnType<typeof setInterval> | undefined;
   if (source.kind === "sim") {
-    const render = createSimulation(scene.cameraId);
     const writeFrame = () => {
       if (!child.stdin.destroyed && !child.stdin.writableNeedDrain) {
-        child.stdin.write(render(scene, currentEvent()));
+        child.stdin.write(renderFrame());
       }
     };
     writeFrame();
