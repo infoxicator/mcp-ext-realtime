@@ -6,8 +6,8 @@ of them and say which in the commit.
 
 "MUST" and "MUST NOT" apply to the prototype only. This is not a SEP.
 
-It covers the common lifecycle, media, and state for a model. It does not cover profiles for terminals, remote input or timed
-data, a common way to hand over control, shared time, or who may receive each stream. The proposal wants to explore those, so the
+It covers the common lifecycle, media, and state for a model. A first interaction profile, for [terminals](profiles/terminal.md), is a separate experiment.
+There is nothing yet for remote input or timed data, a common way to hand over control, shared time, or who may receive each stream. The proposal wants to explore those, so the
 limits here, such as treating `app` messages as private, are choices of this prototype and not conclusions.
 
 ## Names
@@ -35,6 +35,7 @@ interface RealtimeSource {
   profiles: Array<"webrtc" | "websocket">;
   media?: Array<{ kind: "audio" | "video"; direction: "server-to-host" | "host-to-server" }>;
   data?: Array<"observations" | "app">;
+  interactions?: string[]; // experiment: ways to take part that both sides know, such as "terminal"
   stateResource?: string; // URI of a resource with the current state, for the model
   iceServers?: IceServer[]; // needed before the host creates its offer
 }
@@ -99,7 +100,8 @@ Text frames on the WebSocket or data channel are JSON, one of:
 // Server to host. The complete current state, for the model. Replaces the previous one.
 { kind: "observation"; seq: number; content: ContentBlock[] }
 
-// Either direction. Opaque to the host, which passes it between the server and the user's view.
+// Either direction. Opaque to the host, which passes it between the server and the user's view,
+// unless the source lists an interaction that the host knows.
 { kind: "app"; payload: unknown }
 
 // Server to host. Last message before the server closes the connection.
@@ -122,7 +124,7 @@ Rules for observations:
 
 Rules for hosts:
 
-- MUST NOT contain code for a particular source, server or `payload` shape.
+- MUST NOT contain code for a particular source, server or `payload` shape. Shapes from an interaction in `interactions` are fine, because any server can use them.
 - Keep only the latest observation, and give it to the model when the model can use it. An
   observation alone does not have to start a model turn; that is host policy.
 - Mark observations as untrusted content from the server.

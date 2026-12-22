@@ -8,8 +8,8 @@ The old version is commit `8ce7010`. To look at a removed file, run `git show 8c
 These are the author's choices for a prototype. Where the working group has a real choice, such as the two ways to
 follow live state, both options are still here and working.
 
-The code has not changed since the [scope was widened again](decisions.md#why-we-widened-the-scope-again), so it does not yet test the new
-questions.
+Since the [scope was widened again](decisions.md#why-we-widened-the-scope-again), one thing was added: a terminal that any host can use. See
+[below](#added-by-the-terminal-experiment).
 
 ## Across the repository
 
@@ -36,7 +36,7 @@ questions.
 | Mock scripts for each demo | Demos without an API key | One server at a time | A mock that calls the tool you name. It does not understand free text |
 | "Stop" and "Share" buttons | Stopped sharing media and state | Easy to miss, and tools still showed the content | Pause and Resume, which cover both |
 | State number in the model's context | Showed the order of states | It differed between the two ways to follow state | Nothing |
-| CLI `--terminal`, shortcuts and default address | Terminal demo from a shell | One server only | JSON lines. There is no interactive terminal. **We now think this went too far:** see [decisions](decisions.md#what-we-concluded-too-early) |
+| CLI `--terminal`, shortcuts and default address | Terminal demo from a shell | One server only | First, JSON lines with no interactive terminal. **That went too far** ([decisions](decisions.md#what-we-concluded-too-early)). It is back, for any server with the [terminal profile](profiles/terminal.md) |
 
 Two behaviours changed. The model can no longer open a source that no tool result refers to; the user opens it under
 Feeds. And the host waits up to 1 second, not 750 ms, for new state after a tool call.
@@ -84,6 +84,17 @@ were rewritten.
 | Page address and landmarks as structured data | Machine-readable state | Could contain what the user typed | Text that leaves out typed content |
 | Model could hover, right-click, double-click and press key combinations | Came with that connection | Not carried over to the tools | Nothing yet |
 | Model's typing added to a field | Default behaviour | A retry repeated the text | It replaces the field |
+
+## Added by the terminal experiment
+
+| What | Why | Replaces |
+| --- | --- | --- |
+| `packages/terminal-profile` | What a host and server agree on for a terminal | Nothing |
+| `interactions` on a source | Says which profiles it offers | Nothing |
+| Command-line host: a full terminal, with Ctrl-] for commands | People can use an unfamiliar terminal with no App | The JSON lines `pty:input` and `pty:resize`. Scripts now use `type "<text>"` |
+| Live Ops terminal: bytes, size and control from the profile | The App and any other host share one terminal | Its private messages `pty:input`, `pty:output`, `pty:resize` and `pty:sync`. The rest, such as presets and alerts, stay private |
+| Live Ops: a person's key keeps the model out until they hand control back | The model could type into a half-finished line | "Last input" only showed who typed |
+| `pty_start` refers to the terminal | A host can open what the model started | Only `open_ops_console` did |
 
 ## Kept, with doubts
 

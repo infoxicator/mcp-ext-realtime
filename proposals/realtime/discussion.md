@@ -10,9 +10,9 @@ Questions 7, 9, 10 and 11 shape the work. The others are about how to build it.
 
 | # | Question | Recommendation | Confidence |
 | --- | --- | --- | --- |
-| **9** | Should MCP define a common way to hand over control? | Announce changes of control in a common way, and leave the rules to servers | Low, partly built |
+| **9** | Should MCP define a common way to hand over control? | Announce changes of control in a common way, and leave the rules to servers | Low to medium. Built for a terminal |
 | **10** | How should a host relate media, state and actions in time? | Try revisions and timestamps, with conditions on actions | Low, partly built |
-| **11** | Which interactions, beyond media, deserve a shared profile? | Try a terminal first | Low, not built |
+| **11** | Which interactions, beyond media, deserve a shared profile? | A terminal, but not yet on what it should be built | Medium that it helps. Low on `realtime` or Events |
 | **7** | Where does this work belong? | Start in Transports, with others involved | Low |
 | 1 | How should a model follow the current state? | A subscribed resource | Medium |
 | 2 | WebRTC only, or WebSocket too? | Both as profiles. Nobody has to support both | Low |
@@ -198,8 +198,12 @@ Browsers, terminals and remote desktops all need to know who may act now.
 **What we saw.** The shared browser has three modes, human, agent and shared. A person's click takes control back, the model's
 actions are then refused with a reason, and the model reads the new state after handover. All of this is private to that server.
 
-**Recommendation:** try B on two different kinds of source, a browser and a terminal. **We would choose A** if they turn out to share
-little.
+The terminal now has a small version of B: `shared`, `person` or `agent`, and a message to change it. An App and a command-line host both use it. In
+[a test with scripts](../../evidence/README.md#11-a-person-and-an-agent-in-one-terminal), every rule that a server can apply alone either let the agent spoil the person's
+work or never gave it a turn. With explicit control, none of 36 tasks went wrong. But an agent waits for ever if the person forgets to hand back.
+
+**Recommendation:** B. The browser and the terminal both came to the same three modes, and the same rule that a person's input takes control, though one author wrote both. Next, give the browser
+the terminal's message and see whether one definition fits both. **We would choose A** if it does not.
 
 ## 10. How should a host relate media, state and actions in time?
 
@@ -231,10 +235,23 @@ Without a profile, a host can open an unfamiliar source and read a description o
 | **Shared editing and drawing** | Models could follow and join in as it happens. | Every app merges changes differently. Pi Roam's agent reads on demand. |
 | **None: application data only** | The least to agree on. Servers bring an App for people. | Leaves hosts without Apps out, and every server on its own. |
 
-**What we know.** Very little. We tested short text state, which suits resources, and concluded too early that data without media does not
-need `realtime`. In one test, an Event for every change arrived as quickly as a live connection, so **Events are a serious option for
-ordered changes** and should be in every comparison.
+**What we know.** We built a [terminal profile](profiles/terminal.md) and a command-line host that uses it with servers it has never seen. Then we gave three
+other designs an equally exact agreement and [compared them](../../evidence/README.md#10-an-unfamiliar-terminal).
 
-**Recommendation:** start with a terminal. It is simple, familiar, and needs no media and no App, so it is the clearest test of whether live
-data has value of its own. Leave merging, presence and roles to applications. **We would drop profiles for data** if a host can use an
-unfamiliar terminal just as well with tools and Events.
+| | **A. Terminal profile on `realtime`** | **B. The same agreement on tools and Events** | **C. An agreed way to return an SSH address** |
+| --- | --- | --- | --- |
+| Speed and order in our test | Good | **The same as A** | Good, but Ctrl-C was slow |
+| New things to agree on | `realtime`, then six messages | A tool to type, a tool for earlier output, an Event, how to number keys, and how to say what arrived | The address, password and key |
+| Uses what exists | WebSocket | **Tools and Events** | **SSH** |
+| Lost connection | Continues. Keys typed meanwhile are lost | Continues, and keeps the keys | Starts again and redraws |
+| Cost of a key | 10 bytes | One tool call, about 1.4 KB, to exempt from approval | 72 bytes |
+| Handover to an agent | In the profile | Could be added | Not in SSH |
+| Where it works | Wherever `realtime` does | Hosts with Events, which are in Beta | Not in browsers. Needs another port |
+
+**Earlier we wrote** that we would drop profiles for data if a host could use an unfamiliar terminal just as well with tools and Events. **The result falls between.** With
+what is specified today it cannot, in any design. With an agreement it can, and the two differ by about 1 ms for each key. So the test supports the *agreement*
+and does not show that it needs `realtime`.
+
+**Recommendation:** define what a terminal is, apart from how it travels. Prefer A if `realtime` goes ahead for media anyway, because less has to be invented. **Choose B** if
+`realtime` would be added mainly for terminals. We are not sure, and would like the group's view. Leave merging, presence and roles to applications. Next, try
+an interaction where the timing of each sample matters, such as drawing while speaking, because a terminal did not separate A from B.

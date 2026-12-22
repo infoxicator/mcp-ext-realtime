@@ -70,11 +70,11 @@ do it with **a server it has never seen**?
 | Model watches or listens continuously | Video or audio pieces from a tool | Yes, on good networks | **No.** Nothing says which tool is a live source, or how to read it. |
 | User speaks to a server | Audio chunks to a tool | Yes, at similar speed | **No.** Nothing says which tool wants the microphone, in what format, or to ask first. |
 | User holds a conversation | The same, with Events for the reply | Yes, at similar speed | **No.** Also needs rules for playback and interruption. |
-| Person and agent share a terminal, with no App | Tools that send input and read the screen | For the agent, yes. The person has no live view. | **Not tested** |
+| Person and agent share a terminal, with no App | Tools to type, and Events for the output | Yes, as fast | **No.** Nothing says which tool types, or what the output looks like. |
 | Model follows a drawing, gestures or raw measurements | Tools, Events or resources | **Not tested** | **Not tested** |
 
 The first question decides whether MCP needs a new *ability*. The second decides whether it needs an *agreement*, which is what a
-protocol provides. In our tests, every working design for continuous audio and video needed agreements that MCP does not have,
+protocol provides. In our tests, every working design for continuous audio, video and terminals needed agreements that MCP does not have,
 and more than one design worked once it had them.
 
 **Speed is not the case for this extension.** Today's features were often as fast on a good network. WebRTC did give
@@ -87,8 +87,8 @@ These questions are open:
 
 - Does a live model make better decisions when it perceives continuously?
 - Can a host supervise a whole interaction, including pausing it and handing over control?
-- What does live data other than media need? We tested only a short text description of the current state, at
-  most about twice a second. That is the case resources already handle well.
+- What does live data other than media need? We tested a short text description of the current state, which resources handle well, and
+  a terminal, where tools with Events matched `realtime` once both had an agreement. Drawing, gestures and raw measurements are untested.
 
 An earlier draft limited `realtime` to audio and video because of those tests. They did not support that, and we
 [withdrew it](decisions.md#why-we-widened-the-scope-again).
@@ -101,7 +101,7 @@ An earlier draft limited `realtime` to audio and video because of those tests. T
 | --- | --- | --- | --- |
 | Current state | Temperature now, the page that is open | Only the latest | Resource subscription |
 | Occurrence | Temperature crossed a limit | It must not be lost | Events, with replay if the server offers it |
-| Ordered changes | Terminal output, edits, drawing strokes | Every step, in order | **Open.** Events or a live connection |
+| Ordered changes | Terminal output, edits, drawing strokes | Every step, in order | **Open.** Events or a live connection. For a terminal, both worked equally well |
 | Timed samples | A waveform, a pointer's path, a musical clock | When each happened | **Open** |
 | Continuous media | Voice, video | Freshness, or completeness for a transcript | **Open.** WebRTC, or WebSocket for audio |
 | Input from a person | Keys, pointer, control | Order and quick response | **Open** |
@@ -123,7 +123,7 @@ The live traffic itself travels over WebRTC or WebSocket, outside JSON-RPC.
 A lifecycle alone lets a host connect to an unfamiliar terminal and read a description of it. The host still cannot type
 into it, because nothing says how to send a key. An earlier version of the prototype had a message schema for each server. We
 removed them, because a schema did not tell a model what to do. That left a gap: **the prototype treats this traffic as
-private to the server and its App.**
+private to the server and its App.** The one exception is a first [terminal profile](profiles/terminal.md), built as an experiment.
 
 A profile would define the least that two strangers need to agree on. A source would name the profiles it supports, and a host would
 support the ones it wants. Candidates, none of them decided:
@@ -131,7 +131,7 @@ support the ones it wants. Candidates, none of them decided:
 | Profile | What it might define | Reuse first |
 | --- | --- | --- |
 | **Media** | Kind, direction, format, playback, interruption | WebRTC, and formats that live models use |
-| **Terminal** | Output, keys, size, signals, exit | Existing terminal and SSH conventions |
+| **Terminal** ([tried](profiles/terminal.md)) | Output, keys, size, exit, who has control. It could also run on tools and Events | Existing terminal conventions |
 | **Remote display and input** | Pointer and key events, size, who has control | Remote desktop conventions, and media for the picture |
 | **Timed data** | Timestamps, order, gaps, sampling rate | Events' payload schemas, telemetry formats |
 | **Application data** | Nothing about the content. It stays private to the server and its App. | What the prototype does today |
@@ -149,8 +149,8 @@ Merging documents, presence and roles stay with the application. They differ too
 | Continuous | A live model perceives and responds at the same time | **The least tested,** and the main reason for this work |
 
 **Who has control.** Browsers, terminals and remote desktops all need to say who may act now, whether control is shared, how a
-person takes it back at once, what happens to actions already on their way, and when the agent may resume. The prototype does this
-for its browser only. We think the way to **announce** a change of control may be common, while the rules for who
+person takes it back at once, what happens to actions already on their way, and when the agent may resume. The prototype does part of this
+for its browser and its terminal. We think the way to **announce** a change of control may be common, while the rules for who
 may take it stay with the server.
 
 **What was true when the model acted.** Media, state and actions can arrive at different moments, even on one connection.
@@ -245,7 +245,7 @@ the extension ignores the reference and uses the rest of the tool result.
 
 This shows the lifecycle in the prototype. Names and fields are not final, and there are
 [other ways to do it](discussion.md#3-do-we-need-new-methods-or-only-an-agreed-address). [contract.md](contract.md) has the
-full version. It does not yet include profiles beyond the connection type, control, shared time, or recipients.
+full version. Apart from the terminal experiment, it does not yet include interaction profiles, control, shared time, or recipients.
 
 A tool result refers to a source:
 
@@ -358,12 +358,12 @@ shows feasibility, not interoperability. The [evidence](../../evidence/README.md
 | Shown | Not shown |
 | --- | --- |
 | One host, with no code for a particular server, opened video and audio from servers it had never seen. | Independent hosts and servers working together |
-| It works without an App. | A native terminal client. The prototype's was removed, because it only worked with one server. |
+| It works without an App. A command-line host became a full terminal for two servers it had never seen. | That a terminal needs `realtime`. Tools with Events performed the same once both had an agreement |
 | The lifecycle works: checked access, an enforced deadline, and closing from another instance. | stdio, a full OAuth login, a TURN relay |
-| Events recovered an alert that a live connection lost, on a server that offers replay. | Ordered changes, gestures, raw telemetry or a shared clock compared with today's features |
+| Events recovered an alert that a live connection lost, on a server that offers replay. | Drawing, gestures, raw telemetry or a shared clock compared with today's features |
 | Tools carried audio and a conversation at a similar speed, with private agreements. | Whether real speech and people prefer fresh or complete audio |
 | At the same picture rate, tools and realtime missed the same things. | **Whether continuous perception helps a real model.** No live model has been tested |
-| A person can take over and hand back a shared browser. | Whether handover prevents wrong actions when both act at once |
+| A person can take over and hand back a shared browser and a terminal. In a test with scripts, this prevented every wrong command in the terminal. | How often real people and models collide |
 
 ## What to try next
 
@@ -376,7 +376,7 @@ today's features, and we will report it if that is enough.
 | A live model answers "did the vibration start before the warning light, and did the sound change?" | Whether continuous perception improves decisions |
 | Two independent hosts use the same unfamiliar server | Whether the lifecycle and a profile are enough to agree on |
 | A person and an agent act in one browser at the same time | Whether handover and revisions prevent wrong actions |
-| A command-line host opens an unfamiliar terminal, with no App | Whether live data without media is worth a profile |
+| ~~A command-line host opens an unfamiliar terminal, with no App~~ **Done** | An agreement for terminals is useful. It works [as well on tools and Events](discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile) |
 | Someone draws, points and talks while a model responds | Whether continuous collaboration does something a snapshot cannot |
 | A long voice session with interruptions and lost connections | Which rules for freshness and recovery people prefer |
 | One connection shared by a person, a restricted App and a model | Whether a host in the middle improves privacy and portability |

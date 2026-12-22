@@ -9,7 +9,7 @@ your own** ([how](#add-your-own-option)). The questions are in [discussion.md](.
 
 **These tests measure delivery: how fast, how reliably and at what cost.** They do not show what a model does better or worse with a
 live source, and they cover only one kind of live data without media: a short text description of the current state, at most about twice a second.
-They say little about terminal output, drawing, editing, raw telemetry or a shared clock. An earlier version of the proposal used them to
+A later task, [10](#10-an-unfamiliar-terminal), adds ordered data: a terminal. They still say little about drawing, editing, raw telemetry or a shared clock. An earlier version of the proposal used them to
 limit its scope to audio and video, which [went too far](../proposals/realtime/decisions.md#why-we-widened-the-scope-again). The
 [next experiments](../proposals/realtime/proposal.md#what-to-try-next) should measure outcomes.
 
@@ -28,10 +28,13 @@ limit its scope to audio and video, which [went too far](../proposals/realtime/d
 | [8. Remote control](#8-a-person-controls-remote-video) | An App with its own connection matched realtime, or beat it. On a clean link, so did tools that carry video. | Realtime's advantage here is not speed. It is that it works with no App, and that the host can see and stop it. | High that an App matches. Medium for tools. |
 | [9. Unknown servers](#9-what-a-host-has-to-be-told) | A host could use an unseen server's microphone or video stream only where a design defines how. For pictures, today's MCP is enough. | The clearest gap is a missing agreement between hosts and servers, not a missing ability. A new method is one way to fill it, not the only one. | High that the agreement is missing. Low on which form is best. |
 
+| [10. Unfamiliar terminal](#10-an-unfamiliar-terminal) | With an equally exact agreement, tools with Events performed the same as realtime. Without an agreement, no design works with an unfamiliar server. | A terminal profile is useful. That it needs realtime is **not** shown. | High for the numbers. Medium for what they suggest. |
+| [11. Sharing a terminal](#11-a-person-and-an-agent-in-one-terminal) | Only control that a person takes and hands back protected all their work and still let the agent act. | Control should be part of an agreement for terminals. | Medium. Both were scripts. |
+
 **Results that count most against realtime:** existing features matched it for state, alerts and pictures. A tool with short
 chunks gives text while the user speaks. And three designs with no new MCP method let a host open live audio and
 video on a server it had never seen. On poor networks, a plain WebSocket was usually faster than WebRTC, and tools held a
-conversation.
+conversation. Tools with Events also carried a full terminal.
 
 **Results that count most for it:** with packet loss or a slow link, WebRTC's video stayed sharper and froze for less time, and its replies had
 the most even timing. No tool version had an interface that a host could use without being told how.
@@ -461,6 +464,84 @@ cases, `realtime/open` earns its place. If cameras and transcription are, it may
 
 ---
 
+## 10. An unfamiliar terminal
+
+A person uses a terminal on a server that their host has never seen, with no App. Run it with `pnpm evidence:terminal`, in about a minute and a half.
+
+**Four designs.** Each has a server that takes any program, and one host. We gave each design what it needs to work well:
+
+| Design | How it works | What strangers must agree on that nothing specifies today |
+| --- | --- | --- |
+| Tools only | One tool types. Another waits for output after a position. | Both tools and their fields, how to number keys, the size and exit fields |
+| Tools and Events | One tool types. An Event carries output, and the host says how much it received. | A tool to type, a tool for earlier output, how to number keys, the Event's name and fields, the size and exit fields |
+| Realtime with a [terminal profile](../proposals/realtime/profiles/terminal.md) | Keys and output are binary frames. Six small messages do the rest. | The realtime extension, and the profile |
+| SSH | A tool returns an address, a one-time password and the server's key. SSH does the rest. | Only the fields for the address |
+
+**Two programs:** Bash on a real terminal, and the console of a simulated network switch, which has no terminal device at all.
+
+| | Tools only | Tools and Events | Realtime | SSH |
+| --- | --- | --- | --- | --- |
+| Echo of a key, 80 ms round trip (median / slowest 5%) | 110 / 155 ms | 84 / 89 ms | 83 / 89 ms | 83 / 86 ms |
+| Echo of a key, 200 ms round trip | 303 / 397 ms | 203 / 206 ms | 202 / 204 ms | 202 / 206 ms |
+| 1,000 fast keys in order, resize, exit code | yes | yes | yes | yes |
+| 200,000 lines, all in order (20 Mbit/s) | 2.5 s | 1.1 s | 0.7 to 0.8 s | 0.7 to 1.2 s |
+| Ctrl-C stops a flood | 205 to 505 ms | 124 to 194 ms | **100 to 153 ms** | 919 to 1,307 ms |
+| Lines lost or repeated after 2 s offline | none | none | none | none, but the screen is drawn again |
+| Output again after the network returns | 0.3 s | 0.4 to 3.3 s | 0.6 s | 1.1 s |
+| Keys typed while offline that arrived | **10 of 10** | **10 of 10** | 0 of 10 | 0 of 10 |
+| For each key: requests, and bytes both ways | 1.8 and 1,840 | 1 and 1,370 | none and 10 | none and 72 |
+
+The echo is from Bash. For the other program, the medians were within 4 ms. Every cell is in [results/terminal.md](results/terminal.md).
+
+**What it suggests**
+
+- **Against realtime:** once strangers agree on the details, **tools with Events are as good as realtime for a terminal.** Their median echoes were about 1 ms apart. Tools also kept the
+  keys typed while offline. SSH needs the smallest new agreement of all.
+- **For an agreement:** no design works between strangers without one. A terminal's bytes are standard, but nothing in MCP says which tool takes them.
+- **For realtime:** there is less to invent. Order, both directions and the end of the connection come with it, so the profile has six messages. The Events version needed
+  numbered keys, a separate tool for earlier output, and care that they do not overlap. It also makes one tool call for each key, which hosts would have to exempt from
+  approval and logs.
+
+**It also changed our profile.** Our first version took about 850 ms to stop a flood. The Events version was faster because its host says how much it received, so we copied that.
+
+**The host.** The [command-line host](../README.md#headless-cli) has no code for either program. Vim showed the same screen through it as when run directly, also after
+moving, searching and resizing. It lost no lines when the network was cut. This is in the [tests](test/terminal.test.ts).
+
+**Confidence:** high for the numbers. Over three runs the median echo at 80 and 200 ms changed by less than 10 ms, and only the time for Events to reconnect varied much. Low on which design is best: **one author wrote all of them.**
+
+**What it does not show**
+
+- What people think of it. No person took part.
+- Packet loss, a real network, a browser as the host, or several server instances. SSH needs another open port and cannot run in a browser. We did not test either.
+- Whether a model could work out a terminal's tools from their descriptions.
+- The Events client waits a random time before it reconnects. Another client could be quicker. SSH's slow Ctrl-C comes from how much this library sends ahead, and could be tuned.
+
+**What would change this:** a second author who builds the Events version as easily, or hosts that already show Events well. Then a terminal agreement should be built on tools and Events.
+
+## 11. A person and an agent in one terminal
+
+Both use the same Bash. The person does 36 tasks: long commands with a pause to think, two commands where the second needs the first, and answers that the
+screen does not show. The agent tries to run a command every half second to two seconds. Run it with `pnpm evidence:terminal-control`, in about a minute.
+
+| When the agent may type | What it needs | Person's tasks that went wrong | Agent's commands that went wrong | Agent's wait (median) |
+| --- | --- | --- | --- | --- |
+| Always | nothing | 36 of 36 | 119 of 216 | none |
+| 1 s after the person's last key | the server alone | 36 of 36 | 36 of 104 | 1.3 s |
+| 5 s after it | the server alone | **0** | none ran | never got a turn |
+| Only at an empty prompt | the server alone, if it knows the prompt | 12 of 36, all pairs of commands | 0 of 82 | 1.0 s |
+| **Not after a key, until the person hands it back** | a way to hand back, and to show who has control | **0** | 0 of 48 | 5.5 s |
+| The same, but they never hand it back | the same | **0** | none ran | never got a turn |
+
+**What it suggests.** A server can protect a half-typed line by itself, by looking for its prompt. It cannot know that two commands belong together. Only the person can
+say that they are done, so a host needs a way to pass that on. The price is that an agent can wait for ever.
+
+**It is not a case for realtime.** The same message could go through a tool.
+
+**Confidence:** medium. Both sides were scripts and the agent was very active, so this shows what each rule allows and **not how often people and models collide.** The longest
+pause was 4 seconds, so the 5-second rule looks safer than it is.
+
+---
+
 ## What the first round contradicted in the proposal
 
 These rows are from an earlier version of the proposal, which has since been corrected.
@@ -501,6 +582,7 @@ These rows are from an earlier version of the proposal, which has since been cor
 - **Tasks 1 to 4:** add it to the list of options in [src/tasks](src/tasks), beside the others, so that it shares the same source and clock.
 - **Tasks 5 to 8:** give it a name in the task's `arms` in [src/netlab](src/netlab), and handle that name in `serve` (server container) and `host` (host container).
   Then `pnpm evidence:network listening --arm my-option --save-as mine` runs it alone.
+- **Task 10:** add a design to [designs.ts](src/terminal/designs.ts). **Task 11:** add a rule to [control.ts](src/terminal/control.ts).
 - **Task 9:** add two servers and one host to `designs` in [discovery.ts](src/discovery.ts).
 
 To test your own server, start with the row it should improve, and send us the numbers even if they are bad for realtime.
@@ -511,11 +593,13 @@ Needs Node 20 or later, pnpm, and `ffmpeg` with `libvpx`. No keys, and nothing l
 
 ```sh
 pnpm install
-pnpm --filter @mcp-realtime/ext-realtime build
+pnpm build:ext
 pnpm evidence                       # everything, about 17 minutes
 pnpm evidence live-state            # one task: watching, shared-control, live-state, listening, alert
 pnpm evidence listening --runs 1    # one repeat
 pnpm evidence:discovery             # can a host use a server it has never seen? About 15 seconds
+pnpm evidence:terminal              # four ways to offer a terminal, about 90 seconds; needs python3 and Bash
+pnpm evidence:terminal-control      # a person and an agent in one terminal, about a minute
 pnpm evidence:network               # poor networks, about an hour; needs Docker, and changes nothing on your machine
 pnpm evidence:network listening --condition "3% loss" --runs 1 --save-as try   # one part, in under a minute
 pnpm evidence:network probe         # checks that UDP and TCP get the same conditions
@@ -545,7 +629,8 @@ stand-in for the API. Neither says anything about a real model, so whether a liv
   run of any task, and the spread: subscription medians at 80 ms stayed within 123 to 127 ms over five runs. No suggestion rests on a difference under 40 ms.
 - The branch was rebased after the first round, so the commits named in its result files are not in this branch. The test code is the same. The realtime package
   has since changed how a source describes its state. A repeat of the live-state task gave the same delays wherever they were stable, so we kept the first results.
-- Tasks 1 to 4 have no bandwidth limit, jitter or packet loss, and their added delay does not apply to WebRTC. Tasks 5 to 8 do.
+- Tasks 1 to 4 have no bandwidth limit, jitter or packet loss, and their added delay does not apply to WebRTC. Tasks 5 to 8 do. Task 10 has a speed limit for large output only.
+- While building task 10 we found that the test's network could swap two packets when a speed limit was on. Only task 10 uses a limit, and it was fixed before its results.
 - No real speech, and no speech or vision model.
 - Video and audio were encoded before the test. Decoding video took under 1 ms a frame and is not in the delays.
 - One video size (640x360, 10 frames a second except in task 8, 1 Mbit/s), one state size (548 characters) and one author.

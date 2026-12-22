@@ -28,6 +28,9 @@ also say which question it expects on the screen.
 steps of about ten degrees, or the job with its last output. Each has the changes of the last five minutes with who made them. The
 resource and the observations carry the same text.
 
+**Any host can use the terminal,** because it follows the [terminal profile](../../proposals/realtime/profiles/terminal.md). The App and the command-line host show the same one. When a person
+types, the tools for it are refused until the person hands control back: **Let the model type again** in the App, or Ctrl-] in the command-line host.
+
 A terminal started in a live view ends when its last live view closes. One started with a tool ends with `pty_stop` or after ten
 minutes without use.
 
@@ -42,7 +45,9 @@ minutes without use.
 | Realtime connection | Carries keys, terminal output and 20 Hz telemetry for the App, and the state as observations. |
 
 **For realtime here:** a terminal needs each key to go out and its echo to come back at once, and the charts draw 20 readings a second.
-Neither fits tool calls or two updates a second. Observations share that connection.
+That does not fit two updates a second. Observations share that connection.
+
+**Against, for the terminal:** a tool call for each key and an Event for the output [performed the same](../../evidence/README.md#10-an-unfamiliar-terminal) once both sides agreed on the details.
 
 **Against:** the model needs none of that stream. "It went above 88 °C" fits an Event best: it happened once, and it matters
 even if the host was away. "What is on the screen" is state, and a subscription gives it as well as an observation does. If two
@@ -56,3 +61,4 @@ see it. This server keeps past events in memory, so a restart loses them.
 1. Slow: open the job and press **Start Deploy Job**. It prints a line every 700 ms. Or press **Inject Thermal Spike** in the reactor view, then **E-STOP**.
 2. Fast: press **Start Runaway Job** (a line every 350 ms), or start **Runaway Loop** in the terminal (every 120 ms). Both ways send at most two updates a second.
 3. In the terminal, start **Deploy Wizard** and ask the model to answer it. Answer it yourself first, and the model's input is refused.
+4. Start **Shell**, then open the same terminal from a command line: `pnpm cli --url http://localhost:3103/mcp --source ops-pty`. Type in either.

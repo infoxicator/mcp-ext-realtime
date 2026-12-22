@@ -25,6 +25,8 @@ choices are in [discussion.md](discussion.md).
 | 5. Options for the group, with a narrow scope | Both ways to deliver live state, and both connection types, stay in the prototype. The proposal gives evidence and a recommendation, but suggests `realtime` only for audio and video. | It drew conclusions that the tests did not support, and closed questions that should be explored. See [below](#why-we-widened-the-scope-again). |
 | 6. Current: a broad question and a small first step | People, apps and models taking part in something live, whatever they exchange. One common lifecycle, with separate profiles decided by experiments. | |
 
+The first of those experiments, a terminal, is done. See [what it changed](#what-the-terminal-experiment-changed).
+
 ## Why we widened the scope again
 
 On 22 December 2026 the proposal was reviewed by a second AI model, which had not worked on it. It
@@ -49,7 +51,7 @@ We checked its factual points against the specifications before changing anythin
 | Use `realtime` only for continuous audio or video, or a person sharing control of it | Subscriptions and Events delivered live state quickly enough | Only small, replaceable text state was tested | [Question 11](discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile) is open, starting with a terminal |
 | Shared documents and whiteboards are weak examples | Pi Roam's agent reads them only when asked | That is one way for an agent to take part. Roam itself is built on live connections, ordered changes and presence | A collaborative canvas is a main use again. Ordinary document reading still needs only tools |
 | Traffic other than state is private to the server and its App | Schemas for each server did not help a model | It leaves a host unable to take part in an unfamiliar terminal or browser | Profiles, to be tested |
-| The command-line terminal could go | It worked with one server only | It was also our only example of live data with no media and no App. The right fix is a shared profile, not removal | First data experiment. Not rebuilt yet |
+| The command-line terminal could go | It worked with one server only | It was also our only example of live data with no media and no App. The right fix is a shared profile, not removal | Rebuilt with a shared profile. See [the experiment](#what-the-terminal-experiment-changed) |
 | State on the same connection as media stays in step with it | They share a connection | WebRTC delivers media and data by different mechanisms | [Question 10](discussion.md#10-how-should-a-host-relate-media-state-and-actions-in-time) |
 | A fixed address cannot negotiate WebRTC, and anyone with a copy can use it | The one we tested was a WebSocket with no authentication | An HTTPS address can check a token and answer an offer. [WHIP](https://www.rfc-editor.org/rfc/rfc9725.html) does | A new option in [question 3](discussion.md#3-do-we-need-new-methods-or-only-an-agreed-address), not yet tested |
 | A signal from the server is enough to protect private moments | It is automatic and simple | Private pictures may already be sent or buffered when it arrives | A confirmed handover, in [question 8](discussion.md#8-how-should-private-moments-be-handled) |
@@ -67,6 +69,19 @@ We checked its factual points against the specifications before changing anythin
 - **The claims below stay withdrawn.** A wider question is not a reason to bring them back.
 - **Events are a serious option for ordered changes too.** In one of our tests they delivered every change as quickly as a live
   connection. The review did not raise this, and every data experiment should include it.
+
+## What the terminal experiment changed
+
+On 22 December 2026 we built a [terminal profile](profiles/terminal.md), a command-line host that uses it with any server, and the strongest versions we could with tools, tools with
+Events, and SSH. The [results](../../evidence/README.md#10-an-unfamiliar-terminal) went both ways.
+
+| Before | What we found | Now |
+| --- | --- | --- |
+| The command-line terminal had been removed because it worked with one server | With a shared profile the same idea works with any server that offers it | Restored, with no code for a server |
+| A terminal was the "clearest test of whether live data has value of its own" | It showed the value of an agreement. It did not show that `realtime` is needed: tools with Events performed the same | [Question 11](discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile) sets out both, and SSH |
+| We would drop data profiles if tools and Events did just as well | They do, but only after strangers agree on as much or more | The condition was not precise enough. The agreement and how it travels are now separate choices |
+| Our first profile relied on the network to slow a fast program | Ctrl-C took 850 ms. The Events version did better by saying what it had received | We copied that. It now takes 100 to 153 ms |
+| Handover was built for the browser only | Rules that a server applies alone failed, or never let the agent act | Control is part of the profile, and the recommendation in [question 9](discussion.md#9-should-mcp-define-a-common-way-to-hand-over-control) is firmer |
 
 ## Design changes
 

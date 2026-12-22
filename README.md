@@ -19,6 +19,7 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 .
 ├── packages/
 │   ├── ext-realtime/            # Experimental `io.modelcontextprotocol/realtime` SDK (server, client, app-bridge, react)
+│   ├── terminal-profile/        # Experiment: a terminal that any host can use, over realtime
 │   ├── video-feed/              # Shared by the three public video servers
 │   └── testing/                 # A host without a UI, for the media servers' tests
 ├── examples/
@@ -121,6 +122,13 @@ pnpm cli --url http://localhost:3102/mcp --source collab-canvas --send '{"type":
 pnpm cli --url http://localhost:3101/mcp --source security-cam-front-driveway --state-only --duration 4
 ```
 
+A source with the [terminal profile](proposals/realtime/profiles/terminal.md) becomes your terminal, on a server the CLI knows nothing about. Every key goes to the program there,
+until you press Ctrl-], which also lets the model type again. Type `terminal` to go back in.
+
+```bash
+pnpm cli --url http://localhost:3103/mcp --call pty_start --args '{"preset":"shell"}' --yes
+```
+
 While it runs, type `call <tool> {json}` to act, a JSON object to send an application message, `wait <seconds>` in a script, or `help` for the other commands. It never sends a microphone.
 
 ### Pair Debugging in Live Ops
@@ -129,7 +137,7 @@ Open **Live Interactive Terminal (PTY)** in the host and choose a preset. **Depl
 
 The terminal uses `python3` and Bash on macOS and Linux. It starts in a disposable workspace with its own home directory and a scoped environment. It accepts MCP connections from loopback and runs commands with the Live Ops server user's permissions.
 
-MCP clients can inspect and control an open terminal with `pty_get_screen`, `pty_send_input`, and `pty_send_signal`.
+MCP clients can inspect and control an open terminal with `pty_get_screen`, `pty_send_input`, and `pty_send_signal`. Once you type, they are refused until you press **Let the model type again**.
 
 ### Disco Studio
 The server owns the transport, four-bar progression, stems, effects and transition queue. Each listener synthesizes audio locally with Web Audio inside the `connect-src 'none'` app, so the source only carries musical state and beat pulses.
