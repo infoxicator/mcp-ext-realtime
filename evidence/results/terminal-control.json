@@ -1,0 +1,139 @@
+{
+  "ranAt": "2026-12-22",
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "report": [
+    {
+      "rule": "No rule",
+      "needs": "nothing",
+      "person": {
+        "tasks": 36,
+        "wrong": 36,
+        "wrongLongCommands": 12,
+        "wrongPairs": 12,
+        "wrongAnswers": 12
+      },
+      "agent": {
+        "commands": 216,
+        "wrong": 119,
+        "waitMs": {
+          "n": 216,
+          "min": 0,
+          "p50": 0,
+          "p95": 0,
+          "max": 0.1
+        },
+        "blockedAtTheEnd": 0
+      }
+    },
+    {
+      "rule": "Refuse for 1 s after a person's key",
+      "needs": "nothing: the server decides alone",
+      "person": {
+        "tasks": 36,
+        "wrong": 36,
+        "wrongLongCommands": 12,
+        "wrongPairs": 12,
+        "wrongAnswers": 12
+      },
+      "agent": {
+        "commands": 104,
+        "wrong": 36,
+        "waitMs": {
+          "n": 104,
+          "min": 0,
+          "p50": 1254.7,
+          "p95": 4268.4,
+          "max": 6769.1
+        },
+        "blockedAtTheEnd": 0
+      }
+    },
+    {
+      "rule": "Refuse for 5 s after a person's key",
+      "needs": "nothing: the server decides alone",
+      "person": {
+        "tasks": 36,
+        "wrong": 0,
+        "wrongLongCommands": 0,
+        "wrongPairs": 0,
+        "wrongAnswers": 0
+      },
+      "agent": {
+        "commands": 0,
+        "wrong": 0,
+        "waitMs": null,
+        "blockedAtTheEnd": 6
+      }
+    },
+    {
+      "rule": "Refuse unless the cursor is at an empty prompt",
+      "needs": "nothing: the server decides alone, but it must know the prompt",
+      "person": {
+        "tasks": 36,
+        "wrong": 12,
+        "wrongLongCommands": 0,
+        "wrongPairs": 12,
+        "wrongAnswers": 0
+      },
+      "agent": {
+        "commands": 82,
+        "wrong": 0,
+        "waitMs": {
+          "n": 82,
+          "min": 0,
+          "p50": 1001.9,
+          "p95": 8533.2,
+          "max": 9275.4
+        },
+        "blockedAtTheEnd": 0
+      }
+    },
+    {
+      "rule": "A key takes control, until the person hands it back",
+      "needs": "a message to hand control back, and the state that shows who has it",
+      "person": {
+        "tasks": 36,
+        "wrong": 0,
+        "wrongLongCommands": 0,
+        "wrongPairs": 0,
+        "wrongAnswers": 0
+      },
+      "agent": {
+        "commands": 48,
+        "wrong": 0,
+        "waitMs": {
+          "n": 48,
+          "min": 0,
+          "p50": 5508.3,
+          "p95": 9041.7,
+          "max": 9530.4
+        },
+        "blockedAtTheEnd": 0
+      }
+    },
+    {
+      "rule": "The same, but the person never hands it back",
+      "needs": "the same",
+      "person": {
+        "tasks": 36,
+        "wrong": 0,
+        "wrongLongCommands": 0,
+        "wrongPairs": 0,
+        "wrongAnswers": 0
+      },
+      "agent": {
+        "commands": 0,
+        "wrong": 0,
+        "waitMs": null,
+        "blockedAtTheEnd": 6
+      }
+    }
+  ]
+}

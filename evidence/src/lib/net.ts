@@ -4,7 +4,8 @@ import net from "node:net";
  * A TCP proxy between one test arm and its server. It counts every byte in both directions
  * (HTTP headers and WebSocket framing included), can add a fixed round-trip delay, and can cut the
  * link to simulate a lost connection. With a delay, a new connection first waits two round trips, as a
- * TCP and TLS 1.3 handshake would. It does not model bandwidth, jitter or packet loss.
+ * TCP and TLS 1.3 handshake would. With a download speed, a sender that is faster has to wait, after a queue of
+ * 50 ms. It does not model jitter or packet loss.
  */
 export class Link {
   bytesUp = 0;
@@ -14,9 +15,9 @@ export class Link {
   connections = 0;
   private readonly sockets = new Set<net.Socket>();
   private down = false;
-  private constructor(private readonly server: net.Server, readonly rttMs: number) {}
+  private constructor(private readonly server: net.Server, readonly rttMs: number, private readonly downBytesPerMs: number) {}
 
-  static async create(targetPort: number, rttMs = 0): Promise<Link> {
+  static async create(targetPort: number, rttMs = 0, downBytesPerMs = Infinity): Promise<Link> {
     let link!: Link;
     const server = net.createServer((client) => {
       if (link.down) return void client.destroy();
@@ -34,17 +35,39 @@ export class Link {
         link.bytesUp += n;
         if (/^(POST|GET|DELETE) \//.test(chunk.toString("latin1", 0, 8))) link.requests += 1;
       }, readyAt);
-      link.pipe(upstream, client, (n) => { link.bytesDown += n; });
+      link.pipe(upstream, client, (n) => { link.bytesDown += n; }, 0, link.downBytesPerMs);
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    link = new Link(server, rttMs);
+    link = new Link(server, rttMs, downBytesPerMs);
     return link;
   }
 
-  private pipe(from: net.Socket, to: net.Socket, count: (bytes: number, chunk: Buffer) => void, readyAt = 0): void {
-    const later = (work: () => void) => (this.rttMs ? setTimeout(work, Math.max(0, readyAt - performance.now()) + this.rttMs / 2) : work());
+  private pipe(
+    from: net.Socket, to: net.Socket, count: (bytes: number, chunk: Buffer) => void, readyAt = 0, bytesPerMs = Infinity,
+  ): void {
+    let freeAt = 0;
+    // One queue, because two timers with almost the same delay can fire in the wrong order.
+    const queue: Array<{ at: number; work: () => void }> = [];
+    const run = () => {
+      while (queue.length && queue[0]!.at <= performance.now()) queue.shift()!.work();
+      if (queue.length) setTimeout(run, Math.max(1, queue[0]!.at - performance.now()));
+    };
+    const later = (work: () => void) => {
+      const at = Math.max(readyAt, freeAt, performance.now()) + this.rttMs / 2;
+      if (!queue.length && at <= performance.now()) return work();
+      queue.push({ at, work });
+      if (queue.length === 1) setTimeout(run, at - performance.now());
+    };
     from.on("data", (chunk) => {
       count(chunk.length, chunk);
+      if (bytesPerMs !== Infinity) {
+        freeAt = Math.max(freeAt, performance.now()) + chunk.length / bytesPerMs;
+        const queued = freeAt - performance.now();
+        if (queued > 50) {
+          from.pause();
+          setTimeout(() => from.resume(), queued - 50);
+        }
+      }
       later(() => { if (!to.destroyed) to.write(chunk); });
     });
     from.on("end", () => later(() => to.end()));

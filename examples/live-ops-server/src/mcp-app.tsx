@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type FormEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
@@ -12,7 +12,8 @@ import {
   type ProcessOutput, type ProcessState, type TelemetryTick,
 } from "./ops-protocol.js";
 import { LiveTerminal } from "./live-terminal.js";
-import { PTY_SOURCE, type PtyMessage } from "./pty-protocol.js";
+import type { TerminalLink } from "@mcp-realtime/terminal-profile";
+import { PTY_SOURCE } from "./pty-protocol.js";
 import "./styles.css";
 
 const HISTORY_LENGTH = 121;
@@ -197,15 +198,14 @@ function LiveOps() {
   const [events, setEvents] = useState<OpsEvent[]>([]);
   const [notice, setNotice] = useState("");
   const [testingCsp, setTestingCsp] = useState(false);
-  const receivePty = useRef<((message: PtyMessage) => void) | null>(null);
+  const terminalApp = useRef(new Set<(payload: unknown) => void>());
+  const terminalBytes = useRef(new Set<(bytes: Uint8Array) => void>());
 
-  const { attached, state, ended, sendApp: send, runCspExfilTest, lastCspTest } = useRealtimeApp({
+  const { attached, state, ended, sendApp: send, sendBinary, runCspExfilTest, lastCspTest } = useRealtimeApp({
+    onBinary: (bytes) => terminalBytes.current.forEach((listener) => listener(bytes)),
     onApp(payload) {
+      terminalApp.current.forEach((listener) => listener(payload));
       if (!payload || typeof payload !== "object" || !("type" in payload)) return;
-      if (typeof payload.type === "string" && payload.type.startsWith("pty:")) {
-        receivePty.current?.(payload as PtyMessage);
-        return;
-      }
       const message = payload as OpsMessage;
       switch (message.type) {
         case "telemetry:tick":
@@ -234,6 +234,13 @@ function LiveOps() {
       }
     },
   });
+  const terminalLink = useMemo<TerminalLink>(() => {
+    const listen = <T,>(listeners: Set<T>) => (listener: T) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    };
+    return { sendApp: send, sendBinary, onApp: listen(terminalApp.current), onBinary: listen(terminalBytes.current) };
+  }, [send, sendBinary]);
   const error = ended && `Connection ended: ${ended}.`;
 
   const connected = state === "open";
@@ -277,7 +284,7 @@ function LiveOps() {
         </div>
       </header>
 
-      {terminalOnly ? <LiveTerminal connected={connected} receive={receivePty} send={send} error={error} /> : <>
+      {terminalOnly ? <LiveTerminal connected={connected} link={terminalLink} error={error} /> : <>
       {!processOnly && <section className="telemetry" aria-labelledby="telemetry-heading">
         <div className="section-heading">
           <h2 id="telemetry-heading">Live telemetry</h2>

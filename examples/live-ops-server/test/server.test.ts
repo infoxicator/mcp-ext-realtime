@@ -42,7 +42,7 @@ test("a model reads and answers its user's terminal, and nobody else sees it", a
   failed(await ada.call("pty_send_input", { runId: 1, data: "y\r" }), /Run 1 ended/);
 
   assert.doesNotMatch(await ben.read("live-ops://terminal/state"), /deploy/);
-  assert.deepEqual([bens.resource.texts.length, bens.observations.texts.length, bens.app.length], [1, 1, 1], "Ben gets no update about it");
+  assert.deepEqual([bens.resource.texts.length, bens.observations.texts.length, bens.app.length], [1, 1, 0], "Ben gets no update about it");
 });
 
 test("the terminal works with no realtime connection", async (t) => {

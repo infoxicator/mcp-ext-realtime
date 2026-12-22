@@ -1,0 +1,762 @@
+{
+  "ranAt": "2026-12-22",
+  "keys": 60,
+  "lines": 200000,
+  "lagWhileTyping": {
+    "p50Ms": 0.1,
+    "p99Ms": 2.8,
+    "maxMs": 29.7
+  },
+  "results": [
+    {
+      "design": "Tools only",
+      "agreed": [
+        "a tool to type, with positions",
+        "a tool that waits for output after a position",
+        "the size and exit fields"
+      ],
+      "program": "bash on a real terminal",
+      "typing": [
+        {
+          "rtt": 0,
+          "readyMs": 56,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 0.8,
+            "p50": 1.9,
+            "p95": 4.7,
+            "max": 25.4
+          },
+          "perKey": {
+            "bytesUp": 1303,
+            "bytesDown": 713,
+            "requests": 2
+          }
+        },
+        {
+          "rtt": 80,
+          "readyMs": 521,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 82.3,
+            "p50": 109.6,
+            "p95": 155.3,
+            "max": 161.1
+          },
+          "perKey": {
+            "bytesUp": 1195,
+            "bytesDown": 649,
+            "requests": 1.83
+          }
+        },
+        {
+          "rtt": 200,
+          "readyMs": 1224,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 201.4,
+            "p50": 303.3,
+            "p95": 397.4,
+            "max": 408
+          },
+          "perKey": {
+            "bytesUp": 892,
+            "bytesDown": 472,
+            "requests": 1.37
+          }
+        }
+      ],
+      "outage": {
+        "missing": 0,
+        "repeated": 0,
+        "redraws": 0,
+        "backMs": [
+          276,
+          268,
+          284,
+          277
+        ],
+        "keysThatArrived": 10
+      },
+      "output": {
+        "rtt": 80,
+        "bytesPerMs": 2500,
+        "complete": true,
+        "linesMs": 2461,
+        "bytesPerOutputByte": 1.34,
+        "ctrlCMs": {
+          "n": 3,
+          "min": 419.4,
+          "p50": 505,
+          "p95": 523.7,
+          "max": 523.7
+        }
+      }
+    },
+    {
+      "design": "Tools only",
+      "agreed": [
+        "a tool to type, with positions",
+        "a tool that waits for output after a position",
+        "the size and exit fields"
+      ],
+      "program": "simulated switch console",
+      "typing": [
+        {
+          "rtt": 0,
+          "readyMs": 24,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 0.7,
+            "p50": 1.5,
+            "p95": 2.9,
+            "max": 25.4
+          },
+          "perKey": {
+            "bytesUp": 1303,
+            "bytesDown": 713,
+            "requests": 2
+          }
+        },
+        {
+          "rtt": 80,
+          "readyMs": 529,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 81.8,
+            "p50": 109.7,
+            "p95": 154.7,
+            "max": 167.4
+          },
+          "perKey": {
+            "bytesUp": 1195,
+            "bytesDown": 649,
+            "requests": 1.83
+          }
+        },
+        {
+          "rtt": 200,
+          "readyMs": 1259,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 203.8,
+            "p50": 306.5,
+            "p95": 396.5,
+            "max": 406.1
+          },
+          "perKey": {
+            "bytesUp": 892,
+            "bytesDown": 472,
+            "requests": 1.37
+          }
+        }
+      ],
+      "outage": {
+        "missing": 0,
+        "repeated": 0,
+        "redraws": 0,
+        "backMs": [
+          271,
+          289,
+          269,
+          277
+        ],
+        "keysThatArrived": 10
+      },
+      "output": {
+        "rtt": 80,
+        "bytesPerMs": 2500,
+        "complete": true,
+        "linesMs": 2530,
+        "bytesPerOutputByte": 1.34,
+        "ctrlCMs": {
+          "n": 3,
+          "min": 148.8,
+          "p50": 204.9,
+          "p95": 249.3,
+          "max": 249.3
+        }
+      }
+    },
+    {
+      "design": "Tools and Events",
+      "agreed": [
+        "a tool to type, with positions",
+        "a tool for the output so far",
+        "the event's name and fields",
+        "how the host says what it received, so that output can wait",
+        "the size and exit fields"
+      ],
+      "program": "bash on a real terminal",
+      "typing": [
+        {
+          "rtt": 0,
+          "readyMs": 46,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 0.8,
+            "p50": 1.4,
+            "p95": 3.3,
+            "max": 18.7
+          },
+          "perKey": {
+            "bytesUp": 705,
+            "bytesDown": 662,
+            "requests": 1
+          }
+        },
+        {
+          "rtt": 80,
+          "readyMs": 695,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 81.9,
+            "p50": 83.7,
+            "p95": 89,
+            "max": 92
+          },
+          "perKey": {
+            "bytesUp": 705,
+            "bytesDown": 662,
+            "requests": 1
+          }
+        },
+        {
+          "rtt": 200,
+          "readyMs": 1636,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 201.2,
+            "p50": 203.1,
+            "p95": 205.7,
+            "max": 212.6
+          },
+          "perKey": {
+            "bytesUp": 705,
+            "bytesDown": 662,
+            "requests": 1
+          }
+        }
+      ],
+      "outage": {
+        "missing": 0,
+        "repeated": 0,
+        "redraws": 0,
+        "backMs": [
+          1267,
+          404,
+          2825,
+          3315
+        ],
+        "keysThatArrived": 10
+      },
+      "output": {
+        "rtt": 80,
+        "bytesPerMs": 2500,
+        "complete": true,
+        "linesMs": 1143,
+        "bytesPerOutputByte": 1.35,
+        "ctrlCMs": {
+          "n": 3,
+          "min": 171.2,
+          "p50": 193.5,
+          "p95": 212.1,
+          "max": 212.1
+        }
+      }
+    },
+    {
+      "design": "Tools and Events",
+      "agreed": [
+        "a tool to type, with positions",
+        "a tool for the output so far",
+        "the event's name and fields",
+        "how the host says what it received, so that output can wait",
+        "the size and exit fields"
+      ],
+      "program": "simulated switch console",
+      "typing": [
+        {
+          "rtt": 0,
+          "readyMs": 9,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 0.9,
+            "p50": 1.3,
+            "p95": 2,
+            "max": 7
+          },
+          "perKey": {
+            "bytesUp": 705,
+            "bytesDown": 662,
+            "requests": 1
+          }
+        },
+        {
+          "rtt": 80,
+          "readyMs": 708,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 81.5,
+            "p50": 83.3,
+            "p95": 88.9,
+            "max": 94.7
+          },
+          "perKey": {
+            "bytesUp": 705,
+            "bytesDown": 662,
+            "requests": 1
+          }
+        },
+        {
+          "rtt": 200,
+          "readyMs": 1614,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 201.5,
+            "p50": 203.1,
+            "p95": 204.7,
+            "max": 205.9
+          },
+          "perKey": {
+            "bytesUp": 705,
+            "bytesDown": 662,
+            "requests": 1
+          }
+        }
+      ],
+      "outage": {
+        "missing": 0,
+        "repeated": 0,
+        "redraws": 0,
+        "backMs": [
+          951,
+          425,
+          1976,
+          2406
+        ],
+        "keysThatArrived": 10
+      },
+      "output": {
+        "rtt": 80,
+        "bytesPerMs": 2500,
+        "complete": true,
+        "linesMs": 1062,
+        "bytesPerOutputByte": 1.34,
+        "ctrlCMs": {
+          "n": 3,
+          "min": 123.3,
+          "p50": 123.7,
+          "p95": 127.4,
+          "max": 127.4
+        }
+      }
+    },
+    {
+      "design": "Realtime with the terminal profile",
+      "agreed": [
+        "realtime itself",
+        "the terminal profile"
+      ],
+      "program": "bash on a real terminal",
+      "typing": [
+        {
+          "rtt": 0,
+          "readyMs": 41,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 0.3,
+            "p50": 0.7,
+            "p95": 1.5,
+            "max": 8.1
+          },
+          "perKey": {
+            "bytesUp": 7,
+            "bytesDown": 3,
+            "requests": 0
+          }
+        },
+        {
+          "rtt": 80,
+          "readyMs": 910,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 80.7,
+            "p50": 82.6,
+            "p95": 89.1,
+            "max": 99.2
+          },
+          "perKey": {
+            "bytesUp": 7,
+            "bytesDown": 3,
+            "requests": 0
+          }
+        },
+        {
+          "rtt": 200,
+          "readyMs": 2221,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 200.8,
+            "p50": 202.4,
+            "p95": 204.1,
+            "max": 206.9
+          },
+          "perKey": {
+            "bytesUp": 7,
+            "bytesDown": 3,
+            "requests": 0
+          }
+        }
+      ],
+      "outage": {
+        "missing": 0,
+        "repeated": 0,
+        "redraws": 0,
+        "backMs": [
+          605,
+          586,
+          595,
+          594
+        ],
+        "keysThatArrived": 0
+      },
+      "output": {
+        "rtt": 80,
+        "bytesPerMs": 2500,
+        "complete": true,
+        "linesMs": 802,
+        "bytesPerOutputByte": 1.04,
+        "ctrlCMs": {
+          "n": 3,
+          "min": 146.8,
+          "p50": 152.5,
+          "p95": 172.4,
+          "max": 172.4
+        }
+      }
+    },
+    {
+      "design": "Realtime with the terminal profile",
+      "agreed": [
+        "realtime itself",
+        "the terminal profile"
+      ],
+      "program": "simulated switch console",
+      "typing": [
+        {
+          "rtt": 0,
+          "readyMs": 15,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 0.1,
+            "p50": 0.4,
+            "p95": 4.1,
+            "max": 5.7
+          },
+          "perKey": {
+            "bytesUp": 7,
+            "bytesDown": 3,
+            "requests": 0
+          }
+        },
+        {
+          "rtt": 80,
+          "readyMs": 906,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 81,
+            "p50": 82.4,
+            "p95": 84.6,
+            "max": 90.1
+          },
+          "perKey": {
+            "bytesUp": 7,
+            "bytesDown": 3,
+            "requests": 0
+          }
+        },
+        {
+          "rtt": 200,
+          "readyMs": 2220,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 200.7,
+            "p50": 202.5,
+            "p95": 204.6,
+            "max": 210.3
+          },
+          "perKey": {
+            "bytesUp": 7,
+            "bytesDown": 3,
+            "requests": 0
+          }
+        }
+      ],
+      "outage": {
+        "missing": 0,
+        "repeated": 0,
+        "redraws": 0,
+        "backMs": [
+          595,
+          590,
+          604,
+          605
+        ],
+        "keysThatArrived": 0
+      },
+      "output": {
+        "rtt": 80,
+        "bytesPerMs": 2500,
+        "complete": true,
+        "linesMs": 710,
+        "bytesPerOutputByte": 1,
+        "ctrlCMs": {
+          "n": 3,
+          "min": 87.3,
+          "p50": 99.5,
+          "p95": 101.5,
+          "max": 101.5
+        }
+      }
+    },
+    {
+      "design": "SSH, with the address from a tool",
+      "agreed": [
+        "the fields of the address, the one-time password and the server's key"
+      ],
+      "program": "bash on a real terminal",
+      "typing": [
+        {
+          "rtt": 0,
+          "readyMs": 39,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 0.3,
+            "p50": 1,
+            "p95": 2.3,
+            "max": 8.8
+          },
+          "perKey": {
+            "bytesUp": 36,
+            "bytesDown": 36,
+            "requests": 0
+          }
+        },
+        {
+          "rtt": 80,
+          "readyMs": 1329,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 80.9,
+            "p50": 82.7,
+            "p95": 85.8,
+            "max": 92.3
+          },
+          "perKey": {
+            "bytesUp": 36,
+            "bytesDown": 36,
+            "requests": 0
+          }
+        },
+        {
+          "rtt": 200,
+          "readyMs": 3249,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 200.7,
+            "p50": 202.2,
+            "p95": 205.6,
+            "max": 209
+          },
+          "perKey": {
+            "bytesUp": 36,
+            "bytesDown": 36,
+            "requests": 0
+          }
+        }
+      ],
+      "outage": {
+        "missing": 0,
+        "repeated": 0,
+        "redraws": 1,
+        "backMs": [
+          1103,
+          1094,
+          1109,
+          1087
+        ],
+        "keysThatArrived": 0
+      },
+      "output": {
+        "rtt": 80,
+        "bytesPerMs": 2500,
+        "complete": true,
+        "linesMs": 1197,
+        "bytesPerOutputByte": 1.84,
+        "ctrlCMs": {
+          "n": 3,
+          "min": 832.3,
+          "p50": 918.8,
+          "p95": 1295.6,
+          "max": 1295.6
+        }
+      }
+    },
+    {
+      "design": "SSH, with the address from a tool",
+      "agreed": [
+        "the fields of the address, the one-time password and the server's key"
+      ],
+      "program": "simulated switch console",
+      "typing": [
+        {
+          "rtt": 0,
+          "readyMs": 29,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 0.2,
+            "p50": 0.9,
+            "p95": 2,
+            "max": 2.7
+          },
+          "perKey": {
+            "bytesUp": 36,
+            "bytesDown": 36,
+            "requests": 0
+          }
+        },
+        {
+          "rtt": 80,
+          "readyMs": 1322,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 80.8,
+            "p50": 83,
+            "p95": 85.8,
+            "max": 91.5
+          },
+          "perKey": {
+            "bytesUp": 36,
+            "bytesDown": 36,
+            "requests": 0
+          }
+        },
+        {
+          "rtt": 200,
+          "readyMs": 3225,
+          "resized": true,
+          "inOrder": true,
+          "exitCode": 7,
+          "echo": {
+            "n": 60,
+            "min": 200.8,
+            "p50": 202.3,
+            "p95": 205.7,
+            "max": 209
+          },
+          "perKey": {
+            "bytesUp": 36,
+            "bytesDown": 36,
+            "requests": 0
+          }
+        }
+      ],
+      "outage": {
+        "missing": 0,
+        "repeated": 0,
+        "redraws": 1,
+        "backMs": [
+          1103,
+          1125,
+          1098,
+          1110
+        ],
+        "keysThatArrived": 0
+      },
+      "output": {
+        "rtt": 80,
+        "bytesPerMs": 2500,
+        "complete": true,
+        "linesMs": 682,
+        "bytesPerOutputByte": 1,
+        "ctrlCMs": {
+          "n": 3,
+          "min": 909.2,
+          "p50": 1306.7,
+          "p95": 1436,
+          "max": 1436
+        }
+      }
+    }
+  ]
+}

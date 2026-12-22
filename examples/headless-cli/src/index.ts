@@ -16,19 +16,24 @@
  * --delay <ms>     With --compare: simulate a network round trip on both sides: 0, 80 or 200
  *
  * While it runs, each line of input is a command. Type "help" for a list.
+ *
+ * A source that offers the terminal profile becomes this terminal: every key goes to the program there, until Ctrl-].
  */
 
 import {
   connectSource, createRealtimeClientExtension, followState, getRealtimeReference, listSources, type LiveState, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
 import { REALTIME_EXTENSION_ID, type Observation, type RealtimeProfile, type RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
+import { isTerminal, TerminalView } from "@mcp-realtime/terminal-profile";
 import { DELAYS, offeredWays, otherWay, StateComparison, type StateWay } from "@mcp-realtime/state-compare";
 import { Client, StreamableHTTPClientTransport, type CallToolResult } from "@modelcontextprotocol/client";
 import readline from "node:readline";
+import { PassThrough } from "node:stream";
 import { parseArgs } from "node:util";
 import { RTCPeerConnection, useOPUS, useVP8 } from "werift";
 import WebSocket from "ws";
 import { reportComparison, watchComparison } from "./compare";
+import { PersonsTerminal } from "./terminal";
 
 const HELP = `Commands:
   sources               List the sources
@@ -38,6 +43,8 @@ const HELP = `Commands:
   reopen                Open the last source again
   close                 Close the connection
   {...}                 Send a JSON object to the source as the user's view would
+  terminal              Go back into the terminal of the open source
+  type "<text>"         Type in it from a script: a JSON string, so "\\r" is Enter
   wait <seconds>        Wait before the next command, for scripts
   quit`;
 
@@ -89,14 +96,24 @@ class Session {
   private live?: { way: StateWay; state: LiveState };
   private comparison?: StateComparison;
   private stats?: ReturnType<typeof setInterval>;
-  readonly input = readline.createInterface({ input: process.stdin });
+  private terminal?: PersonsTerminal;
+  /** The same terminal for a script: printed as it comes. */
+  private transcript?: TerminalView;
+  private readonly lines = new PassThrough();
+  readonly input = readline.createInterface({ input: this.lines });
   private answer?: (line: string) => void;
 
   constructor(
     private readonly client: Client,
     private readonly supported: boolean,
     private readonly options: { profile?: RealtimeProfile; state: StateWay; yes: boolean; url: string; compare: boolean; delay: number; onEnded: () => void },
-  ) {}
+  ) {
+    process.stdin.on("data", (bytes: Buffer) => {
+      if (this.terminal?.active) this.terminal.input(bytes);
+      else this.lines.write(bytes);
+    });
+    process.stdin.on("end", () => this.lines.end());
+  }
 
   get isOpen(): boolean {
     return this.connection !== undefined || this.live !== undefined;
@@ -149,15 +166,17 @@ class Session {
   private async connect(source: RealtimeSource, params?: Record<string, unknown>) {
     await this.close();
     const media: Media = { video: { packets: 0, bytes: 0 }, audio: { packets: 0, bytes: 0 } };
-    const connection = this.connection = await connectSource(this.client, source, {
+    const connect = () => connectSource(this.client, source, {
       params, profile: this.options.profile, WebSocket: WebSocket as never, createPeer: (config) => createPeer(config, media),
     });
+    const connection = this.connection = await connect();
     this.last = { sourceId: source.id, params };
     log(`Connected! connectionId=${connection.connectionId}`);
     if (source.media?.some(({ direction }) => direction === "host-to-server")) {
       log("This source also accepts audio or video from you. This client sends none.");
     }
 
+    if (isTerminal(source) && process.stdin.isTTY && process.stdout.isTTY && !this.options.compare) return this.enterTerminal(source, connection, connect);
     connection.onStateChange(() => {
       if (this.connection !== connection) return;
       this.forget();
@@ -167,12 +186,34 @@ class Session {
     if (this.options.compare) return this.compare(source, connection);
     const from = connection.profile === "webrtc" ? "← (DataChannel)" : "←";
     connection.onApp((payload) => log(from, JSON.stringify(payload)));
-    connection.onBinary((bytes) => log(from, `[binary frame: ${bytes.byteLength} bytes]`));
+    if (isTerminal(source)) this.transcript = new TerminalView(connection, { onOutput: (bytes) => process.stdout.write(bytes) });
+    else connection.onBinary((bytes) => log(from, `[binary frame: ${bytes.byteLength} bytes]`));
     await this.follow(source, connection);
     if (source.media?.length) this.stats = setInterval(() => {
       const { video, audio } = media;
       log(`VP8 RTP packets=${video.packets}, bytes=${video.bytes}; Opus RTP packets=${audio.packets}, bytes=${audio.bytes}`);
     }, 1000);
+  }
+
+  private enterTerminal(source: RealtimeSource, first: RealtimeConnection, connect: () => Promise<RealtimeConnection>) {
+    const watch = (connection: RealtimeConnection) => {
+      this.connection = connection;
+      connection.onStateChange(() => {
+        if (this.connection !== connection) return;
+        const gone = () => {
+          if (this.connection !== connection) return;
+          this.forget();
+          log(connection.ended ? `The server ended ${connection.connectionId}: ${connection.ended}.` : `Lost ${connection.connectionId}.`);
+          this.options.onEnded();
+        };
+        if (connection.ended) gone();
+        else void terminal.recover().then((recovered) => { if (!recovered) gone(); });
+      });
+      return connection;
+    };
+    const terminal = this.terminal = new PersonsTerminal(watch(first), {
+      title: source.title, reconnect: async () => watch(await connect()), onLeave: (why) => console.log(why),
+    });
   }
 
   private async compare(source: RealtimeSource, connection: RealtimeConnection) {
@@ -241,6 +282,9 @@ class Session {
       this.comparison = undefined;
     }
     clearInterval(this.stats);
+    this.terminal?.stop();
+    this.terminal = undefined;
+    this.transcript = undefined;
     this.connection = undefined;
     const { live } = this;
     this.live = undefined;
@@ -277,6 +321,8 @@ class Session {
     else if (verb === "open" && name) await this.open(name, json(rest));
     else if (verb === "reopen" && this.last) await this.open(this.last.sourceId, this.last.params);
     else if (verb === "close") await this.close();
+    else if (verb === "terminal" && this.terminal) this.terminal.enter();
+    else if (verb === "type" && this.transcript) this.transcript.type(JSON.parse(text.slice(4)) as string);
     else if (verb) console.log(HELP);
     return true;
   }

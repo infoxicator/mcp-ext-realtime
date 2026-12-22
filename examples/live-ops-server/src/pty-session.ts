@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { displayName, RecentChanges, type Actor } from "@mcp-realtime/demo-state";
 import type { RealtimeServerConnection, RealtimeSourceHandlers } from "@mcp-realtime/ext-realtime/server";
+import { SharedTerminal } from "@mcp-realtime/terminal-profile/server";
 import { ptyDemos } from "./pty-demos.js";
 import { ptyCommandSchema, type PtyCommand, type PtyMessage, type PtyPreset, type PtyState } from "./pty-protocol.js";
 import { TerminalScreen } from "./pty-text.js";
@@ -14,7 +15,6 @@ import { TerminalScreen } from "./pty-text.js";
 type TerminalSize = Pick<PtyState, "cols" | "rows">;
 type Signal = Extract<PtyCommand, { type: "pty:signal" }>["signal"];
 type Alert = Extract<PtyMessage, { type: "pty:alert" }>;
-type Output = Extract<PtyMessage, { type: "pty:output" }>;
 
 interface Bridge {
   child: ChildProcessWithoutNullStreams;
@@ -35,17 +35,30 @@ class PtySession {
   };
   private readonly connections = new Map<string, RealtimeServerConnection>();
   private readonly changes: RecentChanges;
+  /** What any host shows and types in. */
+  private readonly shared = new SharedTerminal({
+    write: (bytes) => {
+      this.send({ type: "input", data: Buffer.from(bytes).toString("base64") });
+      // Not what was typed: it can be a password, which the program does not show either.
+      this.used({ caller: this.caller, via: "live view" }, "typed in the terminal", "typed");
+    },
+    resize: ({ cols, rows }) => {
+      if (this.state.running) this.send({ type: "resize", cols, rows });
+      this.terminal.resize({ cols, rows });
+      this.setState({ cols, rows });
+    },
+  }, {
+    onChange: () => this.onChange(),
+    onError: (connection, { message }) => connection.sendApp({ type: "pty:error", message } satisfies PtyMessage),
+  });
   private terminal = new TerminalScreen(this.state);
   private alerts = new Map<Alert["kind"], { key: string; ts: number }>();
-  private recentOutput: Output[] = [];
-  private recentBytes = 0;
   private bridge: Bridge | undefined;
   /** Starts and stops run one after another. */
   private queue: Promise<void> = Promise.resolve();
   private disposed = false;
   private startedFromLiveView = false;
   private cwd: string | undefined;
-  private seq = 0;
   private outputAt = 0;
   private idle: ReturnType<typeof setTimeout> | undefined;
 
@@ -56,11 +69,11 @@ class PtySession {
   attach(connection: RealtimeServerConnection): void {
     this.connections.set(connection.connectionId, connection);
     clearTimeout(this.idle);
-    connection.sendApp(this.state);
   }
 
-  async detach(connectionId: string): Promise<void> {
-    this.connections.delete(connectionId);
+  async detach(connection: RealtimeServerConnection): Promise<void> {
+    this.connections.delete(connection.connectionId);
+    this.shared.detach(connection);
     if (this.connections.size) return;
     // A person who closes their terminal expects it to end. A model's terminal has no window to close.
     if (this.startedFromLiveView) await this.halt();
@@ -75,6 +88,7 @@ class PtySession {
     const lines = this.terminal.text(40, 4_000).split("\n").map((line) => `  | ${line.slice(0, 300)}`);
     return [
       `Your terminal, run ${runId}: ${preset}, ${running ? "running" : exitCode === null ? "starting" : `ended with exit code ${exitCode}`}.`,
+      ...(this.shared.state.control === "person" ? ["A person has control of it, so your input is refused until they hand it back."] : []),
       "Its screen:", ...lines,
       "",
       this.changes.describe(),
@@ -86,7 +100,7 @@ class PtySession {
     this.keepAwhile();
     await this.terminal.flush();
     const { runId, preset, running, exitCode, pid, cols, rows, cwd } = this.state;
-    return { runId, preset, running, exitCode, pid, cols, rows, cwd, screen: this.terminal.text() };
+    return { runId, preset, running, exitCode, pid, cols, rows, cwd, control: this.shared.state.control, screen: this.terminal.text() };
   }
 
   /** Waits until the program has answered: it wrote something and is quiet, it ended, or it keeps writing. */
@@ -100,33 +114,22 @@ class PtySession {
     }
   }
 
-  async handle(connection: RealtimeServerConnection, command: PtyCommand): Promise<void> {
-    const actor: Actor = { caller: this.caller, via: "live view" };
-    switch (command.type) {
-      case "pty:start":
-        await this.start(actor, command.preset ?? "shell", command);
-        break;
-      case "pty:restart":
-        await this.start(actor, this.state.preset);
-        break;
-      case "pty:input": {
-        const { data, encoding } = command;
-        const bytes = Buffer.from(data, encoding ?? "utf8");
-        if (encoding && (bytes.length === 0 || bytes.toString("base64") !== data)) throw new Error("Invalid base64 terminal input.");
-        this.input(actor, bytes);
-        break;
-      }
-      case "pty:signal":
-        this.signal(actor, command.signal);
-        break;
-      case "pty:resize":
-        this.resize(command);
-        break;
-      case "pty:sync":
-        connection.sendApp(this.state);
-        for (const output of this.recentOutput) connection.sendApp(output);
-        break;
+  async receive(connection: RealtimeServerConnection, payload: unknown): Promise<void> {
+    if (this.shared.receive(connection, payload)) {
+      // This server's own view also shows which program runs.
+      if ((payload as { type: string }).type === "terminal/attach") connection.sendApp(this.state);
+      return;
     }
+    const command = ptyCommandSchema.safeParse(payload).data;
+    if (!command) throw new Error("Unknown PTY command or invalid fields.");
+    const actor: Actor = { caller: this.caller, via: "live view" };
+    if (command.type === "pty:start") await this.start(actor, command.preset ?? "shell", command);
+    else if (command.type === "pty:restart") await this.start(actor, this.state.preset);
+    else this.signal(actor, command.signal);
+  }
+
+  receiveBytes(connection: RealtimeServerConnection, bytes: Uint8Array): void {
+    this.shared.receiveBytes(connection, bytes);
   }
 
   start(actor: Actor, preset: PtyPreset, size: TerminalSize = this.state): Promise<void> {
@@ -143,12 +146,13 @@ class PtySession {
     });
   }
 
-  /** A tool passes the run it saw. The person may have started another program since. */
+  /** A tool passes the run it saw. The person may have started another program since, or be using this one. */
   requireRun(runId: number): void {
     const { runId: now, running, exitCode, preset } = this.state;
     if (!now) throw new Error("Your terminal has not been started. Use pty_start.");
     if (runId !== now) throw new Error(`Run ${runId} is over. Your terminal is at run ${now}, ${preset}.`);
     if (!running) throw new Error(`Run ${now} ended with exit code ${exitCode}.`);
+    this.shared.requireAgent();
   }
 
   private requireIdle(): void {
@@ -167,7 +171,6 @@ class PtySession {
 
   input(actor: Actor, bytes: Buffer): void {
     this.send({ type: "input", data: bytes.toString("base64") });
-    // Not what was typed: it can be a password, which the program does not show either.
     this.used(actor, "typed in the terminal", "typed");
   }
 
@@ -218,10 +221,7 @@ class PtySession {
   }
 
   private publish(message: PtyMessage): void {
-    for (const connection of this.connections.values()) {
-      if (connection.bufferedAmount > 1024 * 1024) void connection.end("source_ended");
-      else connection.sendApp(message);
-    }
+    for (const connection of this.connections.values()) connection.sendApp(message);
   }
 
   private setState(patch: Partial<PtyState>): void {
@@ -239,13 +239,6 @@ class PtySession {
     stdin.write(JSON.stringify(command) + "\n");
   }
 
-  private resize({ cols, rows }: TerminalSize): void {
-    if (this.state.cols === cols && this.state.rows === rows) return;
-    if (this.state.running) this.send({ type: "resize", cols, rows });
-    this.terminal.resize({ cols, rows });
-    this.setState({ cols, rows });
-  }
-
   private async stopBridge(): Promise<void> {
     const bridge = this.bridge;
     if (!bridge) return;
@@ -257,8 +250,7 @@ class PtySession {
   private async launch(size: TerminalSize, preset: PtyState["preset"]): Promise<void> {
     this.terminal = new TerminalScreen(size);
     this.alerts.clear();
-    this.recentOutput = [];
-    this.recentBytes = 0;
+    this.shared.resize(size);
     this.setState({ ...size, preset, runId: this.state.runId + 1, pid: null, exitCode: null, lastActor: null });
 
     if (!this.cwd) {
@@ -292,6 +284,7 @@ class PtySession {
         await this.terminal.flush();
         this.bridge = undefined;
         this.setState({ running: false, exitCode: exitCode ?? code });
+        this.shared.ended(this.state.exitCode);
         started?.();
         resolve();
       });
@@ -313,7 +306,8 @@ class PtySession {
         pending = pending.subarray(size + 5);
         if (kind === 1) {
           this.setState({ running: true, pid: Number(frame), cwd: this.cwd! });
-          if ((this.state.cols !== cols || this.state.rows !== rows)) {
+          this.shared.started();
+          if (this.state.cols !== cols || this.state.rows !== rows) {
             this.send({ type: "resize", cols: this.state.cols, rows: this.state.rows });
           }
           started?.();
@@ -327,9 +321,9 @@ class PtySession {
           error(frame.toString("utf8"));
         }
       }
-      if (this.terminal.backlog > 1024 * 1024 && !child.stdout.isPaused()) {
+      if ((this.shared.busy || this.terminal.backlog > 1024 * 1024) && !child.stdout.isPaused()) {
         child.stdout.pause();
-        void this.terminal.flush().then(() => child.stdout.resume());
+        void Promise.all([this.shared.drained(), this.terminal.flush()]).then(() => child.stdout.resume());
       }
     });
     await ready;
@@ -337,18 +331,7 @@ class PtySession {
 
   private output(data: string, raw: Buffer): void {
     this.outputAt = Date.now();
-    const output: Output = {
-      type: "pty:output", data, seq: ++this.seq, ts: Date.now(),
-      bytes: raw.equals(Buffer.from(data)) ? undefined : raw.toString("base64"),
-    };
-    const cost = (data.length + (output.bytes?.length ?? 0)) * 2 + 96;
-    this.recentBytes += cost;
-    this.recentOutput.push(output);
-    while (this.recentBytes > 128 * 1024 && this.recentOutput.length > 1) {
-      const oldest = this.recentOutput.shift()!;
-      this.recentBytes -= (oldest.data.length + (oldest.bytes?.length ?? 0)) * 2 + 96;
-    }
-    this.publish(output);
+    this.shared.output(raw);
     const terminal = this.terminal;
     terminal.write(data, () => {
       this.detectAlerts(terminal.atCursor());
@@ -398,15 +381,14 @@ export class PtySessionManager {
     describeState: ({ caller }) => [{ type: "text", text: this.describe(caller) }],
     onConnect: (connection) => this.of(connection.caller).attach(connection),
     onApp: async (connection, payload) => {
-      const decoded = ptyCommandSchema.safeParse(payload);
       try {
-        if (!decoded.success) throw new Error("Unknown PTY command or invalid fields.");
-        await this.of(connection.caller).handle(connection, decoded.data);
+        await this.of(connection.caller).receive(connection, payload);
       } catch (error) {
         connection.sendApp({ type: "pty:error", message: error instanceof Error ? error.message : String(error) } satisfies PtyMessage);
       }
     },
-    onClose: ({ caller, connectionId }) => this.sessions.get(caller)?.detach(connectionId),
+    onBinary: (connection, bytes) => this.of(connection.caller).receiveBytes(connection, bytes),
+    onClose: (connection) => this.sessions.get(connection.caller)?.detach(connection),
   };
 
   async close(): Promise<void> {

@@ -12,6 +12,7 @@
   "dependencies": {
     "@mcp-realtime/ext-realtime": "workspace:*",
     "@mcp-realtime/state-compare": "workspace:*",
+    "@mcp-realtime/terminal-profile": "workspace:*",
     "@modelcontextprotocol/client": "^2.6.0",
     "werift": "^0.22.0",
     "ws": "^8.18.3",

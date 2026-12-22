@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { act, done, opened, type Actor } from "@mcp-realtime/demo-state";
+import { withRealtimeReference } from "@mcp-realtime/ext-realtime/protocol";
 import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
+import { TERMINAL } from "@mcp-realtime/terminal-profile";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, type AuthInfo } from "@modelcontextprotocol/server";
 import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
@@ -49,7 +51,7 @@ export function createOpsServer() {
     (crossing) => void crossed.emit({ data: crossing }),
   );
 
-  registry.registerSource({ ...terminalSource, ...live }, terminals.handlers);
+  registry.registerSource({ ...terminalSource, ...live, interactions: [TERMINAL] }, terminals.handlers);
   registry.registerSource({ ...reactorSource, ...live }, {
     ...engine.handlers, describeState: () => [{ type: "text", text: engine.describeReactor() }],
   });
@@ -112,7 +114,7 @@ export function createOpsServer() {
       const { actor, terminal } = terminalOf(http?.authInfo);
       await terminal.start(actor, preset);
       await terminal.settle(1_500);
-      return screen(terminal, "Started. ");
+      return withRealtimeReference({ _meta: {}, ...await screen(terminal, "Started. ") }, { sourceId: PTY_SOURCE });
     }));
 
     server.registerTool("pty_get_screen", {

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
+import { TerminalView, type TerminalLink, type TerminalState } from "@mcp-realtime/terminal-profile";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { CircleStop, RotateCcw, Terminal as TerminalIcon } from "lucide-react";
-import type { PtyCommand, PtyMessage, PtyPreset, PtyState } from "./pty-protocol.js";
+import { ptyMessageSchema, type PtyCommand, type PtyPreset, type PtyState } from "./pty-protocol.js";
 import "@xterm/xterm/css/xterm.css";
 
 const presets = [
@@ -12,17 +13,17 @@ const presets = [
   ["live-metrics", "ANSI Monitor"],
 ] as const satisfies readonly (readonly [PtyPreset, string])[];
 
-export function LiveTerminal({ connected, receive, send, error }: {
+export function LiveTerminal({ connected, link, error }: {
   connected: boolean;
-  receive: RefObject<((message: PtyMessage) => void) | null>;
-  send: (command: PtyCommand) => void;
+  link: TerminalLink;
   error?: string;
 }) {
   const view = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal>(null);
-  const open = useRef(false);
+  const session = useRef<TerminalView>(null);
   const fitTerminal = useRef<() => void>(() => {});
   const [state, setState] = useState<PtyState | null>(null);
+  const [shared, setShared] = useState<TerminalState | null>(null);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -36,26 +37,9 @@ export function LiveTerminal({ connected, receive, send, error }: {
     tty.loadAddon(fit);
     tty.open(element);
     terminal.current = tty;
-    const encoder = new TextEncoder();
-    let runId = 0;
-    let seq = 0;
-    let running = false;
-
-    const input = (data: string, encoding?: "base64") => {
-      if (!open.current || !running) return;
-      for (let offset = 0; offset < data.length;) {
-        let end = offset + 16_384;
-        const last = data.charCodeAt(end - 1);
-        if (last >= 0xd800 && last <= 0xdbff) end--;
-        send({ type: "pty:input", data: data.slice(offset, end), encoding });
-        offset = end;
-      }
-    };
-    tty.onData((data) => input(data));
-    tty.onBinary((data) => input(btoa(data), "base64"));
-    tty.onResize(({ cols, rows }) => {
-      if (open.current && running) send({ type: "pty:resize", cols, rows });
-    });
+    tty.onData((data) => session.current?.type(data));
+    tty.onBinary((data) => session.current?.type(Uint8Array.from(data, (char) => char.charCodeAt(0))));
+    tty.onResize((size) => session.current?.resize(size));
     const refit = () => {
       const size = fit.proposeDimensions();
       if (size) tty.resize(Math.min(500, size.cols), Math.min(200, size.rows));
@@ -65,42 +49,46 @@ export function LiveTerminal({ connected, receive, send, error }: {
     observer.observe(element);
     refit();
 
-    receive.current = (message) => {
-      if (message.type === "pty:state") {
-        if (runId !== message.runId) {
-          runId = message.runId;
-          tty.write("\x1bc");
-          setNotice("");
-        }
-        const justStarted = !running && message.running;
-        running = message.running;
-        tty.options.disableStdin = !open.current || !running;
-        setState(message);
-        if (justStarted && open.current && (tty.cols !== message.cols || tty.rows !== message.rows)) {
-          send({ type: "pty:resize", cols: tty.cols, rows: tty.rows });
-        }
-      } else if (message.type === "pty:output" && message.seq > seq) {
-        seq = message.seq;
-        tty.write(message.bytes === undefined
-          ? encoder.encode(message.data)
-          : Uint8Array.from(atob(message.bytes), (char) => char.charCodeAt(0)));
-      } else if (message.type === "pty:alert" || message.type === "pty:error") {
-        setNotice(message.message);
-      }
-    };
     return () => {
-      receive.current = null;
       observer.disconnect();
       tty.dispose();
       terminal.current = null;
     };
-  }, [receive, send]);
+  }, []);
 
+  // The bytes, size and control follow the terminal profile, as for any host. The rest is this server's own.
+  const position = useRef<number>(undefined);
   useEffect(() => {
-    open.current = connected;
-    if (connected) send({ type: "pty:sync" });
-    else if (terminal.current) terminal.current.options.disableStdin = true;
-  }, [connected, send]);
+    const tty = terminal.current;
+    if (!connected || !tty) return;
+    const view = session.current = new TerminalView(link, {
+      onOutput: (bytes) => tty.write(bytes),
+      onMissing: () => tty.write("\x1bc"),
+      onState(state) {
+        tty.options.disableStdin = !state.running;
+        setShared(state);
+      },
+    }, position.current);
+    view.resize(tty);
+    let runId = 0;
+    const stop = link.onApp((payload) => {
+      const message = ptyMessageSchema.safeParse(payload).data;
+      if (message?.type === "pty:state") {
+        if (runId !== message.runId) setNotice("");
+        runId = message.runId;
+        setState(message);
+      } else if (message) setNotice(message.message);
+    });
+    return () => {
+      position.current = view.position;
+      session.current = null;
+      view.stop();
+      stop();
+      tty.options.disableStdin = true;
+    };
+  }, [connected, link]);
+
+  const send = (command: PtyCommand) => link.sendApp(command);
 
   function launch(preset?: PtyPreset) {
     const tty = terminal.current;
@@ -146,6 +134,12 @@ export function LiveTerminal({ connected, receive, send, error }: {
             <button type="button" disabled={!connected || !state?.runId} onClick={() => launch()}>
               <RotateCcw size={15} aria-hidden="true" />Restart
             </button>
+          </div>
+          <div className="pty-actions">
+            <button type="button" disabled={!connected || !shared?.running} onClick={() => {
+              session.current?.setControl(shared?.control === "person" ? "shared" : "person");
+              terminal.current?.focus();
+            }}>{shared?.control === "person" ? "Let the model type again" : "Keep the model out"}</button>
           </div>
           <div className="pty-actors" aria-label="Last terminal input">
             <span>Last input</span>

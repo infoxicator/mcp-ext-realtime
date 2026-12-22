@@ -8,6 +8,7 @@ import { test } from "node:test";
 import {
   createRealtimeClientExtension, connectSource, listSources, openSource, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
+import { TerminalView } from "@mcp-realtime/terminal-profile";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { PTY_SOURCE, ptyMessageSchema, type PtyMessage, type PtyState } from "../src/pty-protocol.js";
 
@@ -35,16 +36,32 @@ function processExists(pid: number) {
 function collect(session: RealtimeConnection) {
   let messages: PtyMessage[] = [];
   let transcript = "";
+  const decoder = new TextDecoder();
   let wake: (() => void) | undefined;
+  let onChunk: ((bytes: Uint8Array) => void) | undefined;
+  const view = new TerminalView(session, {
+    onOutput(bytes) {
+      transcript += decoder.decode(bytes, { stream: true });
+      onChunk?.(bytes);
+    },
+  });
   session.onApp((payload) => {
-    const message = ptyMessageSchema.parse(payload);
+    const message = ptyMessageSchema.safeParse(payload).data;
+    if (!message) return;
     messages.push(message);
-    if (message.type === "pty:output") {
-      transcript += message.data;
-    }
     wake?.();
   });
   return {
+    view,
+    chunk: (value: string) => new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${JSON.stringify(value)}`)), 4_000);
+      onChunk = (bytes) => {
+        if (Buffer.from(bytes).toString("latin1") !== value) return;
+        clearTimeout(timer);
+        onChunk = undefined;
+        resolve();
+      };
+    }),
     clear() {
       messages = [];
       transcript = "";
@@ -135,7 +152,7 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
     session.sendApp({ type: "pty:start", cols: 86, rows: 26, preset });
     return events.next("pty:state", (state) => state.running);
   };
-  const input = (data: string) => session.sendApp({ type: "pty:input", data });
+  const input = (data: string | Uint8Array) => events.view.type(data);
   const waitOutput = (pattern: string | RegExp) => events.output(pattern);
 
   const shell = await start();
@@ -145,7 +162,7 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   input("test -t 0 && test -t 1 && printf '\\033[32mREAL_ANSI\\033[0m\\n'\r");
   await waitOutput("\x1b[32mREAL_ANSI\x1b[0m");
 
-  session.sendApp({ type: "pty:resize", cols: 102, rows: 31 });
+  events.view.resize({ cols: 102, rows: 31 });
   await events.next("pty:state", (state) => state.cols === 102 && state.rows === 31);
   input("stty size\r");
   await waitOutput("31 102");
@@ -157,16 +174,18 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   for (let i = 0; i < 30; i++) {
     const char = String.fromCharCode(65 + i % 26);
     const started = performance.now();
+    const echoed = events.chunk(char);
     input(char);
-    await events.next("pty:output", ({ data }) => data === char);
+    await echoed;
     latencies.push(performance.now() - started);
   }
   latencies.sort((a, b) => a - b);
   const median = latencies[14];
   t.diagnostic(`30 raw WS → PTY → WS keystrokes: median ${median.toFixed(2)} ms, p95 ${latencies[28].toFixed(2)} ms`);
   assert.ok(median < 10, `Expected a sub-10 ms median, got ${median.toFixed(2)} ms`);
-  session.sendApp({ type: "pty:input", data: "/w==", encoding: "base64" });
-  await events.next("pty:output", (message) => message.bytes === "/w==");
+  const raw = events.chunk("\xff");
+  input(new Uint8Array([0xff]));
+  await raw;
 
   session.sendApp({ type: "pty:signal", signal: "SIGINT" });
   await waitOutput("live-ops:");
@@ -203,7 +222,7 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
 
   await start("live-metrics");
   await waitOutput("Live system metrics");
-  session.sendApp({ type: "pty:resize", cols: 80, rows: 25 });
+  events.view.resize({ cols: 80, rows: 25 });
   await waitOutput("80×25");
   await waitOutput("Live system metrics"); // Another frame has been drawn over the resized one.
   const monitor = await client.callTool({ name: "pty_get_screen", arguments: {} });
@@ -223,7 +242,7 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   const cliClosed = once(cli, "close");
   t.after(() => { cli.kill("SIGTERM"); });
   await until(() => cliOutput().includes("Deploy to staging?"), "headless CLI prompt");
-  cli.stdin.write(`${JSON.stringify({ type: "pty:input", data: "n\r" })}\n`);
+  cli.stdin.write(`type ${JSON.stringify("n\r")}\n`);
   await until(() => cliOutput().includes("Deployment cancelled."), "headless CLI input");
   assert.equal((await cliClosed)[0], 0, cliOutput());
 

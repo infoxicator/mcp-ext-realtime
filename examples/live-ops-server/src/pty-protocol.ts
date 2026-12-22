@@ -15,14 +15,14 @@ export const ptySizeFields = {
 
 export const ptyInputSchema = z.string().min(1).max(16_384);
 
-/** What the live view sends. A model uses the terminal with tools, so its actions have a result. */
+/**
+ * What this server's own view sends besides the terminal profile, which has the keys, output, size and control.
+ * A model uses the terminal with tools, so its actions have a result.
+ */
 export const ptyCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pty:start"), ...ptySizeFields, preset: ptyPresetSchema.optional() }),
-  z.object({ type: z.literal("pty:input"), data: ptyInputSchema, encoding: z.literal("base64").optional() }),
-  z.object({ type: z.literal("pty:resize"), ...ptySizeFields }),
   z.object({ type: z.literal("pty:signal"), signal: ptySignalSchema }),
   z.object({ type: z.literal("pty:restart") }),
-  z.object({ type: z.literal("pty:sync") }),
 ]);
 
 const ptyStateSchema = z.object({
@@ -39,13 +39,6 @@ const ptyStateSchema = z.object({
 
 export const ptyMessageSchema = z.discriminatedUnion("type", [
   ptyStateSchema,
-  z.object({
-    type: z.literal("pty:output"),
-    data: z.string(),
-    bytes: z.string().optional().describe("Base64 PTY bytes when data cannot represent this chunk losslessly."),
-    seq: z.number(),
-    ts: z.number(),
-  }),
   z.object({
     type: z.literal("pty:alert"),
     kind: z.enum(["prompt", "error", "runaway"]),

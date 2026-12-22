@@ -42,6 +42,11 @@ export const RealtimeSourceSchema = z.object({
   profiles: z.array(RealtimeProfileSchema).min(1),
   media: z.array(RealtimeMediaSchema).optional(),
   data: z.array(z.enum(["observations", "app"])).optional(),
+  /**
+   * Experiment: ways a host can take part that both sides know, such as "terminal". Each defines its own messages.
+   * A host that knows none can still use the rest of the source.
+   */
+  interactions: z.array(z.string()).optional(),
   /** URI of a resource with the current state, for the model. Hosts can subscribe to it with `followState`. */
   stateResource: z.url().optional(),
   /** Needed before the host creates its offer. */
