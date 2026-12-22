@@ -65,3 +65,12 @@ test("the scored run passes a stand-in that reads the video, and fails one that 
   assert.equal(blind.passed, false);
   assert.equal(blind.checks.controlSawNothing, true);
 });
+
+test("a slow link lowers the video rate, and one late frame does not", async () => {
+  const { Ladder } = await import("../src/netlab/adapt.js");
+  const ladder = new Ladder(6, 3);
+  for (let k = 0; k < 10; k += 1) ladder.seen(k === 5 ? 900 : 40, k * 100);
+  assert.equal(ladder.level, 3);
+  for (let k = 10; k < 30; k += 1) ladder.seen(400, k * 100);
+  assert.ok(ladder.level < 3);
+});
