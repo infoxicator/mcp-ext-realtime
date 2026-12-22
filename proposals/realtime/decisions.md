@@ -11,6 +11,7 @@ choices are in [discussion.md](discussion.md).
   [problem statement](history/02-problem-statement.md),
   [audio and video only draft](history/03-audio-video-only-draft.md)
 - **Earlier prototype:** commit `8ce7010`, the last one that used `channels`
+- **What was removed or replaced in the code:** [prototype-changes.md](prototype-changes.md)
 
 ## How the direction changed
 
@@ -54,6 +55,8 @@ choices are in [discussion.md](discussion.md).
 | Snapshots miss what happens between them | A tool can return recent history. At the same image rate, realtime missed exactly the same events. |
 | Results come back only after the user stops speaking | Not when audio is sent to a tool in short chunks. |
 | Fast-changing state needs a live connection | A subscription cost one extra round trip, and an Event carrying the state was as fast. |
+| An address cannot negotiate WebRTC | A fixed one cannot. An address that is created by reading a resource, and works once, can. |
+| The gap is a missing ability | It is mostly a missing agreement. Tools can carry live audio, but no host can tell that they should. |
 | A live connection suits alerts | It lost an alert raised while disconnected in 5 of 5 runs. Events recovered it every time. |
 | Shared documents and whiteboards are main examples | [Pi Roam](research/pi-roam.md) runs them without telling the agent about each change. They can often work with tools, subscriptions and an App. |
 
@@ -63,7 +66,8 @@ The group may see these differently. Those marked with a question number are ope
 
 | Idea | Why we do not recommend it |
 | --- | --- |
-| A URL such as `camera://host:9999` with no open request (question 3) | It cannot carry the WebRTC exchange or short-lived access. A URI may still be a good way to name a source. |
+| A fixed URL such as `camera://host:9999` with no open request (question 3) | It cannot carry the WebRTC exchange or short-lived access. A URI may still be a good way to name a source. |
+| A fresh address from reading a resource (question 3) | It works, and adds no method. It carries media one way and no input, so a shared browser needs more. It is the strongest alternative if the first version only covers one-way media. |
 | `realtime/refresh` | Opening again is simpler. We would add it only if the gap proves to be a problem. |
 | Separate extensions for media and data | A shared browser needs both, and the two would define the same steps twice. |
 | Presence, roles or merge rules in the protocol | The server holds the shared state, and each app needs different rules. |

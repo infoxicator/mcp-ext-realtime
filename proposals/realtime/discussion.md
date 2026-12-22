@@ -11,11 +11,12 @@ there are two serious options, the prototype keeps both working so that people c
 | --- | --- | --- | --- |
 | 1 | How should a model follow live state? | A subscribed resource | Medium |
 | 2 | WebRTC only, or WebSocket too? | WebRTC only at first | Low |
-| 3 | Do we need new methods, or only an agreed address? | New methods for remote WebRTC | Low, still testing |
+| 3 | Do we need new methods, or only an agreed address? | New methods, if one connection must carry media and input | Low |
 | 4 | How does a host find a source? | A reference in a tool result, plus one way to list | Medium |
 | 5 | Should the model act through tools or over the connection? | Tools | High |
 | 6 | Should the first version include the user's microphone and camera? | Yes, with separate consent | Medium |
 | 7 | Where does this work belong? | The group's decision | None |
+| 8 | How should private moments in shared video be handled? | A signal that asks the host to pause the model's view | Low, not built |
 
 Measurements are from the [evidence](../../evidence/README.md), which also lists its limits.
 
@@ -26,7 +27,7 @@ document, or which page a remote browser is on.
 
 | Option | For | Against |
 | --- | --- | --- |
-| **A. Resource subscription.** A source names a resource that holds its current state. The host subscribes and reads it. | Already in MCP. Works with no App, no live connection and no media. | One more round trip and one request for each update. A second path beside the media. |
+| **A. Resource subscription.** A source names a resource that holds its current state. The host subscribes and reads it. | Already in MCP. Works with no App, no live connection and no media. | One more round trip and one request for each update. A second path beside the media. State that depends on how the source was opened, such as which camera, needs its own address. With several server instances, change notices have to reach the one the host is subscribed to. |
 | **B. Observations.** The server sends the current state on the live connection. | One connection for media, input and state. No extra request. The host can stop everything in one place. | A new message type for something MCP can already do. The same state is still needed elsewhere for hosts without the extension. |
 | **C. Events that carry the state.** | As fast as B. Recovers what was missed while disconnected. | No agreed payload that any host can give to a model. Events are still experimental in the SDK. |
 
@@ -59,15 +60,21 @@ that way.
 
 | Option | For | Against |
 | --- | --- | --- |
-| **A. `realtime/open`** | Exchanges the WebRTC offer and answer, checks access each time, and gives a deadline. | New methods to implement. |
-| **B. A standard address** in a tool result or resource, such as `camera://host:9999`. | Very little to add. Good for local devices with a fixed format. | Cannot negotiate WebRTC. Access must be handled some other way, or the address holds a secret. |
-| **C. An ordinary tool with agreed fields** for the offer and answer. | No new methods. Uses existing approval and authorization. | The host has to recognize a special tool, and the model could call it. In effect a method with another name. |
+| **A. `realtime/open`** | One connection for media in both directions, live state and a person's input. Checks access each time and gives a deadline. | New methods to implement. |
+| **B. A fixed address,** such as `camera://host:9999`. | Very little to add. Good for local devices with a fixed format. | Cannot negotiate WebRTC. In our test, a stranger with a copy of the address got the video. |
+| **C. A fresh address from reading a resource.** The host reads the resource, gets an address that works once, and sends its WebRTC offer there. | No new MCP method. Uses [WHIP](https://www.rfc-editor.org/rfc/rfc9725.html), a published standard for sending media, and [WHEP](https://datatracker.ietf.org/doc/draft-ietf-wish-whep/), a draft for receiving it. | Each connection carries media one way, and there is no channel for a person's input. The read has a side effect and must not be cached. |
+| **D. An ordinary tool with agreed fields** for the offer and answer. | No new methods. Uses existing approval and authorization. | The host has to recognize a special tool, and the model could call it. In effect a method with another name. |
 
-**What we measured.** One request and one response were enough to connect in local tests. We are now testing how
-much a host needs to be told in each case.
+**What we measured.** We gave one general host two differently written servers for each design, and it had only what the
+servers advertise. With tools alone it could not use continuous video or a microphone on either server. With A, B, C or D it
+could use both. For pictures, a subscribed resource was enough.
 
-**Recommendation:** A for remote WebRTC. **We would choose B or C** if a host can use them with a server it has
-never seen, without the weaknesses above.
+So the gap is a **missing agreement** between hosts and servers, more than a missing ability. Any of the four can
+fill it, and even C needs a small extension: a way to mark a resource as a live source.
+
+**Recommendation:** A, because our main examples need more than one-way media. A person using a shared browser sends
+input, and a conversation goes both ways. **We would choose C** if a first version only covers watching or listening in one
+direction. It adds the least to MCP and reuses more existing work.
 
 ## 4. How does a host find a source?
 
@@ -105,8 +112,8 @@ model needs to act many times a second.
 | **B. Not yet** | A smaller first version with less privacy risk. | Leaves out transcription and spoken conversation with a server. |
 
 **What we measured.** Results reached the user in about 60 ms with a live connection, and in 195 ms with audio
-sent to a tool in 250 ms chunks. So a tool can do this. What is missing is a standard way for a host to know that it
-should.
+sent to a tool in 250 ms chunks. So a tool can do this. What is missing is a standard way for a host to know which tool
+wants the microphone, in what format, and that it should ask the user first.
 
 **Recommendation:** A, with consent that is separate from opening the source.
 
@@ -119,3 +126,19 @@ should.
 | **C. An experimental extension outside a group's roadmap** | Quick to start and easy to stop. | Less review, and easier to ignore. |
 
 We have no recommendation. We would like Transports to help frame it, whichever option is chosen.
+
+## 8. How should private moments in shared video be handled?
+
+When a person takes over a shared browser to sign in, the model may still receive the video.
+
+| Option | For | Against |
+| --- | --- | --- |
+| **A. The user pauses the model's view** in the host | Needs nothing in the protocol. The user is in control. | People forget. The host does not know that a moment is private. |
+| **B. The server signals a private moment,** and the host stops passing media to the model until it ends | Automatic. The person still sees the video. | A new message. The server has to trust the host to act on it. |
+| **C. The server sends a separate, redacted stream** for the model | The server enforces it. | More work and bandwidth. The server has to know what to hide. |
+
+**What we saw.** The prototype keeps what a person types out of the text state, and tests check this. The video still
+shows it: an email address typed at sign-in is readable. Nothing in the current design lets a server ask the host to
+pause the model's view.
+
+**Recommendation:** B, with A always available. **We would choose C** where the server cannot trust the host.

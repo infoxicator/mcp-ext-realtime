@@ -4,7 +4,7 @@
 - **Author:** Ruben Casas ([@infoxicator](https://github.com/infoxicator))
 - **Related:** [Tool Streaming Brief (PR #43)](https://github.com/modelcontextprotocol/transports-wg/pull/43), [Pluggable Transports (SEP-2598)](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2598), [Sessionless MCP (PR #25)](https://github.com/modelcontextprotocol/transports-wg/pull/25)
 - **Prototype:** [mcp-realtime-channels-poc](https://github.com/infoxicator/mcp-realtime-channels-poc)
-- **More:** [questions for the group](discussion.md), [evidence](../../evidence/README.md), [decisions and earlier versions](decisions.md)
+- **More:** [questions for the group](discussion.md), [evidence](../../evidence/README.md), [decisions and earlier versions](decisions.md), [prototype changes](prototype-changes.md)
 
 ## Summary
 
@@ -64,7 +64,12 @@ subscriptions, Events, and an MCP App with its own connection to the server.
 | Model follows live state with no App | Resource subscription, then a read, or an Event | **Yes,** including fast changes. |
 | Host controls what an App streams | None. The App's connection is private to it. | **No.** The host cannot show, pause, record or stop it. |
 
-The rows that are not "Yes" are the main case for the extension. For live state, our tests
+The rows that are not "Yes" are the main case for the extension. In those rows, what is missing is mostly an
+**agreement**, not an ability. When we gave a general host servers it had never seen, it could not use live video or a
+microphone through tools alone, because nothing told it which tool to use or how. It could use both once a design
+defined that, and more than one design worked ([question 3](discussion.md#3-do-we-need-new-methods-or-only-an-agreed-address)).
+
+For live state, our tests
 suggest that existing features may be enough. We would like the group to check that
 conclusion, because it affects how much the extension should cover.
 
@@ -258,10 +263,15 @@ be a real problem.
 For naming a source, yes. A resource URI may be better than a new list method, and we would
 like the group's view.
 
-For connecting, an address is enough only when the endpoint is already reachable, the format
+For connecting, a **fixed** address is enough only when the endpoint is already reachable, the format
 is fixed, and access is handled elsewhere. WebRTC needs an offer from the host before the
-server can answer. Remote servers need to authorize each connection, and a URL with a
-long-lived credential in it is easy to leak. `realtime/open` provides that exchange.
+server can answer, and anyone with a copy of a fixed address can use it.
+
+A **fresh** address avoids both problems. Reading the resource returns an address that works once, and
+the host sends its WebRTC offer there. This is how WHIP and WHEP work, it needs no new MCP method, and it
+worked in our tests. Its limit is that each connection carries media one way, with no channel for a
+person's input. `realtime/open` puts media, state and input on one connection.
+[Question 3](discussion.md#3-do-we-need-new-methods-or-only-an-agreed-address) compares them.
 
 ### Is audio and video separate from the general case?
 
@@ -332,29 +342,35 @@ changing core.
 - Hosts need consent before connecting, and a visible indication while anything is received or
   sent. Sending a user's microphone or camera to a server needs separate, explicit consent.
 - WebRTC can reveal network addresses. Hosts should be able to require a relay.
+- Shared video can show what a person types, such as an email address at sign-in, even when the text
+  state leaves it out. The current design has no way to pause only the model's view
+  ([question 8](discussion.md#8-how-should-private-moments-in-shared-video-be-handled)).
 - Media and observations are untrusted input. Text on screen, speech or an observation can
   carry a prompt injection, and must not authorize a tool call.
 
 ## Evidence so far
 
-The first prototype has ten example servers, a browser host and a command-line client. All of it
-comes from one author, so it shows feasibility, not interoperability. It is being updated to
-match this document.
+The prototype has eleven example servers, a browser host and a command-line client. All of it
+comes from one author, so it shows feasibility, not interoperability. The host has no code for any
+particular server, and has a view that compares both ways to follow live state side by side.
 
 | Question | Result |
 | --- | --- |
-| Can one client open different video sources with the same code? | **Yes, locally.** The command-line client received video from all five video servers. |
+| Can one client open different sources with the same code? | **Yes, locally.** The command-line client received media from all six video and audio servers. |
+| Can a host use a server it has never seen? | **Yes,** in a test with a server written only for that test. |
 | Does it work without an MCP App? | **Yes.** The same client has no UI. |
 | Is one request and response enough to connect WebRTC? | **Yes** in these tests, with ICE candidates in the offer and answer. |
-| Are message schemas enough for a model to follow live state? | **No.** The host needed separate code for each source. Observations fix this, but so does a subscribed resource. |
-| Can the server run as several instances? | **Not without routing or shared state.** |
+| Are message schemas enough for a model to follow live state? | **No.** The first version needed separate code for each source. Observations fix this, but so does a subscribed resource. |
+| Can the server run as several instances? | **Only with shared state or routing.** With shared storage, a second instance accepted the first one's ticket and closed its connection. |
+| Does access end when it should? | **Yes** in tests, for both connection types. |
 | Can a live model watch a remote MCP feed? | **Built, not yet covered by a repeatable test.** |
 | Is it better for live state with no media? | **No.** A subscription cost one more round trip. An Event was as fast. |
 | Is it better for alerts? | **No.** Events also recovered an alert raised while disconnected. |
 | Is it better for video? | **Not shown.** It is faster and uses less data above about three images a second, but we have not shown that a model benefits. |
 | Is it better for listening to a user? | **Faster, not essential.** About 60 ms, against 195 ms for 250 ms chunks sent to a tool. |
 | Does it hold up better on a poor network? | **Not yet measured** |
-| Audio in either direction, stdio, enforced expiry, OAuth | Not built or not tested |
+| Does audio work in both directions? | **Yes** in tests with generated sound. Not tried with a real microphone. |
+| stdio, a full OAuth login, a TURN relay | Not tested |
 | Independent host or server | None yet |
 
 ## Prior work
@@ -387,11 +403,12 @@ measured and what we recommend.
 5. Should the model act through tools or over the connection?
 6. Should the first version include the user's microphone and camera?
 7. Where does this work belong?
+8. How should private moments in shared video be handled?
 
 ## Next steps
 
 1. Discuss the questions above with the group, and finish testing media on poor networks.
-2. Finish the prototype with both options working, and test it with audio, stdio and several instances.
+2. Test with a real live model, a real microphone, stdio and a TURN relay.
 3. Find a second, independent host or server and test them together.
 4. Agree on an owner and an experimental repository.
 5. Use the results to decide whether to write an Extensions Track SEP.
