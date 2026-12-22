@@ -1,10 +1,11 @@
 import { RealtimeAppRelay } from "@mcp-realtime/ext-realtime/app-bridge";
 import type { RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
-import type { RealtimeProfile, RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
+import type { ObservationContent, RealtimeProfile, RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
 import {
   AppBridge,
   PostMessageTransport,
   type McpUiSandboxProxyReadyNotification,
+  type McpUiToolResultNotification,
 } from "@modelcontextprotocol/ext-apps/app-bridge";
 import {
   Activity,
@@ -26,10 +27,11 @@ import {
   X,
 } from "lucide-react";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/client";
 import {
   findUiUriForTool,
   invokeServerTool,
-  openHostSource,
+  onlyAppUri,
   probeAndConnectServer,
   readAppUiResource,
   type ConnectedServer,
@@ -49,6 +51,9 @@ import { mergeModelFeed, ModelFeed } from "./ModelFeed";
 import { McpInspector, type CspProofState, type ToolResult } from "./McpInspector";
 import { activeModelLabel, modelLabels, ModelSettings, providerModelPresets } from "./ModelSettings";
 import { Popover } from "./Popover";
+import { ConsentDialog } from "./ConsentDialog";
+import { LiveBar } from "./LiveBar";
+import { SourceController, type ConsentRequest, type SourceState } from "./sources";
 
 const PROXY_READY_METHOD: McpUiSandboxProxyReadyNotification["method"] =
   "ui/notifications/sandbox-proxy-ready";
@@ -62,6 +67,18 @@ const initialCspProof: CspProofState = {
 };
 
 type View = "chat" | "mcp-client";
+interface ActiveApp {
+  ui: UiResourcePayload;
+  server: ConnectedServer;
+  title?: string;
+  /** Missing when the user opened a source by hand. */
+  call?: { args: Record<string, unknown>; result: CallToolResult };
+}
+
+async function getMicrophone(): Promise<MediaStreamTrack> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("It needs HTTPS or localhost.");
+  return (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0];
+}
 
 export function App() {
   const [view, setView] = useState<View>("chat");
@@ -83,13 +100,18 @@ export function App() {
   const [customUrlInput, setCustomUrlInput] = useState("");
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const [activeSession, setActiveSession] = useState<RealtimeConnection | null>(null);
-  const [activeDescriptor, setActiveDescriptor] = useState<RealtimeSource | null>(null);
-  const [sourceState, setSourceState] = useState<string>("idle");
+  const [live, setLive] = useState<SourceState>({ status: "idle" });
+  const activeSession = live.status === "open" ? live.connection : null;
+  const [consent, setConsent] = useState<{ request: ConsentRequest; answer: (agreed: boolean) => void } | null>(null);
+  const [observation, setObservation] = useState<{ session: RealtimeConnection; content: ObservationContent[] } | null>(null);
+  const [appDataFrom, setAppDataFrom] = useState<RealtimeConnection | null>(null);
+  const [sharing, setSharing] = useState(true);
+  const [soundOn, setSoundOn] = useState(true);
   const [sourceStats, setSourceStats] = useState({ messagesIn: 0, messagesOut: 0 });
-  const [activeApp, setActiveApp] = useState<{ ui: UiResourcePayload; server: ConnectedServer; title?: string } | null>(null);
+  const [activeApp, setActiveApp] = useState<ActiveApp | null>(null);
   const activeAppUi = activeApp?.ui;
   const [iframeKey, setIframeKey] = useState(0);
+  const [appReady, setAppReady] = useState(false);
 
   const [wireLogs, setWireLogs] = useState<WireLogEntry[]>([]);
   const [cspProof, setCspProof] = useState(initialCspProof);
@@ -118,8 +140,10 @@ export function App() {
   const callLocked = callInProgress || callState === "ending";
   const [callSeconds, setCallSeconds] = useState(0);
   const [callHasVideo, setCallHasVideo] = useState(false);
-  const [sourceVideo, setSourceVideo] = useState<{ session: RealtimeConnection; stream: MediaStream } | null>(null);
-  const activeVideoStream = sourceVideo && sourceVideo.session === activeSession ? sourceVideo.stream : null;
+  const [sourceMedia, setSourceMedia] = useState<{ session: RealtimeConnection; stream: MediaStream; video: boolean; audio: boolean } | null>(null);
+  const activeStream = sourceMedia && sourceMedia.session === activeSession ? sourceMedia : null;
+  const activeVideoStream = activeStream?.video ? activeStream.stream : null;
+  const activeAudioStream = activeStream?.audio ? activeStream.stream : null;
   const [envProviders, setEnvProviders] = useState({
     openaiConfigured: false,
     anthropicConfigured: false,
@@ -127,31 +151,69 @@ export function App() {
   });
   const mode = modelModes[provider];
   const serverKeyReady = mode.provider ? envProviders[`${mode.provider}Configured`] : false;
-  const [autoReact, setAutoReact] = useState(true);
+  const [autoReact, setAutoReact] = useState(false);
   const [modelStatus, setModelStatus] = useState("Ready");
   const [modelFeed, setModelFeed] = useState<ModelFeedEntry[]>([]);
   const [promptInput, setPromptInput] = useState("");
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const appBridgeRef = useRef<AppBridge | null>(null);
-  const sourceRelayRef = useRef<RealtimeAppRelay | null>(null);
 
   const serversRef = useRef<ConnectedServer[]>([]);
-  const currentSourceRef = useRef<{ session: RealtimeConnection; server: ConnectedServer; unsubscribe: () => void } | null>(null);
-  const sourceRequestRef = useRef(0);
-  const openSourceRef = useRef<(
-    server: ConnectedServer,
-    descriptor: RealtimeSource,
-    profile: RealtimeProfile,
-    params: Record<string, unknown>,
-    signal?: AbortSignal,
-  ) => Promise<RealtimeConnection>>(null);
-
+  const activeAppRef = useRef<ActiveApp | null>(null);
+  const attachedRef = useRef<RealtimeConnection | null>(null);
   const appendWireLog = useCallback((entry: WireLogEntry) => {
     setWireLogs((prev) => [entry, ...prev].slice(0, 80));
   }, []);
 
+  const showNotice = useCallback((error: unknown) => {
+    if (error instanceof DOMException && error.name === "AbortError") return;
+    const text = error instanceof Error ? error.message : String(error);
+    setModelFeed((prev) => [...prev, { id: crypto.randomUUID(), timestamp: Date.now(), role: "system", provider: "mock-astra", text }]);
+  }, []);
+
   const modelBridgeRef = useRef<LiveModelBridge | null>(null);
+  const sourcesRef = useRef<SourceController | null>(null);
+  if (!sourcesRef.current) {
+    sourcesRef.current = new SourceController({
+      consent: (request, signal) => new Promise((resolve, reject) => {
+        const finish = () => {
+          signal.removeEventListener("abort", onAbort);
+          setConsent(null);
+        };
+        const onAbort = () => { finish(); reject(signal.reason); };
+        signal.addEventListener("abort", onAbort, { once: true });
+        setConsent({ request, answer: (agreed) => {
+          finish();
+          if (agreed && request.kind === "connect") setSharing(true);
+          resolve(agreed);
+        } });
+      }),
+      getMicrophone,
+      onNotice: showNotice,
+      onChange: (state) => {
+        setLive(state);
+        const bridge = modelBridgeRef.current;
+        if (state.status === "open") {
+          if (state.connection !== attachedRef.current) bridge?.attach(state);
+          attachedRef.current = state.connection;
+        } else {
+          attachedRef.current = null;
+          bridge?.detach(state.status === "ended" ? state.reason : "");
+        }
+        if (state.status === "connecting") return;
+        appendWireLog({
+          id: crypto.randomUUID(), timestamp: Date.now(), serverName: state.status === "idle" ? "host" : state.server.name,
+          method: state.status === "open" ? `realtime/open (${state.source.id})` : `connection ${state.status === "ended" ? "ended" : "closed"}`,
+          direction: state.status === "open" && state.connection.profile === "webrtc" ? "realtime-webrtc" : "realtime-ws",
+          summary: state.status === "open"
+            ? `The host owns ${state.connection.connectionId} over ${state.connection.profile}${state.sendingMicrophone ? " and sends the microphone" : ""}`
+            : state.status === "ended" ? state.reason : "Nothing is received or sent",
+        });
+      },
+    });
+  }
+  const handleToolResultRef = useRef<((server: ConnectedServer, tool: Tool, args: Record<string, unknown>, result: CallToolResult, signal?: AbortSignal) => Promise<string | undefined>)>(null);
   if (!modelBridgeRef.current) {
     modelBridgeRef.current = new LiveModelBridge({
       onEntry: (entry) => setModelFeed((prev) => mergeModelFeed(prev, entry)),
@@ -164,11 +226,8 @@ export function App() {
       },
       onCallVideoChange: setCallHasVideo,
       getServers: () => serversRef.current,
-      callTool: (server, name, args) => invokeServerTool(server, name, args, appendWireLog),
-      openSource: (server, descriptor, profile, params, signal) => {
-        if (!openSourceRef.current) throw new Error("Host source controller is unavailable.");
-        return openSourceRef.current(server, descriptor, profile, params, signal);
-      },
+      callTool: ({ server, tool }, args) => invokeServerTool(server, tool.name, args, "model", appendWireLog),
+      onToolResult: async ({ server, tool }, args, result, signal) => handleToolResultRef.current?.(server, tool, args, result, signal),
     });
   }
 
@@ -184,17 +243,19 @@ export function App() {
     modelBridgeRef.current?.activateLive();
   }, [provider, enableMic, serverKeyReady]);
 
-  useEffect(() => () => {
-    sourceRequestRef.current += 1;
-    modelBridgeRef.current?.clearChat();
-    modelBridgeRef.current?.detachSession();
-    const current = currentSourceRef.current;
-    if (current) {
-      current.unsubscribe();
-      void current.session.close();
-      currentSourceRef.current = null;
-    }
+  useEffect(() => {
+    const leave = () => {
+      modelBridgeRef.current?.clearChat();
+      void sourcesRef.current?.close();
+    };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
   }, []);
+
+  useEffect(() => modelBridgeRef.current?.setSharing(sharing), [sharing]);
 
   const refreshServers = useCallback(
     async (urls: string[]) => {
@@ -203,6 +264,7 @@ export function App() {
         const results = await Promise.all(urls.map((u) => probeAndConnectServer(u, appendWireLog)));
         serversRef.current = results;
         setServers(results);
+        modelBridgeRef.current?.updateTools();
         setSelectedServerUrl((curr) => {
           if (curr && results.some((r) => r.url === curr)) return curr;
           return results.find((r) => r.status === "online")?.url ?? results[0]?.url ?? "";
@@ -260,23 +322,37 @@ export function App() {
 
   useEffect(() => {
     if (!activeSession) return;
-    let track: MediaStreamTrack | undefined;
-    const clear = () => setSourceVideo((video) => video?.session === activeSession ? null : video);
-    const unsubscribeMedia = activeSession.onMediaStream((stream) => {
-      track?.removeEventListener("ended", clear);
-      track = stream.getVideoTracks().find((candidate) => candidate.readyState === "live");
-      if (!track) return clear();
-      track.addEventListener("ended", clear, { once: true });
-      setSourceVideo({ session: activeSession, stream });
-    });
-    const unsubscribeState = activeSession.onStateChange((state) => {
-      if (state === "closed") clear();
-    });
+    let tracks: MediaStreamTrack[] = [];
+    const update = () => {
+      const stream = activeSession.mediaStream;
+      for (const track of tracks) track.removeEventListener("ended", update);
+      tracks = stream?.getTracks().filter(({ readyState }) => readyState === "live") ?? [];
+      for (const track of tracks) track.addEventListener("ended", update);
+      setSourceMedia(stream && {
+        session: activeSession, stream,
+        video: tracks.some(({ kind }) => kind === "video"), audio: tracks.some(({ kind }) => kind === "audio"),
+      });
+    };
+    const removeMedia = activeSession.onMediaStream(update);
+    const showObservation = () => {
+      if (activeSession.observation) setObservation({ session: activeSession, content: activeSession.observation.content });
+    };
+    const removeObservation = activeSession.onObservation(showObservation);
+    showObservation();
+    // Only that it arrives. The content is between the server and its App.
+    const showAppData = () => setAppDataFrom(activeSession);
+    const removeApp = activeSession.onApp(showAppData);
+    const removeBinary = activeSession.onBinary(showAppData);
+    if (activeSession.getStats().messagesIn > (activeSession.observation ? 1 : 0)) showAppData();
     return () => {
-      track?.removeEventListener("ended", clear);
-      unsubscribeMedia();
-      unsubscribeState();
-      clear();
+      for (const track of tracks) track.removeEventListener("ended", update);
+      removeMedia();
+      removeObservation();
+      removeApp();
+      removeBinary();
+      setAppDataFrom(null);
+      setSourceMedia(null);
+      setObservation(null);
     };
   }, [activeSession]);
 
@@ -287,10 +363,17 @@ export function App() {
     return () => { video.srcObject = null; };
   }, [activeVideoStream]);
 
-  // Mount official SEP-1865 AppBridge + RealtimeAppRelay whenever activeAppUi or activeSession changes
+  const bindAudio = useCallback((audio: HTMLAudioElement | null) => {
+    if (!audio) return;
+    audio.srcObject = activeAudioStream;
+    if (activeAudioStream) void audio.play().catch(() => setSoundOn(false));
+    return () => { audio.srcObject = null; };
+  }, [activeAudioStream]);
+
+  // Mount the official SEP-1865 AppBridge
   useLayoutEffect(() => {
     if (!activeApp?.server.client) return;
-    const { ui, server } = activeApp;
+    const { ui, server, call } = activeApp;
     const client = server.client;
     if (!client) return;
     const iframe = iframeRef.current;
@@ -300,8 +383,7 @@ export function App() {
 
     const cleanup = () => {
       disposed = true;
-      sourceRelayRef.current?.dispose();
-      sourceRelayRef.current = null;
+      setAppReady(false);
       appBridgeRef.current?.close().catch(() => {});
       appBridgeRef.current = null;
     };
@@ -320,10 +402,22 @@ export function App() {
         { openLinks: {}, serverTools: {}, logging: {} },
       );
       appBridgeRef.current = bridge;
+      if (call) {
+        bridge.oninitialized = () => {
+          void bridge.sendToolInput({ arguments: call.args });
+          void bridge.sendToolResult(call.result as McpUiToolResultNotification["params"]);
+        };
+      }
 
       const transport = new PostMessageTransport(iframe.contentWindow, iframe.contentWindow);
       await bridge.connect(transport);
       if (disposed) return;
+      // The bridge forwards an App's requests to its server. A result can refer to a source here too.
+      bridge.oncalltool = async ({ name, arguments: args = {} }) => {
+        const result = await invokeServerTool(server, name, args, "app", appendWireLog);
+        void sourcesRef.current?.follow(server, result).catch(showNotice);
+        return result;
+      };
 
       // Push single-file MCP App HTML into the double-sandboxed inner iframe
       iframe.contentWindow.postMessage(
@@ -339,28 +433,7 @@ export function App() {
         sandboxOrigin,
       );
 
-      // Attach Host-Owned Connection Relay to the same iframe!
-      if (activeSession) {
-        sourceRelayRef.current?.dispose();
-        sourceRelayRef.current = new RealtimeAppRelay({
-          targetWindow: iframe.contentWindow,
-          targetOrigin: sandboxOrigin,
-          connection: activeSession,
-          videoFps: 24,
-          onAppSend: (payload) => {
-            modelBridgeRef.current?.notifyHumanSourceAction(payload);
-          },
-          onCspTestResult: (res) => {
-            setCspProof({
-              tested: true,
-              blocked: res.blocked,
-              fetchBlocked: res.fetchBlocked,
-              wsBlocked: res.wsBlocked,
-              detail: res.detail,
-            });
-          },
-        });
-      }
+      setAppReady(true);
     };
 
     window.addEventListener("message", onProxyReady);
@@ -368,157 +441,90 @@ export function App() {
       window.removeEventListener("message", onProxyReady);
       cleanup();
     };
-  }, [activeApp, activeSession, iframeKey, sandboxOrigin]);
+  }, [activeApp, appendWireLog, iframeKey, sandboxOrigin, showNotice]);
 
-  const closeCurrentSource = useCallback(async () => {
-    sourceRelayRef.current?.dispose();
-    sourceRelayRef.current = null;
-    modelBridgeRef.current?.detachSession();
-    const current = currentSourceRef.current;
-    currentSourceRef.current = null;
-    setActiveSession(null);
-    setActiveDescriptor(null);
-    setActiveApp(null);
-    setSourceStats({ messagesIn: 0, messagesOut: 0 });
-    setCspProof(initialCspProof);
-    if (!current) return;
-    current.unsubscribe();
-    const { session, server } = current;
-    await session.close();
-    appendWireLog({
-      id: crypto.randomUUID(),
-      timestamp: Date.now(),
-      serverName: server.name,
-      method: `realtime/close (${session.connectionId})`,
-      direction: "control-http",
-      summary: `Closed ${session.profile.toUpperCase()} source ${session.sourceId}`,
+  // Pass the connection to the App, but never to an App of another server.
+  const relaySession = live.status === "open" && live.server.url === activeApp?.server.url ? live.connection : null;
+  useEffect(() => {
+    const targetWindow = iframeRef.current?.contentWindow;
+    if (!appReady || !relaySession || !targetWindow) return;
+    const relay = new RealtimeAppRelay({
+      targetWindow, targetOrigin: sandboxOrigin, connection: relaySession, videoFps: 24,
+      onCspTestResult: ({ blocked, fetchBlocked, wsBlocked, detail }) => setCspProof({ tested: true, blocked, fetchBlocked, wsBlocked, detail }),
     });
-  }, [appendWireLog]);
+    // The relay tells the App that the connection ended before this runs.
+    return () => relay.dispose();
+  }, [appReady, relaySession, sandboxOrigin]);
 
-  const handleCloseSource = useCallback(() => {
-    sourceRequestRef.current += 1;
+  const mountApp = useCallback((app: ActiveApp) => {
+    setActiveApp(app);
+    setStageCollapsed(false);
+    setCspProof(initialCspProof);
+    setIframeKey((key) => key + 1);
+  }, []);
+
+  /** Closes the connection. The App and the conversation stay. */
+  const handleDisconnect = useCallback(() => {
     modelBridgeRef.current?.cancelAgentTurns();
-    void closeCurrentSource();
-    setSourceState("idle");
-    if (!callInProgress) setModelStatus("Source closed");
-  }, [callInProgress, closeCurrentSource]);
+    void sourcesRef.current?.close();
+  }, []);
 
-  const openSource = useCallback(
-    async (
-      server: ConnectedServer,
-      descriptor: RealtimeSource,
-      profile: RealtimeProfile,
-      params: Record<string, unknown>,
-      signal?: AbortSignal,
-    ) => {
-      signal?.throwIfAborted();
-      if (!signal) modelBridgeRef.current?.cancelAgentTurns();
-      const request = ++sourceRequestRef.current;
-      const checkRequest = () => {
-        signal?.throwIfAborted();
-        if (request !== sourceRequestRef.current) throw new DOMException("Source selection changed", "AbortError");
-      };
-      setSelectedServerUrl(server.url);
-      setSourceState("connecting");
+  const handleCloseStage = useCallback(() => {
+    handleDisconnect();
+    setActiveApp(null);
+    setCspProof(initialCspProof);
+  }, [handleDisconnect]);
 
+  /** The user chose this source, so there is nothing to ask except about the microphone. */
+  const openSource = useCallback(async (server: ConnectedServer, source: RealtimeSource, profile?: RealtimeProfile) => {
+    modelBridgeRef.current?.cancelAgentTurns();
+    setSelectedServerUrl(server.url);
+    await sourcesRef.current!.open(server, source.id, { profile });
+    const uri = onlyAppUri(server);
+    if (activeAppRef.current?.server.url === server.url) setStageCollapsed(false);
+    else if (uri) mountApp({ ui: await readAppUiResource(server, uri), server });
+    else setActiveApp(null);
+  }, [mountApp]);
+
+  /** The same for a tool that the model called and one that the user ran. */
+  const handleToolResult = useCallback(async (
+    server: ConnectedServer, tool: Tool, args: Record<string, unknown>, result: CallToolResult, signal?: AbortSignal,
+  ) => {
+    const uri = result.isError ? undefined : findUiUriForTool(tool);
+    if (uri) {
       try {
-        await closeCurrentSource();
-        checkRequest();
-        const appUri = server.tools.map(findUiUriForTool).find(Boolean);
-        const ui = appUri ? await readAppUiResource(server, appUri) : null;
-        checkRequest();
-        const session = await openHostSource(server, descriptor, profile, params, appendWireLog);
-        try {
-          checkRequest();
-        } catch (error) {
-          await session.close();
-          throw error;
-        }
-
-        const unsubscribe = session.onStateChange((next) => setSourceState(next));
-        currentSourceRef.current = { session, server, unsubscribe };
-        setActiveSession(session);
-        setActiveDescriptor(descriptor);
-        setSourceState(session.state);
-        setActiveApp(ui ? { ui, server } : null);
-        setStageCollapsed(false);
-        setIframeKey((k) => k + 1);
-        modelBridgeRef.current?.attachSession(session, descriptor);
-        return session;
+        mountApp({ ui: await readAppUiResource(server, uri), server, title: tool.title ?? tool.name, call: { args, result } });
       } catch (error) {
-        if (request === sourceRequestRef.current) setSourceState(signal?.aborted ? "idle" : "error");
-        throw error;
+        showNotice(error);
       }
-    },
-    [appendWireLog, closeCurrentSource],
-  );
+    }
+    return sourcesRef.current!.follow(server, result, signal);
+  }, [mountApp, showNotice]);
 
   useLayoutEffect(() => {
-    openSourceRef.current = openSource;
-  }, [openSource]);
+    handleToolResultRef.current = handleToolResult;
+    activeAppRef.current = activeApp;
+  }, [activeApp, handleToolResult]);
 
-  const showSourceError = useCallback((error: unknown) => {
-    if (error instanceof DOMException && error.name === "AbortError") return;
-    setModelFeed((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        timestamp: Date.now(),
-        role: "system",
-        provider,
-        text: error instanceof Error ? error.message : String(error),
-      },
-    ]);
-  }, [provider]);
-
-  const handleRunSecurityCamScenario = useCallback(async (prompt: string) => {
-    const camServer = servers.find(
-      (server) => server.status === "online" && (server.name.includes("security") || server.url.includes("3101")),
-    );
-    try {
-      if (!camServer) throw new Error("Security Cam server is offline. Start it with `pnpm start` and click Refresh.");
-      const source = camServer.sources.find((item) => item.profiles.includes("webrtc"));
-      if (!source) throw new Error(`${camServer.name} did not advertise a WebRTC source.`);
-      if (currentSourceRef.current?.server.url !== camServer.url ||
-          currentSourceRef.current.session.sourceId !== source.id) {
-        const tool = camServer.tools.find((item) => item.name === "connect_camera_feed");
-        if (tool) await invokeServerTool(camServer, tool.name, {}, appendWireLog);
-        await openSource(camServer, source, "webrtc", {});
-      }
-      await modelBridgeRef.current?.sendUserPrompt(prompt);
-    } catch (error) {
-      showSourceError(error);
-    }
-  }, [appendWireLog, openSource, servers, showSourceError]);
+  const handleReopen = useCallback(() => {
+    void sourcesRef.current?.reopen().catch(showNotice);
+  }, [showNotice]);
 
   const handleCallTool = useCallback(
     async (server: ConnectedServer, toolName: string) => {
       const tool = server.tools.find((t) => t.name === toolName);
       if (!tool) return;
-      const sourceRequest = sourceRequestRef.current;
       setToolResult({ name: toolName, status: "running" });
       try {
-        const value = await invokeServerTool(server, toolName, {}, appendWireLog);
-        const uiUri = findUiUriForTool(tool);
-        if (uiUri && !value.isError && sourceRequest === sourceRequestRef.current) {
-          const ui = await readAppUiResource(server, uiUri);
-          if (sourceRequest === sourceRequestRef.current) {
-            if (currentSourceRef.current && (currentSourceRef.current.server.url !== server.url ||
-                activeAppUi?.uri !== uiUri)) {
-              handleCloseSource();
-            }
-            setActiveApp({ ui, server, title: tool.title ?? tool.name });
-            setStageCollapsed(false);
-            setCspProof(initialCspProof);
-            setIframeKey((k) => k + 1);
-          }
-        }
+        const value = await invokeServerTool(server, toolName, {}, "user", appendWireLog);
         setToolResult({ name: toolName, status: "done", value });
+        await handleToolResult(server, tool, {}, value);
       } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
         setToolResult({ name: toolName, status: "error", message: error instanceof Error ? error.message : String(error) });
       }
     },
-    [activeAppUi?.uri, appendWireLog, handleCloseSource],
+    [appendWireLog, handleToolResult],
   );
 
   const handlePromptSubmit = async (e: React.FormEvent) => {
@@ -527,11 +533,6 @@ export function App() {
     if (!text) return;
     setPromptInput("");
 
-    if (provider === "mock-astra" && !activeSession && /security|camera|cam feed|what you see/i.test(text)) {
-      await handleRunSecurityCamScenario(text);
-      return;
-    }
-
     await modelBridgeRef.current?.sendUserPrompt(text);
   };
 
@@ -539,20 +540,18 @@ export function App() {
     .filter((server) => server.status === "online")
     .flatMap((server) => server.sources
       .filter((source) => source.profiles.length > 0)
-      .map((source) => ({ server, source })))
-    .sort((a, b) => Number(b.source.id === "nasa-live-video") - Number(a.source.id === "nasa-live-video")),
+      .map((source) => ({ server, source }))),
   [servers]);
 
   const handleAttachFeed = (server: ConnectedServer, source: RealtimeSource) => {
     closePopover();
     feedsButtonRef.current?.focus();
-    const profile = source.profiles.includes("webrtc") ? "webrtc" : source.profiles[0];
-    void openSource(server, source, profile, {}).catch(showSourceError);
+    void openSource(server, source).catch(showNotice);
   };
 
   const handleInspectorOpen = (server: ConnectedServer, source: RealtimeSource, profile: RealtimeProfile) => {
     setInspectorError(null);
-    void openSource(server, source, profile, {}).catch((error: unknown) => {
+    void openSource(server, source, profile).catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") return;
       setInspectorError(error instanceof Error ? error.message : String(error));
     });
@@ -615,19 +614,20 @@ export function App() {
 
   const stageAvailable = Boolean(activeAppUi || activeSession || activeVideoStream);
   const stageVisible = stageAvailable && !stageCollapsed;
-  const title = activeDescriptor?.id === "nasa-live-video"
-    ? "NASA Live"
-    : activeDescriptor?.title ?? activeApp?.title ?? activeSession?.sourceId ?? "MCP App";
+  const observed = observation && observation.session === activeSession ? observation.content : null;
+  const receiving = [activeVideoStream && "video", activeAudioStream && "audio", observed && "live state",
+    activeSession && appDataFrom === activeSession && "app data"].filter((part) => typeof part === "string");
+  const sharedWithModel = modelShare(provider, { state: Boolean(observed), video: Boolean(activeVideoStream), audio: Boolean(activeAudioStream), callLive: callState === "live" });
+  const title = (live.status === "idle" ? activeApp?.title : live.source.title) ?? "MCP App";
   const selectedKey = keyProvider === "openai-astra-webrtc" ? astraKeyInput : apiKey;
   const settingsServerKeyReady = keyProvider === "openai-astra-webrtc" ? envProviders.openaiConfigured : serverKeyReady;
   const apiKeyLabel = `${agentProviders[modelModes[keyProvider].provider].label} API Key`;
-  const feedAttached = Boolean(activeSession && sourceState === "open");
+  const feedAttached = Boolean(activeSession);
   const connectPolicy = activeAppUi?.csp?.connectDomains?.length ? "Custom connect-src" : "connect-src 'none'";
   const callLabel = callState === "live" ? `End Call · ${callTime}`
     : callState === "connecting" ? "Cancel Call"
     : callState === "ending" ? "Ending Call…" : "Start Call";
-  const showModelStatus = modelStatus !== "Ready" && !modelStatus.startsWith("Watching ") &&
-    modelStatus !== "Live call · Speak to Astra";
+  const showModelStatus = modelStatus !== "Ready" && modelStatus !== "Live call · Speak to Astra";
 
   const handleNewChat = useCallback(() => {
     modelBridgeRef.current?.clearChat(true);
@@ -713,6 +713,13 @@ export function App() {
         </div>
       </header>
 
+      <LiveBar state={live} receiving={receiving} sharedWithModel={sharedWithModel} sharing={sharing}
+        hasAudio={Boolean(activeAudioStream)} soundOn={soundOn}
+        onSharingChange={setSharing} onSoundChange={setSoundOn}
+        onStopMicrophone={() => sourcesRef.current?.stopMicrophone()} onReopen={handleReopen} onClose={handleDisconnect} />
+      {activeAudioStream && <audio ref={bindAudio} autoPlay muted={!soundOn} />}
+      {consent && <ConsentDialog key={consent.request.kind} request={consent.request} onAnswer={consent.answer} />}
+
       <main className="host-main">
         <section id="chat-view" aria-label="Chat" className={`chat-view ${stageVisible ? "split-view" : ""}`} hidden={view !== "chat"}>
           {/* Keep the same iframe node attached across view and stage visibility changes. */}
@@ -727,7 +734,7 @@ export function App() {
                   <code>{connectPolicy}</code>
                 </details>
               )}
-              <button type="button" className="button icon-button quiet" aria-label="Close app or source" title="Close app or source" onClick={handleCloseSource}>
+              <button type="button" className="button icon-button quiet" aria-label="Close app and source" title="Close app and source" onClick={handleCloseStage}>
                 <X size={15} aria-hidden="true" />
               </button>
             </div>
@@ -744,7 +751,7 @@ export function App() {
               ) : activeVideoStream ? (
                 <video ref={bindPreview} autoPlay muted playsInline className="stage-video" aria-label={title} />
               ) : (
-                <div className="stage-placeholder">{sourceState === "open" ? "Source connected" : `Source ${sourceState}`}</div>
+                <LiveState content={observed} />
               )}
             </div>
           </section>
@@ -769,7 +776,7 @@ export function App() {
                       <span className="status-dot online" aria-hidden="true" /> Live
                     </span>
                   )}
-                  <button type="button" className="button live-pip-close" onClick={handleCloseSource}
+                  <button type="button" className="button live-pip-close" onClick={handleDisconnect}
                     aria-label="Detach live video feed" title="Detach feed">
                     <X size={14} aria-hidden="true" />
                   </button>
@@ -917,13 +924,13 @@ export function App() {
                           <p className="inspector-note">{isRefreshing ? "Discovering feeds…" : "No online feeds found."}</p>
                         )}
                         {feeds.map(({ server, source }) => {
-                          const attached = feedAttached && activeSession?.sourceId === source.id && currentSourceRef.current?.server.url === server.url;
+                          const attached = feedAttached && activeSession?.sourceId === source.id && live.status === "open" && live.server.url === server.url;
                           return (
                             <button key={`${server.url}:${source.id}`} type="button" className="feed-option"
-                              disabled={attached || sourceState === "connecting"} onClick={() => handleAttachFeed(server, source)}>
+                              disabled={attached || live.status === "connecting"} onClick={() => handleAttachFeed(server, source)}>
                               {source.profiles.includes("webrtc") ? <Video size={15} /> : <Activity size={15} />}
                               <span>
-                                <strong>{source.id === "nasa-live-video" ? "NASA Live" : source.title}</strong>
+                                <strong>{source.title}</strong>
                                 <small>{attached ? "Attached" : server.name}</small>
                               </span>
                               {attached && <Check size={15} className="feed-check" />}
@@ -949,7 +956,7 @@ export function App() {
           activeSession={activeSession}
           activeTitle={title}
           appOpen={Boolean(activeAppUi)}
-          sourceState={sourceState}
+          sourceState={live.status}
           sourceStats={sourceStats}
           cspProof={cspProof}
           connectPolicy={connectPolicy}
@@ -963,7 +970,7 @@ export function App() {
           onCustomUrlChange={setCustomUrlInput}
           onAddServer={handleAddCustomServer}
           onOpenSource={handleInspectorOpen}
-          onCloseSource={handleCloseSource}
+          onCloseSource={handleCloseStage}
           onViewApp={() => {
             setStageCollapsed(false);
             selectView("chat");
@@ -973,4 +980,28 @@ export function App() {
       </main>
     </div>
   );
+}
+
+/** What a source shows without an App or video: the state it describes for the model. */
+function LiveState({ content }: { content: ObservationContent[] | null }) {
+  if (!content) return <div className="stage-placeholder">Connected. The server has not described its state.</div>;
+  return (
+    <div className="stage-state" aria-label="Live state">
+      {content.map((block, index) => block.type === "text"
+        ? <pre key={index}>{block.text}</pre>
+        : <img key={index} src={`data:${block.mimeType};base64,${block.data}`} alt="Live state from the server" />)}
+    </div>
+  );
+}
+
+function modelShare(provider: ModelProviderKind, { state, video, audio, callLive }: { state: boolean; video: boolean; audio: boolean; callLive: boolean }): string {
+  if (provider === "openai-astra-webrtc" && !callLive) return "nothing until you call";
+  const live = provider === "openai-astra-webrtc" || provider === "gemini-live-ws";
+  const parts = [
+    state && "live state",
+    video && provider !== "mock-astra" && (provider === "openai-astra-webrtc" ? "video" : live ? "1 fps video" : "video frames"),
+    audio && provider === "gemini-live-ws" && "audio",
+  ].filter(Boolean);
+  if (!parts.length) return "nothing yet";
+  return `${parts.join(", ")}${live ? "" : " when it runs"}`;
 }

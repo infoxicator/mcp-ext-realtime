@@ -1,12 +1,12 @@
 import { modelModes, type ModelProviderKind } from "./model-bridge";
 
 export const modelLabels = {
-  "openai-agent": { full: "OpenAI Agent", short: "OpenAI", vision: "Frames + Data", group: "agents" },
-  "anthropic-agent": { full: "Anthropic Claude", short: "Claude", vision: "Frames + Data", group: "agents" },
-  "gemini-agent": { full: "Gemini Agent", short: "Gemini", vision: "Frames + Data", group: "agents" },
+  "openai-agent": { full: "OpenAI Agent", short: "OpenAI", vision: "Frames + live state", group: "agents" },
+  "anthropic-agent": { full: "Anthropic Claude", short: "Claude", vision: "Frames + live state", group: "agents" },
+  "gemini-agent": { full: "Gemini Agent", short: "Gemini", vision: "Frames + live state", group: "agents" },
   "gemini-live-ws": { full: "Gemini Live", short: "Gemini Live", vision: "1 fps Video", group: "live" },
   "openai-astra-webrtc": { full: "GPT-6.3 Astra Live", short: "Astra Live", vision: "Voice + Video", group: "live" },
-  "mock-astra": { full: "Mock (Zero-Key)", short: "Mock", vision: "Data only", group: "local" },
+  "mock-astra": { full: "Mock (Zero-Key)", short: "Mock", vision: "Live state only", group: "local" },
 } satisfies Record<ModelProviderKind, { full: string; short: string; vision: string; group: "agents" | "live" | "local" }>;
 
 export const providerModelPresets: Partial<Record<ModelProviderKind, readonly string[]>> = {
@@ -115,7 +115,7 @@ export function ModelSettings({
         )}
         <label className="option-toggle">
           <input type="checkbox" checked={autoReact} onChange={(event) => onAutoReactChange(event.target.checked)} />
-          Auto-react
+          Let live changes start a turn
         </label>
         <button type="button" className="button quiet clear-chat" onClick={onClearChat}>Clear Chat</button>
       </div>

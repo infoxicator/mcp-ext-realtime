@@ -2,11 +2,12 @@
   "name": "@mcp-realtime/headless-cli",
   "version": "0.1.0",
   "type": "module",
-  "description": "Headless CLI client proving MCP servers with Host-Owned Realtime Connections work identically with zero iframe UI.",
+  "description": "MCP realtime client without a UI. Works with any server: list sources, call tools, follow references, print observations.",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "start": "tsx src/index.ts"
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "start": "tsx src/index.ts",
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@mcp-realtime/ext-realtime": "workspace:*",

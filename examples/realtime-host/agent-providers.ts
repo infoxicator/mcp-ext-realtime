@@ -3,6 +3,7 @@ import type { Content, Part } from "@google/genai";
 import {
   agentProviders,
   functionArguments,
+  type AgentContent,
   type AgentTurnRequest,
   type AgentTurnResult,
 } from "./src/agent-protocol";
@@ -49,7 +50,11 @@ type OpenAIInputItem =
   | { type: "message"; role: "user"; content: OpenAIInputPart[] }
   | { type: "message"; role: "assistant"; content: Array<{ type: "output_text"; text: string }> }
   | { type: "function_call"; call_id: string; name: string; arguments: string }
-  | { type: "function_call_output"; call_id: string; output: string };
+  | { type: "function_call_output"; call_id: string; output: string | OpenAIInputPart[] };
+
+const openAIPart = (block: AgentContent): OpenAIInputPart => block.type === "text"
+  ? { type: "input_text", text: block.text }
+  : { type: "input_image", image_url: `data:${block.mimeType};base64,${block.data}` };
 
 async function openAITurn(request: AgentTurnRequest, apiKey: string, model: string): Promise<AgentTurnResult> {
   const input: OpenAIInputItem[] = [];
@@ -58,7 +63,9 @@ async function openAITurn(request: AgentTurnRequest, apiKey: string, model: stri
       input.push({
         type: "function_call_output",
         call_id: message.toolCallId,
-        output: message.content,
+        output: message.images?.length
+          ? [{ type: "input_text", text: message.content }, ...message.images.map(openAIPart)]
+          : message.content,
       });
       continue;
     }
@@ -87,22 +94,11 @@ async function openAITurn(request: AgentTurnRequest, apiKey: string, model: stri
     }
   }
 
-  if (request.sourceContext || request.imageBase64) {
-    const contextParts: OpenAIInputPart[] = [];
-    if (request.sourceContext) contextParts.push({ type: "input_text", text: request.sourceContext });
-    else if (request.imageBase64) contextParts.push({ type: "input_text", text: "Current camera frame." });
-    if (request.imageBase64) {
-      contextParts.push({
-        type: "input_image",
-        image_url: `data:image/jpeg;base64,${request.imageBase64}`,
-      });
-    }
+  if (request.context?.length) {
+    const context = request.context.map(openAIPart);
     const latest = input.at(-1);
-    if (latest?.type === "message" && latest.role === "user") {
-      latest.content.push(...contextParts);
-    } else {
-      input.push({ type: "message", role: "user", content: contextParts });
-    }
+    if (latest?.type === "message" && latest.role === "user") latest.content.push(...context);
+    else input.push({ type: "message", role: "user", content: context });
   }
 
   const response = await postJson<OpenAIResponsesReply>(
@@ -151,9 +147,13 @@ async function openAITurn(request: AgentTurnRequest, apiKey: string, model: stri
 
 type ClaudeBlock =
   | { type: "text"; text: string }
-  | { type: "image"; source: { type: "base64"; media_type: "image/jpeg"; data: string } }
+  | { type: "image"; source: { type: "base64"; media_type: string; data: string } }
   | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
-  | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean };
+  | { type: "tool_result"; tool_use_id: string; content: string | ClaudeBlock[]; is_error?: boolean };
+
+const claudeBlock = (block: AgentContent): ClaudeBlock => block.type === "text"
+  ? { type: "text", text: block.text }
+  : { type: "image", source: { type: "base64", media_type: block.mimeType, data: block.data } };
 
 async function anthropicTurn(request: AgentTurnRequest, apiKey: string, model: string): Promise<AgentTurnResult> {
   const messages: Array<{ role: "user" | "assistant"; content: ClaudeBlock[] }> = [];
@@ -167,7 +167,9 @@ async function anthropicTurn(request: AgentTurnRequest, apiKey: string, model: s
       append("user", [{
         type: "tool_result",
         tool_use_id: message.toolCallId,
-        content: message.content,
+        content: message.images?.length
+          ? [{ type: "text", text: message.content }, ...message.images.map(claudeBlock)]
+          : message.content,
         is_error: message.isError,
       }]);
       continue;
@@ -180,13 +182,7 @@ async function anthropicTurn(request: AgentTurnRequest, apiKey: string, model: s
     }
     if (blocks.length) append(message.role, blocks);
   }
-  if (request.sourceContext) append("user", [{ type: "text", text: request.sourceContext }]);
-  if (request.imageBase64) {
-    append("user", [{
-      type: "image",
-      source: { type: "base64", media_type: "image/jpeg", data: request.imageBase64 },
-    }]);
-  }
+  if (request.context?.length) append("user", request.context.map(claudeBlock));
 
   const response = await postJson<{ content: ClaudeBlock[] }>(
     "https://api.anthropic.com/v1/messages",
@@ -226,10 +222,20 @@ function geminiCallMetadata(id: string): { id?: string; thoughtSignature?: strin
   };
 }
 
+const geminiPart = (block: AgentContent): Part => block.type === "text"
+  ? { text: block.text }
+  : { inlineData: { mimeType: block.mimeType, data: block.data } };
+
 async function geminiTurn(request: AgentTurnRequest, apiKey: string, model: string): Promise<AgentTurnResult> {
   const { GoogleGenAI } = await import("@google/genai");
   const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 45_000 } });
   const contents: Content[] = [];
+  // Function responses hold only JSON, so their images follow the last of them.
+  let toolImages: Part[] = [];
+  const flushToolImages = () => {
+    if (toolImages.length) contents.push({ role: "user", parts: toolImages });
+    toolImages = [];
+  };
   for (const message of request.messages) {
     if (message.role === "tool") {
       const part: Part = {
@@ -242,8 +248,10 @@ async function geminiTurn(request: AgentTurnRequest, apiKey: string, model: stri
       const previous = contents.at(-1);
       if (previous?.parts?.[0]?.functionResponse) previous.parts.push(part);
       else contents.push({ role: "user", parts: [part] });
+      toolImages.push(...message.images?.map(geminiPart) ?? []);
       continue;
     }
+    flushToolImages();
     const parts: Part[] = message.content ? [{ text: message.content }] : [];
     if (message.role === "assistant") {
       for (const call of message.toolCalls ?? []) {
@@ -256,9 +264,8 @@ async function geminiTurn(request: AgentTurnRequest, apiKey: string, model: stri
     }
     if (parts.length) contents.push({ role: message.role === "assistant" ? "model" : "user", parts });
   }
-  const context: Part[] = [];
-  if (request.sourceContext) context.push({ text: request.sourceContext });
-  if (request.imageBase64) context.push({ inlineData: { mimeType: "image/jpeg", data: request.imageBase64 } });
+  flushToolImages();
+  const context = request.context?.map(geminiPart) ?? [];
   if (context.length) {
     const previous = contents.at(-1);
     if (previous?.role === "user" && !previous.parts?.[0]?.functionResponse) previous.parts?.push(...context);

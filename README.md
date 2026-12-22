@@ -22,7 +22,7 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 ├── examples/
 │   ├── run-all.ts               # One-command dev runner for realtime-host + all implemented demo servers
 │   ├── realtime-host/           # Dual-origin Host Playground (:8080 host + :8081 connect-src 'none' sandbox)
-│   ├── headless-cli/            # Zero-UI CLI proving UI-independent source usage
+│   ├── headless-cli/            # The same host without a UI, for any realtime server
 │   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — "Connect to my security cam feed and tell me what you see"
 │   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Human-Agent live whiteboard (no updateModelContext round-trip)
 │   ├── live-ops-server/         # Demo 3 (:3103, WebSocket) — Live PTY, telemetry and allowlisted jobs
@@ -48,48 +48,59 @@ Open **http://localhost:8080** in your browser.
 ### Optional Live Model Keys
 - `OPENAI_API_KEY` — enables live **GPT-6.3 Astra** WebRTC (`addTrack` direct remote camera fan-out)
 - `GEMINI_API_KEY` — enables **Gemini Live / Vision** frame analysis
-- Without any keys, **Mock Astra (Zero-Key Local)** runs all demos immediately.
+- Without any keys, **Mock Astra (Zero-Key Local)** calls the tool you name, such as `doc get state` or `disco_apply_patch {"bars":["Am7","E7"]}`, and otherwise repeats what it can see of the live source.
+
+### How the host works with a server
+
+`examples/realtime-host` and `examples/headless-cli` contain no code for a particular server, and a test fails if one appears.
+
+- The model gets each server's own MCP tools. When two servers use the same name, both become `<server>__<tool>`.
+- When a tool result refers to a realtime source, the host asks you and then opens it. You can also open a source yourself under Feeds. One source is open at a time.
+- The model gets the source's latest observation when it next runs, marked as untrusted, and you see what it received. Letting an observation start a turn is a setting, off by default.
+- Your microphone goes to a source only after you agree to it separately. The bar above the stage always shows what is received and sent, and stops it.
+- When a connection ends, the host shows why and offers to reopen it.
+
+`pnpm test:host` and `pnpm test:cli` check this against a server that exists only in the tests.
 
 ### Live Document & Code Co-Editor
 
-Open the **Live document & code editor** source in the playground. Pick the Realtime SEP draft, the TypeScript router, or create a named document. Open the same document in a second tab to see collaborator carets and selections. Highlight a paragraph and ask “What am I highlighting?” in Mock Astra or a live call. Try `Replace the selection with "your text"` to see the Agent cursor mark the edit.
+Open the **Live document & code editor** source in the playground. Pick the Realtime SEP draft, the TypeScript router, or create a named document. Open the same document in a second tab to see collaborator carets and selections. The Agent cursor marks edits that a model makes with `doc_apply_edit`.
 
 The sandbox relays Yjs updates and cursor positions through the host WebSocket. The same room is available through the stateless `doc_get_state` and `doc_apply_edit` tools. Documents and presence live in memory for the lifetime of the server.
 
 Run just the demo with `pnpm build:ext && pnpm live-doc`. After building the extension, run `pnpm test:live-doc` to check CRDT convergence, model and tool presence, and the headless CLI on port 13110.
 
-### Headless CLI Check (WebSocket + WebRTC)
+### Headless CLI
+
 ```bash
-# Demo 1 (WebRTC VP8 video + DataChannel PTZ/flag commands, zero browser UI):
-pnpm cli --url http://localhost:3101/mcp --send '{"type":"ptz:move","direction":"left","actor":"model"}' --duration 4
+# What does a server offer?
+pnpm cli --url http://localhost:3110/mcp --list
 
-# Demo 2 (WebSocket shared whiteboard room — pure server, agent ops from client/host):
+# Call a tool. If its result refers to a source, the CLI asks before it connects, or connects at once with --yes.
+pnpm cli --url http://localhost:3109/mcp --call disco_get_state
+
+# Open a source. It prints observations and app messages, and counts the media it receives.
+pnpm cli --url http://localhost:3101/mcp --source security-cam-feed --duration 4
+
+# Send an application message, as the user's view would.
 pnpm cli --url http://localhost:3102/mcp --source collab-canvas --send '{"type":"cursor:move","actor":"agent","x":420,"y":180}' --duration 3
-
-# Demo 3 (live PTY and 20 Hz telemetry):
-pnpm cli --url http://localhost:3103/mcp --source ops-pty --terminal
-pnpm cli --url http://localhost:3103/mcp --source ops-telemetry --duration 3
-
-# Disco Studio (WebSocket shared groove; edits land on the next beat or bar):
-pnpm cli --url http://localhost:3109/mcp --source disco-synth-studio --send '{"type":"synth:patch","actor":"agent","prompt":"Phaser organ over A minor","bars":["Am7","Am7","Fmaj7","E7"],"stems":{"chords":{"timbre":"phaser-organ"}}}' --duration 4
-
-# Live co-editor (WebSocket edit, Yjs delta, and live Agent caret):
-pnpm cli --url http://localhost:3110/mcp --source live-crdt-doc --send '{"type":"doc:insert","offset":0,"text":"Edited from the CLI\n"}' --duration 3
 ```
+
+While it runs, type `call <tool> {json}` to act, a JSON object to send an application message, or `help` for the other commands. It never sends a microphone.
 
 ### Pair Debugging in Live Ops
 
-Open **Live Interactive Terminal (PTY)** in the host and choose a preset. **Deploy Wizard** waits for a y/N response. **Runaway Loop** gives the model a fault to interrupt. **ANSI Monitor** uses the terminal's alternate screen and updates its layout when resized. With Mock Astra, try `run ls`, `answer y`, or `send Ctrl-C`.
+Open **Live Interactive Terminal (PTY)** in the host and choose a preset. **Deploy Wizard** waits for a y/N response. **Runaway Loop** gives the model a fault to interrupt. **ANSI Monitor** uses the terminal's alternate screen and updates its layout when resized.
 
 The terminal uses `python3` and Bash on macOS and Linux. It starts in a disposable workspace with its own home directory and a scoped environment. It accepts MCP connections from loopback and runs commands with the Live Ops server user's permissions.
 
-The CLI terminal forwards keystrokes directly. Use **Ctrl-C** to interrupt and **Ctrl-]** to disconnect. For scripted use, omit `--terminal` and send newline-delimited source commands. MCP clients can inspect and control an open terminal with `pty_get_screen`, `pty_send_input`, and `pty_send_signal`.
+MCP clients can inspect and control an open terminal with `pty_get_screen`, `pty_send_input`, and `pty_send_signal`.
 
 ### Disco Studio
 The server owns the transport, four-bar progression, stems, effects and transition queue. Each listener synthesizes audio locally with Web Audio inside the `connect-src 'none'` app, so the source only carries musical state and beat pulses.
 
 - Run it alone with `pnpm disco`, or with every demo with `pnpm start`. Connect to `:3109` in the host, open **Disco Studio** and press **Start Audio**.
-- Ask for several changes in one prompt: *"Switch to phaser organ, add tambourine, D minor 7 to F major 7 to G"*. Mock Astra handles this without a key.
+- Ask a model for several changes in one prompt: *"Switch to phaser organ, add tambourine, D minor 7 to F major 7 to G"*. It makes them with `disco_apply_patch`.
 - `disco_get_state` and `disco_apply_patch` read and change the same groove without opening a source.
 - `pnpm test:disco` runs the unit and integration tests. `pnpm smoke:disco` drives a real server process over WebSocket on port 13109 (run `pnpm build:demos` first).
 
@@ -99,7 +110,7 @@ The server owns the transport, four-bar progression, stems, effects and transiti
 
 The feed shows one tab, so links and scripts that open a new tab continue in the same view. If the host tab closes or a client crashes, the server ends that session's Chrome and FFmpeg within about 10 seconds.
 
-The toolbar sets Human, Shared, or Agent control. Clicking inside the viewport while the agent is in control hands input back to the human. The model can view the feed throughout the handoff and can request control over the data channel.
+The toolbar sets Human, Shared, or Agent control. Clicking inside the viewport while the agent is in control hands input back to the human. A model can view the feed throughout the handoff.
 
 ```bash
 pnpm cli --url http://localhost:3108/mcp --source browser-kvm

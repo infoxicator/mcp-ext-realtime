@@ -2,18 +2,18 @@
   "name": "@mcp-realtime/realtime-host",
   "version": "0.1.0",
   "type": "module",
-  "description": "Realtime MCP Host Playground (modeled on ext-apps/examples/basic-host) with Host-Owned WS/WebRTC Connections, locked-down SEP-1865 sandbox, and Live Multimodal Model Bridge (GPT-6.3 Astra / Gemini Live / Mock).",
+  "description": "Realtime MCP host (modeled on ext-apps/examples/basic-host) that connects any realtime server to an MCP App and a model, with no code for a particular one.",
   "scripts": {
     "build:ui": "INPUT=index.html vite build && INPUT=sandbox.html vite build",
     "build": "tsc --noEmit && pnpm run build:ui",
     "typecheck": "tsc --noEmit",
     "serve": "tsx serve.ts",
     "start": "pnpm run build && pnpm run serve",
-    "dev": "concurrently \"INPUT=index.html vite build --watch\" \"INPUT=sandbox.html vite build --watch\" \"tsx --watch serve.ts\""
+    "dev": "concurrently \"INPUT=index.html vite build --watch\" \"INPUT=sandbox.html vite build --watch\" \"tsx --watch serve.ts\"",
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",
-    "@mcp-realtime/disco-synth-server": "workspace:*",
     "@mcp-realtime/ext-realtime": "workspace:*",
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
@@ -25,16 +25,20 @@
     "zod": "^4.2.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
+    "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.2.1",
     "tsx": "^4.20.3",
     "typescript": "^5.9.3",
     "vite": "^6.0.0",
-    "vite-plugin-singlefile": "^2.3.0"
+    "vite-plugin-singlefile": "^2.3.0",
+    "werift": "^0.22.0",
+    "ws": "^8.18.3"
   }
 }

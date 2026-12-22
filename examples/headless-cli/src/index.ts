@@ -1,44 +1,47 @@
 /**
- * Headless MCP Realtime CLI Client (WebSocket + WebRTC).
+ * An MCP realtime client without a UI. Works with any server, and has no code for a particular one.
  *
- * Proves that the exact same MCP servers (security-cam-server, collab-canvas-server, live-ops-server)
- * work identically in a zero-UI headless environment (CLI / voice device / automation daemon)
- * across BOTH WebSocket (JSON + binary frames) and WebRTC (RTP media + DataChannel)
- * without loading any iframe or MCP App bundle.
+ *   pnpm cli --url <mcp url>                                   List sources and tools
+ *   pnpm cli --url <mcp url> --source <id>                     Open a source
+ *   pnpm cli --url <mcp url> --call <tool> --args '<json>'     Call a tool and follow the source it refers to
  *
- * Usage:
- *   pnpm cli --url http://localhost:3101/mcp --send '{"type":"ptz:move","direction":"left","actor":"model"}' --duration 4
- *   pnpm cli --url http://localhost:3102/mcp --source collab-canvas --duration 3
- *   pnpm cli --url http://localhost:3103/mcp --source ops-telemetry --duration 4
+ * --yes            Connect a source that a tool refers to without asking
+ * --params <json>  Parameters for --source
+ * --profile <name> webrtc or websocket
+ * --duration <s>   Stop after this many seconds
+ * --send <json>    Send one application message, as the user's view would
+ *
+ * While it runs, each line of input is a command. Type "help" for a list.
  */
 
 import {
-  connectSource, createRealtimeClientExtension, listSources, type RealtimeConnection,
+  connectSource, createRealtimeClientExtension, getRealtimeReference, listSources, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
 import { REALTIME_EXTENSION_ID, type RealtimeProfile, type RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Client, StreamableHTTPClientTransport, type CallToolResult } from "@modelcontextprotocol/client";
 import readline from "node:readline";
+import { parseArgs } from "node:util";
 import { RTCPeerConnection, useOPUS, useVP8 } from "werift";
 import WebSocket from "ws";
 
-function parseArgs(argv: string[]) {
-  const get = (flag: string): string | undefined => {
-    const idx = argv.indexOf(flag);
-    return idx >= 0 ? argv[idx + 1] : undefined;
-  };
-  return {
-    url: get("--url") ?? "http://localhost:3103/mcp",
-    sourceId: get("--source"),
-    profile: get("--profile") as RealtimeProfile | undefined,
-    durationSec: Number(get("--duration") ?? "0"),
-    sendJson: get("--send"),
-    listOnly: argv.includes("--list"),
-    terminal: argv.includes("--terminal"),
-  };
-}
+const HELP = `Commands:
+  sources               List the sources
+  tools                 List the tools
+  call <tool> [json]    Call a tool. The host asks before it opens the source that the result refers to.
+  open <source> [json]  Open a source, with optional parameters
+  reopen                Open the last source again
+  close                 Close the connection
+  {...}                 Send a JSON object to the source as the user's view would
+  quit`;
+
+const log = (...message: unknown[]) => console.log(`[${new Date().toISOString()}]`, ...message);
+const json = (text: string | undefined) => text?.trim() ? JSON.parse(text) as Record<string, unknown> : undefined;
+
+/** Counts received media. This client does not decode it. */
+type Media = Record<"video" | "audio", { packets: number; bytes: number }>;
 
 /** `werift` as the browser API that the realtime client expects. */
-function createPeer(config: RTCConfiguration, onRtp: (kind: string, bytes: number) => void) {
+function createPeer(config: RTCConfiguration, media: Media) {
   const iceServers = (config.iceServers ?? []).flatMap(({ urls, username, credential }) => [urls].flat()
     .filter((url) => !url.startsWith("turns:"))
     .map((url) => ({ urls: url.split("?")[0], username, credential })));
@@ -46,196 +49,235 @@ function createPeer(config: RTCConfiguration, onRtp: (kind: string, bytes: numbe
     codecs: { audio: [useOPUS()], video: [useVP8()] }, iceServers, bundlePolicy: "max-bundle",
   });
   peer.onTrack.subscribe((track) => {
-    console.log(`[headless-cli] Remote track attached (kind=${track.kind})`);
-    track.onReceiveRtp.subscribe((rtp) => onRtp(track.kind, rtp.payload.byteLength));
+    log(`Remote track attached (kind=${track.kind})`);
+    track.onReceiveRtp.subscribe((rtp) => {
+      const total = media[track.kind as keyof Media];
+      total.packets += 1;
+      total.bytes += rtp.payload.byteLength;
+    });
   });
   return peer as unknown as globalThis.RTCPeerConnection;
 }
 
-async function run(client: Client, source: RealtimeSource, args: ReturnType<typeof parseArgs>): Promise<void> {
-  if (args.terminal && source.id !== "ops-pty") throw new Error("--terminal requires --source ops-pty.");
-  const rtp = { video: { packets: 0, bytes: 0 }, audio: { packets: 0, bytes: 0 } };
-  const connection = await connectSource(client, source, {
-    profile: args.profile,
-    WebSocket: WebSocket as never,
-    createPeer: (config) => createPeer(config, (kind, bytes) => {
-      const total = rtp[kind as keyof typeof rtp];
-      total.packets += 1;
-      total.bytes += bytes;
-    }),
-  });
-
-  console.log(`[headless-cli] Connected! connectionId=${connection.connectionId}`);
-  if (args.terminal) {
-    try {
-      await runPtyTerminal(connection, args);
-    } finally {
-      await connection.close();
-    }
-    return;
-  }
-  console.log(`[headless-cli] Type JSON + Enter to send on the source, or Ctrl-C to close.\n`);
-
-  const from = connection.profile === "webrtc" ? "← (DataChannel)" : "←";
-  const log = (...message: unknown[]) => console.log(`[${new Date().toISOString()}]`, ...message);
-  connection.onApp((payload) => log(from, JSON.stringify(payload)));
-  connection.onBinary((bytes) => log(from, `[binary frame: ${bytes.byteLength} bytes]`));
-  connection.onObservation(({ seq, content }) => log(`observation ${seq}`, JSON.stringify(content)));
-
-  const send = (payload: unknown) => {
-    log("→", JSON.stringify(payload));
-    connection.sendApp(payload);
-  };
-  if (args.sendJson) send(JSON.parse(args.sendJson));
-
-  const input = readline.createInterface({ input: process.stdin, output: process.stdout });
-  input.on("line", (line) => {
-    const trimmed = line.trim();
-    if (!trimmed) return;
-    try {
-      send(JSON.parse(trimmed));
-    } catch {
-      send(source.id === "ops-pty"
-        ? { type: "pty:input", data: line + "\r", actor: "human" }
-        : { type: "input", text: trimmed, actor: "cli" });
-    }
-  });
-
-  const statsTimer = source.media?.length ? setInterval(() => {
-    const { video, audio } = rtp;
-    log(`VP8 RTP packets=${video.packets}, bytes=${video.bytes}; Opus RTP packets=${audio.packets}, bytes=${audio.bytes}`);
-  }, 1000) : undefined;
-
-  await new Promise<void>((resolve) => {
-    connection.onStateChange(() => resolve());
-    process.once("SIGINT", () => resolve());
-    process.once("SIGTERM", () => resolve());
-    if (args.durationSec > 0) setTimeout(resolve, args.durationSec * 1000);
-  });
-  clearInterval(statsTimer);
-  input.close();
-  console.log(connection.ended
-    ? `\n[headless-cli] The server ended ${connection.connectionId}: ${connection.ended}.`
-    : `\n[headless-cli] Closing ${connection.connectionId}...`);
-  await connection.close();
-}
-
-async function runPtyTerminal(
-  session: RealtimeConnection,
-  args: ReturnType<typeof parseArgs>,
-): Promise<void> {
-  const { stdin, stdout } = process;
-  const dimensions = () => ({
-    cols: Math.max(2, Math.min(500, stdout.columns || 80)),
-    rows: Math.max(1, Math.min(200, stdout.rows || 24)),
-  });
-  const start = args.sendJson ? JSON.parse(args.sendJson) : { type: "pty:start", ...dimensions() };
-  const wasRaw = stdin.isRaw;
-  let running = false;
-  const onMessage = session.onApp((payload) => {
-    const message = payload as { type: string; data?: string; bytes?: string; message?: string; running?: boolean };
-    if (message.type === "pty:output") {
-      stdout.write(message.bytes === undefined ? message.data ?? "" : Buffer.from(message.bytes, "base64"));
-    } else if (message.type === "pty:state") {
-      running = Boolean(message.running);
-    } else if (message.type === "pty:error") {
-      console.error(`[headless-cli] ${message.message}`);
-    }
-  });
-  const resize = () => {
-    if (running) session.sendApp({ type: "pty:resize", ...dimensions() });
-  };
-  console.log("[headless-cli] Ctrl-C interrupts the foreground job. Ctrl-] disconnects.\n");
-
-  await new Promise<void>((resolve) => {
-    const close = () => {
-      clearTimeout(timer);
-      onMessage();
-      onState();
-      stdin.off("data", input);
-      stdin.off("end", close);
-      stdin.pause();
-      if (stdin.isTTY) stdin.setRawMode(wasRaw);
-      stdout.off("resize", resize);
-      process.off("SIGTERM", close);
-      process.off("SIGINT", close);
-      resolve();
-    };
-    const input = (data: Buffer) => {
-      if (data.includes(0x1d)) {
-        close();
-        return;
-      }
-      if (running) {
-        for (let offset = 0; offset < data.length; offset += 12_288) {
-          session.sendApp({
-            type: "pty:input", encoding: "base64", actor: "human",
-            data: data.subarray(offset, offset + 12_288).toString("base64"),
-          });
-        }
-      }
-    };
-    const onState = session.onStateChange(close);
-    const timer = args.durationSec > 0 ? setTimeout(close, args.durationSec * 1000) : undefined;
-    if (stdin.isTTY) stdin.setRawMode(true);
-    stdin.on("data", input);
-    if (!args.durationSec) stdin.once("end", close);
-    stdout.on("resize", resize);
-    process.once("SIGTERM", close);
-    process.once("SIGINT", close);
-    session.sendApp(start);
-  });
-}
-
-async function main() {
-  process.stdout.on("error", (err: NodeJS.ErrnoException) => {
-    if (err.code === "EPIPE") process.exit(0);
-  });
-  const args = parseArgs(process.argv.slice(2));
-  console.log(`[headless-cli] Connecting to stateless MCP server: ${args.url}`);
-
-  const client = new Client(
-    { name: "mcp-realtime-headless-cli", version: "0.1.0" },
-    {
-      versionNegotiation: { mode: "auto" },
-      extensions: [createRealtimeClientExtension()],
-    },
-  );
-
-  const transport = new StreamableHTTPClientTransport(new URL(args.url));
-  await client.connect(transport);
-  const info = client.getServerVersion();
-  const caps = client.getServerCapabilities() as Record<string, any> | undefined;
-
-  console.log(
-    `[headless-cli] Server: ${info?.name ?? "unknown"} v${info?.version ?? "?"} (protocol=${transport.protocolVersion ?? "unknown"})`,
-  );
-  console.log(
-    `[headless-cli] Extension ${REALTIME_EXTENSION_ID}:`,
-    JSON.stringify(caps?.extensions?.[REALTIME_EXTENSION_ID] ?? null),
-  );
-
-  const sources = await listSources(client);
-  console.log(`[headless-cli] realtime/list (${sources.length}):`);
+function printSources(sources: RealtimeSource[]) {
+  console.log(`Sources (${sources.length}):`);
   for (const { id, title, profiles, media = [], data = [] } of sources) {
     const tracks = media.map(({ kind, direction }) => `${kind} ${direction}`);
     console.log(`  - ${id} (${title}) | profiles=[${profiles.join(",")}] | media=[${tracks.join(",")}] | data=[${data.join(",")}]`);
   }
-
-  if (args.listOnly || sources.length === 0) {
-    await client.close();
-    return;
-  }
-
-  const source = args.sourceId ? sources.find(({ id }) => id === args.sourceId) : sources[0];
-  if (!source) throw new Error(`Unknown source "${args.sourceId}".`);
-  await run(client, source, args);
-
-  await client.close();
-  process.exit(0);
 }
 
-main().catch((err) => {
-  console.error("[headless-cli] Fatal:", err);
+function printResult(name: string, { content = [], structuredContent, isError }: CallToolResult) {
+  log(`${name} ${isError ? "failed" : "returned"}:`);
+  for (const block of content) console.log(block.type === "text" ? block.text : `[${block.type}]`);
+  const repeated = content.some((block) => block.type === "text" && block.text === JSON.stringify(structuredContent));
+  if (structuredContent && !repeated) console.log(JSON.stringify(structuredContent));
+}
+
+class Session {
+  private connection?: RealtimeConnection;
+  private last?: { sourceId: string; params?: Record<string, unknown> };
+  private stats?: ReturnType<typeof setInterval>;
+  readonly input = readline.createInterface({ input: process.stdin });
+  private answer?: (line: string) => void;
+
+  constructor(
+    private readonly client: Client,
+    private readonly supported: boolean,
+    private readonly options: { profile?: RealtimeProfile; yes: boolean; onEnded: () => void },
+  ) {}
+
+  get isOpen(): boolean {
+    return this.connection !== undefined;
+  }
+
+  get asking(): boolean {
+    return this.answer !== undefined;
+  }
+
+  sources(): Promise<RealtimeSource[]> {
+    return this.supported ? listSources(this.client) : Promise.resolve([]);
+  }
+
+  async tools() {
+    const { tools } = await this.client.listTools();
+    console.log(`Tools (${tools.length}):`);
+    for (const { name, description } of tools) console.log(`  - ${name}: ${description ?? ""}`);
+  }
+
+  async call(name: string, args: Record<string, unknown> = {}): Promise<void> {
+    const result = await this.client.callTool({ name, arguments: args }) as CallToolResult;
+    printResult(name, result);
+    const reference = result.isError ? undefined : getRealtimeReference(result);
+    if (!reference) return;
+    const source = (await this.sources()).find(({ id }) => id === reference.sourceId);
+    if (!source) return log(`The result refers to the source "${reference.sourceId}", which this server does not offer.`);
+    if (this.connection && this.last?.sourceId === reference.sourceId &&
+        JSON.stringify(this.last.params ?? {}) === JSON.stringify(reference.params ?? {})) return log(`"${source.title}" is already open.`);
+    if (!await this.agrees(source)) return log(`Not connected to "${source.title}".`);
+    await this.connect(source, reference.params);
+  }
+
+  private async agrees(source: RealtimeSource): Promise<boolean> {
+    if (this.options.yes) return true;
+    if (!process.stdin.isTTY) {
+      log("Pass --yes to connect the sources that tools refer to.");
+      return false;
+    }
+    process.stdout.write(`Connect to the live source "${source.title}"? [y/N] `);
+    return /^y(es)?$/i.test((await new Promise<string>((resolve) => { this.answer = resolve; })).trim());
+  }
+
+  /** The user named this source, so there is nothing to ask. */
+  async open(sourceId: string, params?: Record<string, unknown>): Promise<void> {
+    const source = (await this.sources()).find(({ id }) => id === sourceId);
+    if (!source) throw new Error(`Unknown source "${sourceId}".`);
+    await this.connect(source, params);
+  }
+
+  private async connect(source: RealtimeSource, params?: Record<string, unknown>) {
+    await this.close();
+    const media: Media = { video: { packets: 0, bytes: 0 }, audio: { packets: 0, bytes: 0 } };
+    const connection = this.connection = await connectSource(this.client, source, {
+      params, profile: this.options.profile, WebSocket: WebSocket as never, createPeer: (config) => createPeer(config, media),
+    });
+    this.last = { sourceId: source.id, params };
+    log(`Connected! connectionId=${connection.connectionId}`);
+    if (source.media?.some(({ direction }) => direction === "host-to-server")) {
+      log("This source also accepts audio or video from you. This client sends none.");
+    }
+
+    const from = connection.profile === "webrtc" ? "← (DataChannel)" : "←";
+    connection.onApp((payload) => log(from, JSON.stringify(payload)));
+    connection.onBinary((bytes) => log(from, `[binary frame: ${bytes.byteLength} bytes]`));
+    connection.onObservation(({ seq, content }) => {
+      log(`Observation ${seq} from the server:`);
+      for (const block of content) console.log(block.type === "text" ? block.text : `[image, ${block.mimeType}]`);
+    });
+    connection.onStateChange(() => {
+      if (this.connection !== connection) return;
+      this.forget();
+      log(connection.ended ? `The server ended ${connection.connectionId}: ${connection.ended}.` : `Lost ${connection.connectionId}.`);
+      this.options.onEnded();
+    });
+    if (source.media?.length) this.stats = setInterval(() => {
+      const { video, audio } = media;
+      log(`VP8 RTP packets=${video.packets}, bytes=${video.bytes}; Opus RTP packets=${audio.packets}, bytes=${audio.bytes}`);
+    }, 1000);
+  }
+
+  sendApp(payload: unknown) {
+    if (!this.connection) throw new Error("No source is open.");
+    log("→", JSON.stringify(payload));
+    this.connection.sendApp(payload);
+  }
+
+  private forget() {
+    clearInterval(this.stats);
+    this.connection = undefined;
+  }
+
+  async close() {
+    const { connection } = this;
+    if (!connection) return;
+    this.forget();
+    log(`Closing ${connection.connectionId}...`);
+    await connection.close();
+  }
+
+  /** Returns false when the user wants to stop. */
+  async command(line: string): Promise<boolean> {
+    if (this.answer) {
+      const answer = this.answer;
+      this.answer = undefined;
+      answer(line);
+      return true;
+    }
+    const text = line.trim();
+    if (text.startsWith("{")) {
+      this.sendApp(JSON.parse(text));
+      return true;
+    }
+    const [, verb, name, rest] = text.match(/^(\S*)\s*(\S*)\s*([^]*)$/)!;
+    if (verb === "quit") return false;
+    if (verb === "sources") printSources(await this.sources());
+    else if (verb === "tools") await this.tools();
+    else if (verb === "call" && name) await this.call(name, json(rest));
+    else if (verb === "open" && name) await this.open(name, json(rest));
+    else if (verb === "reopen" && this.last) await this.open(this.last.sourceId, this.last.params);
+    else if (verb === "close") await this.close();
+    else if (verb) console.log(HELP);
+    return true;
+  }
+}
+
+async function main() {
+  process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code === "EPIPE") process.exit(0);
+  });
+  const { values: args } = parseArgs({
+    args: process.argv.slice(2).filter((arg) => arg !== "--"),
+    options: {
+      url: { type: "string" }, source: { type: "string" }, params: { type: "string" }, call: { type: "string" }, args: { type: "string" },
+      profile: { type: "string" }, duration: { type: "string" }, send: { type: "string" },
+      yes: { type: "boolean", default: false }, list: { type: "boolean", default: false },
+    },
+  });
+  if (!args.url) throw new Error("Pass the server with --url <mcp url>.");
+  const { profile } = args;
+  if (profile !== undefined && profile !== "webrtc" && profile !== "websocket") throw new Error("--profile is webrtc or websocket.");
+
+  const client = new Client(
+    { name: "mcp-realtime-headless-cli", version: "0.1.0" },
+    { versionNegotiation: { mode: "auto" }, extensions: [createRealtimeClientExtension()] },
+  );
+  await client.connect(new StreamableHTTPClientTransport(new URL(args.url)));
+  const info = client.getServerVersion();
+  const supported = Boolean(client.getServerCapabilities()?.extensions?.[REALTIME_EXTENSION_ID]);
+  console.log(`Connected to ${info?.name ?? args.url} ${info?.version ?? ""}`);
+  if (!supported) console.log(`This server does not offer ${REALTIME_EXTENSION_ID}. Its tools still work.`);
+
+  let stop!: () => void;
+  const stopped = new Promise<void>((resolve) => { stop = resolve; });
+  const interactive = Boolean(process.stdin.isTTY);
+  const session = new Session(client, supported, {
+    profile, yes: args.yes,
+    onEnded() {
+      if (interactive) console.log('Type "reopen" to connect again.');
+      else stop();
+    },
+  });
+  try {
+    printSources(await session.sources());
+    if (args.list || (!args.source && !args.call)) await session.tools();
+    if (args.list) return;
+
+    // Read input before the first call, which may ask for consent.
+    let queue = Promise.resolve();
+    session.input.on("line", (line) => {
+      const run = () => session.command(line).then((more) => { if (!more) stop(); })
+        .catch((error: unknown) => log("Error:", error instanceof Error ? error.message : String(error)));
+      // An answer belongs to the command that waits for it. Other commands run one at a time.
+      if (session.asking) void run();
+      else queue = queue.then(run);
+    });
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+    if (args.source) await session.open(args.source, json(args.params));
+    if (args.send) session.sendApp(JSON.parse(args.send));
+    if (args.call) await session.call(args.call, json(args.args));
+    if (!interactive && !session.isOpen) return;
+    if (interactive) console.log('Type "help" for commands, or press Ctrl-C to stop.');
+    if (args.duration) setTimeout(stop, Number(args.duration) * 1000);
+    await stopped;
+  } finally {
+    session.input.close();
+    await session.close();
+    await client.close();
+  }
+}
+
+main().then(() => process.exit(0), (error: unknown) => {
+  console.error("Error:", error instanceof Error ? error.message : error);
   process.exit(1);
 });
