@@ -40,6 +40,7 @@
     "evidence:terminal": "pnpm --filter @mcp-realtime/evidence terminal",
     "evidence:terminal-control": "pnpm --filter @mcp-realtime/evidence terminal-control",
     "evidence:agents": "pnpm --filter @mcp-realtime/evidence agents",
+    "evidence:agents-aloud": "pnpm --filter @mcp-realtime/evidence agents-aloud",
     "evidence:network": "pnpm --filter @mcp-realtime/evidence network",
     "evidence:live-model": "pnpm --filter @mcp-realtime/evidence live-model"
   },

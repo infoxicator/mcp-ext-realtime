@@ -1,6 +1,6 @@
 import {
   SOUND_RATE, cleanName, decodeSound, encodeSound,
-  type Cut, type Participant, type ParticipantMessage, type Rules, type Said, type ServerMessage,
+  type Cut, type Participant, type ParticipantMessage, type Rules, type Said, type ServerMessage, type TurnRef,
 } from "./protocol.js";
 
 /** Where a participant's messages go. */
@@ -31,6 +31,7 @@ export interface ConversationOptions {
   /** Someone joined or left, a turn started or ended, or the rules or the pause changed. */
   onChange?: () => void;
   onMessage?: (message: Said | Cut) => void;
+  onSound?: (from: number, turn: number) => void;
   /** Words or sound that arrived after the turn had been stopped. */
   onWasted?: (from: number, wasted: { chars: number; ms: number }) => void;
 }
@@ -50,7 +51,7 @@ export const DEFAULT_RULES: Rules = { oneAtATime: true, interruptions: "anyone",
 /** One live conversation. It decides who may speak, and passes on words and sound. It does not know how they travel. */
 export class Conversation {
   private readonly members = new Map<number, Member>();
-  private readonly options: Required<Omit<ConversationOptions, "rules" | "onChange" | "onMessage" | "onWasted">> & ConversationOptions;
+  private readonly options: Required<Omit<ConversationOptions, "rules" | "onChange" | "onMessage" | "onSound" | "onWasted">> & ConversationOptions;
   private log: Array<Said | Cut> = [];
   private seq = 0;
   private nextId = 1;
@@ -217,11 +218,12 @@ export class Conversation {
   }
 
   /** Why this participant may not start now. Stops others if it may interrupt them. */
-  private refuse(member: Member, interrupt = false): Cut["reason"] | undefined {
+  private refuse(member: Member, interrupt?: true | TurnRef): Cut["reason"] | undefined {
     const person = member.kind === "person";
     if (this.paused && !person) return this.paused === "limit" ? "limit" : "paused";
     const others = [...this.members.values()].filter((other) => other.open && other.id !== member.id);
-    if (interrupt && others.every((other) => person || (other.kind === "agent" && this.rules.interruptions === "anyone"))) {
+    const meant = (other: Member) => typeof interrupt === "object" && interrupt.from === other.id && interrupt.turn === other.turn;
+    if (interrupt && others.every((other) => person || (other.kind === "agent" && this.rules.interruptions === "anyone" && meant(other)))) {
       for (const other of others) this.cut(other, "interrupted", member.id);
       return undefined;
     }
@@ -262,6 +264,7 @@ export class Conversation {
     member.samples += frame.pcm.length;
     const relayed = encodeSound({ ...frame, from: member.id });
     for (const other of this.members.values()) if (other.id !== member.id) other.outlet?.sound?.(relayed);
+    this.options.onSound?.(member.id, member.turn);
     if (this.playedMs(member) > this.options.maxTurnMs) return this.cut(member, "limit");
     this.endIfQuiet(member, this.options.silentMs, "silent");
   }

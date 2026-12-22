@@ -88,13 +88,35 @@ for (const way of ways) {
     await until(() => deploys.heard.get(`${logs.id}/1`) === "I will restart ", "the first words before the turn ends");
     logs.member.say("the payment service");
     await until(() => deploys.heard.get(`${logs.id}/1`)?.endsWith("service"), "the rest");
-    deploys.member.say("Wait.", { interrupt: true });
+    deploys.member.say("Wait.", { interrupt: { from: logs.id, turn: 1 } });
     await until(() => logs.stopped.length, "the stop");
     assert.deepEqual([logs.stopped[0]!.reason, logs.stopped[0]!.by, logs.stopped[0]!.at], ["interrupted", deploys.id, 34]);
     assert.equal(logs.member.speaking, false);
     deploys.member.finish();
     await until(() => conversation.speaking.length === 0, "the end of the turn");
     assert.equal(logs.heard.get(`${deploys.id}/1`), "Wait.");
+  });
+
+  test(`${way}: two agents that object to the same turn do not stop each other, and a person stops both`, async (t) => {
+    const { join, conversation } = await start(t, way);
+    const [logs, first, second, ada] = [await join("Logs"), await join("First"), await join("Second"), await join("Ada", "person")];
+    logs.member.say("I will restart ");
+    await until(() => first.heard.size && second.heard.size, "the first words");
+    const interrupt = { from: logs.id, turn: 1 };
+    first.member.say("No, ", { interrupt });
+    await until(() => logs.stopped.length, "the stop");
+    // It decided before it knew that someone else was faster.
+    second.member.say("Do not. ", { interrupt });
+    await until(() => second.stopped.length, "the refusal");
+    assert.equal(second.stopped[0]!.reason, "busy");
+    // Agents have to say whom they mean.
+    second.member.say("All stop. ", { interrupt: true });
+    await until(() => second.stopped.length === 2, "the second refusal");
+    first.member.say("that keeps the setting.");
+    await until(() => logs.heard.get(`${first.id}/1`) === "No, that keeps the setting.", "the whole correction");
+    ada.member.say("Quiet, please.", { interrupt: true });
+    await until(() => first.stopped[0]?.reason === "interrupted", "the person's stop");
+    assert.deepEqual(conversation.speaking.map(({ from }) => from), [ada.id]);
   });
 
   test(`${way}: whoever starts second is told to stop, and nobody hears it`, async (t) => {
@@ -172,7 +194,7 @@ for (const way of ways) {
     await until(() => b.sound.length === 3, "three frames");
     assert.deepEqual([b.sound[0]!.from, b.sound[0]!.turn, [...b.sound[2]!.pcm]], [a.id, 1, [...pcm]]);
     assert.equal(a.sound.length, 0, "Nobody hears themselves");
-    b.member.say("Stop", { interrupt: true });
+    b.member.say("Stop", { interrupt: { from: a.id, turn: 1 } });
     a.member.sound(pcm);
     await until(() => a.stopped.length, "the stop");
     a.member.sound(pcm);

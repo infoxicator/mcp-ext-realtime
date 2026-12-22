@@ -75,7 +75,7 @@ async function text(way: Way, rtt: number) {
     audience = 0;
     let triggeredAt = 0;
     let said = 0;
-    heard = { onWord: (word) => { if (object && word === TRIGGER) { listener.member.say("Stop. ", { interrupt: true }); listener.member.finish(); } } };
+    heard = { onWord: (word) => { if (object && word === TRIGGER) { listener.member.say("Stop. ", { interrupt: listener.member.state.speaking[0] }); listener.member.finish(); } } };
     const start = now();
     const draft: string[] = [];
     for (let word = 0; word < WORDS && stoppedAt === undefined; word++) {
@@ -154,7 +154,7 @@ async function sound(way: Exclude<Way, "finished">, rtt: number) {
     onFrame = (index, from) => {
       if (!object || index !== TRIGGER || from !== speaker.id) return;
       onFrame = undefined;
-      listener.member.say("Stop.", { interrupt: true });
+      listener.member.say("Stop.", { interrupt: listener.member.state.speaking[0] });
       listener.member.finish();
     };
     const [up, down] = [speaker.link.bytes(), listener.link.bytes()];

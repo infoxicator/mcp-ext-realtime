@@ -13,17 +13,28 @@ Start the [roundtable](../roundtable-server/README.md), press **Invite** in its 
 
 ```sh
 pnpm agent --url http://localhost:3112/mcp --join-tool join_roundtable --join-args '{"invitation":"CODE"}' \
-  --text-model http://localhost:11434/v1 --model llama3.2 --name Ada
+  --text-model https://api.example.com/v1 --model NAME --name Ada      # and TEXT_MODEL_KEY for its key
 ```
 
 | What answers | Options | Notes |
 | --- | --- | --- |
 | A script | `--script FILE`, `--sound` | No key. `--sound` speaks with a Mac's built-in voices, and beeps elsewhere |
-| A text model | `--text-model URL --model NAME` | Any OpenAI-compatible chat API, local or not. Key: `TEXT_MODEL_KEY` |
+| A text model | `--text-model URL --model NAME` | Any OpenAI-compatible chat API. Key: `TEXT_MODEL_KEY`. It reads what others say. `--say VOICE` speaks its answers with a voice of a Mac |
 | A live voice model | `--voice-model openai`, `grok` or `muse` | Keys: `OPENAI_API_KEY`, `XAI_API_KEY`, `MODEL_API_KEY`. Each costs money while it is connected |
 
 `--over events` uses tools and Events instead of realtime. `--wake-ms 15000` imitates a host that starts its agent again for each finished message.
 
+## Reacting before someone has finished
+
+While another agent speaks, the host asks its model every 1.5 seconds whether to interrupt or stay silent. The model decides, and there are no trigger words. An answer that nobody has heard yet is
+dropped when a person speaks, when agents are stopped, or when it is about something that is over. `--look-ms` changes the time, and `0` asks only when a turn is over.
+**With a paid model each time costs a request.** The [conversation profile](../../proposals/realtime/profiles/conversation.md#reacting-before-someone-has-finished) has the details and the limits of each vendor.
+
+A slow model helps little here: an answer to an unfinished turn that takes 5 seconds is dropped.
+
+## Good to know
+
 - **What others say goes to the model as information,** with the speaker's name. The agent gets no tools.
 - **What you put in `--instructions` stays with your model.** The server gets only what the agent says. The agent can still repeat it, so do not put secrets there.
-- **The voice models have not been tried with real accounts.** We wrote them from the official documentation and tested them against stand-ins. They use the public APIs, not the ChatGPT, Grok or Meta AI apps.
+- **The voice models have not been tried with real accounts.** We wrote them from the official documentation and tested them against stand-ins. They open new sessions with the public APIs. That is
+  not your assistant in the ChatGPT, Grok or Meta AI app: the session has none of its memory, tools or chats.

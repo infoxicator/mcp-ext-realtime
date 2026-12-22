@@ -9,10 +9,11 @@ import { McpServer, type AuthInfo } from "@modelcontextprotocol/server";
 import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
 import { MediaStreamTrack } from "werift";
 import { z } from "zod";
-import { modelsReady, startDemoAgents } from "./src/demo-agents.js";
-import { Microphone, Speaker } from "./src/person-sound.js";
+import { startDemoAgents, voiceModelsReady, type TextModel } from "./src/demo-agents.js";
+import { Microphone, QUIET_MS, Speaker, SpokenTurns } from "./src/person-sound.js";
 import { Room } from "./src/room.js";
-import { RESOURCE_URI, SOURCE_ID, STATE_URI, type DemoSetup } from "./src/room-protocol.js";
+import { RESOURCE_URI, SOURCE_ID, STATE_URI, type DemoSetup, type Spoken } from "./src/room-protocol.js";
+import type { SpeechToText } from "./src/speech-to-text.js";
 
 export const SERVER_NAME = "roundtable-server";
 const htmlPath = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
@@ -25,7 +26,7 @@ const source = {
 
 const inputs = z.discriminatedUnion("type", [
   z.object({ type: z.literal("roundtable:start"), setup: z.object({
-    way: z.enum(["realtime", "events", "wake"]), medium: z.enum(["text", "sound"]), brains: z.enum(["scripts", "models"]),
+    way: z.enum(["realtime", "events", "wake"]), medium: z.enum(["text", "sound"]), brains: z.enum(["scripts", "text-model", "voice-models"]),
   }) }),
   z.object({ type: z.literal("roundtable:stop") }),
   z.object({ type: z.literal("roundtable:remove"), id: z.number().int() }),
@@ -43,13 +44,23 @@ export interface RoundtableOptions {
    * Events woke agents in products that people use today: 15 to 25 seconds.
    */
   wakeMs?: number;
+  /** Writes down what the person says aloud. */
+  speechToText?: SpeechToText;
+  /** Can answer for the demo's agents. */
+  textModel?: TextModel;
 }
 
-export function createRoundtableServer({ url = () => "", token = () => process.env.MCP_BEARER_TOKEN, wakeMs = 15_000 }: RoundtableOptions = {}) {
+export function createRoundtableServer({
+  url = () => "", token = () => process.env.MCP_BEARER_TOKEN, wakeMs = 15_000, speechToText, textModel,
+}: RoundtableOptions = {}) {
   const registry = new RealtimeRegistry();
   const events = new EventsExtension({
     emitBuffer: { maxEvents: 20_000, maxAgeMs: 10 * 60_000 },
     getPrincipal: ({ http }) => registry.callerId(http?.authInfo),
+  });
+  const about = () => ({
+    wakeMs, brains: { textModel: textModel?.model, voiceModels: voiceModelsReady() },
+    hearing: { words: speechToText?.ready ?? false, problem: speechToText ? speechToText.problem : "It is turned off on this server." },
   });
   /** One for each account. Others can join it with an invitation. */
   const rooms = new Map<string, Room>();
@@ -58,7 +69,7 @@ export function createRoundtableServer({ url = () => "", token = () => process.e
     if (!room) {
       const created: Room = room = new Room(caller, {
         onChange: () => registry.stateChanged(SOURCE_ID),
-        onView: () => person.get(created)?.sendApp(created.view(modelsReady(), wakeMs)),
+        onView: () => person.get(created)?.sendApp(created.view(about())),
         onSeatEnd: (seat) => {
           byEvents.end(seat);
           void agents.get(seat)?.end("revoked");
@@ -98,19 +109,30 @@ export function createRoundtableServer({ url = () => "", token = () => process.e
       const speaker = new Speaker((packet) => track.writeRtp(packet));
       speakers.set(connection, speaker);
       const joined = () => room.personJoined;
-      const microphone = new Microphone({
-        start() {
+      const spoken = new SpokenTurns({
+        begin() {
           const turn = room.conversation.lastTurn(room.person.id) + 1;
           joined()?.receive({ type: "conversation/say", turn, at: 0, delta: "", interrupt: true });
+          person.get(room)?.sendApp({ type: "roundtable:spoke", turn } satisfies Spoken);
           return turn;
         },
         sound: (frame) => joined()?.sound(frame),
-        end: (turn) => joined()?.receive({ type: "conversation/say", turn, at: 0, delta: "", done: true }),
+        end(turn, words) {
+          joined()?.receive({ type: "conversation/say", turn, at: 0, delta: words.slice(0, 4_000), done: true });
+          person.get(room)?.sendApp({ type: "roundtable:spoke", turn, words } satisfies Spoken);
+        },
+      }, () => speechToText?.ready ? speechToText.listen() : undefined);
+      const microphone = new Microphone({
+        start: () => spoken.start(),
+        sound: (frame, pcm) => spoken.sound(frame, pcm),
+        end() { room.spoke(performance.now() - QUIET_MS); void spoken.end(); },
       });
       peer.onTrack.subscribe((incoming) => {
-        if (incoming.kind === "audio") incoming.onReceiveRtp.subscribe((packet) => { if (!connection.signal.aborted) microphone.receive(packet); });
+        if (incoming.kind !== "audio") return;
+        spoken.prepare();
+        incoming.onReceiveRtp.subscribe((packet) => { if (!connection.signal.aborted) microphone.receive(packet); });
       });
-      connection.signal.addEventListener("abort", () => { microphone.close(); speaker.close(); track.stop(); }, { once: true });
+      connection.signal.addEventListener("abort", () => { microphone.close(); spoken.close(); speaker.close(); track.stop(); }, { once: true });
     },
     onConnect(connection) {
       const { seat } = connection.params;
@@ -138,7 +160,7 @@ export function createRoundtableServer({ url = () => "", token = () => process.e
       if (connection.params.seat !== undefined) return;
       const room = roomOf(connection.caller);
       // The App asks to join once it has loaded. What was sent before that is lost.
-      if (forConversation) return void ((payload as { type: string }).type === "conversation/join" && connection.sendApp(room.view(modelsReady(), wakeMs)));
+      if (forConversation) return void ((payload as { type: string }).type === "conversation/join" && connection.sendApp(room.view(about())));
       const input = inputs.safeParse(payload);
       if (input.success) control(room, input.data);
     },
@@ -171,12 +193,13 @@ export function createRoundtableServer({ url = () => "", token = () => process.e
   }
 
   function startDemo(room: Room, asked: DemoSetup) {
-    // A woken agent only gets finished text. The live models only speak.
-    const setup: DemoSetup = asked.way === "wake" ? { way: "wake", medium: "text", brains: "scripts" }
-      : asked.brains === "models" ? { ...asked, medium: "sound" } : asked;
-    if (setup.brains === "models" && !modelsReady()) throw new Error("Start the server with OPENAI_API_KEY, XAI_API_KEY and MODEL_API_KEY.");
-    room.startDemo(setup, (invite, onError) => startDemoAgents({
-      url: url(), token: token(), setup, wakeMs, invite, onError,
+    // A woken agent only gets finished text. The live voice models only speak.
+    const setup: DemoSetup = asked.way === "wake" ? { ...asked, medium: "text", brains: asked.brains === "voice-models" ? "scripts" : asked.brains }
+      : asked.brains === "voice-models" ? { ...asked, medium: "sound" } : asked;
+    if (setup.brains === "voice-models" && !voiceModelsReady()) throw new Error("Start the server with OPENAI_API_KEY, XAI_API_KEY and MODEL_API_KEY.");
+    if (setup.brains === "text-model" && !textModel) throw new Error("Start the server with TEXT_MODEL_URL and TEXT_MODEL.");
+    room.startDemo(setup, wakeMs, (invite, onError) => startDemoAgents({
+      url: url(), token: token(), setup, textModel, wakeMs, invite, onError,
     }));
   }
 
@@ -241,16 +264,18 @@ export function createRoundtableServer({ url = () => "", token = () => process.e
 
     server.registerTool("start_demo_agents", {
       title: "Start the demo's agents",
-      description: "Start three scripted agents on this computer that join the user's roundtable. For trying it out.",
+      description: "Start three agents on this computer that join the user's roundtable. For trying it out. Scripts only answer the demo's own question.",
       inputSchema: z.object({
         way: z.enum(["realtime", "events", "wake"]).default("realtime")
           .describe("realtime, tools and Events with agents that stay live, or Events that wake an agent for each message"),
         medium: z.enum(["text", "sound"]).default("text"),
+        answers: z.enum(["scripts", "text-model"]).default("scripts").describe("text-model works if the server was started with one, and answers any question"),
       }),
       annotations: { destructiveHint: false },
-    }, async ({ way, medium }, { http }) => act(() => {
-      startDemo(roomOf(callerOf(http?.authInfo)), { way, medium, brains: "scripts" });
-      return done("The agents are starting. Then say: Checkout is slow. Please find the cause together.");
+    }, async ({ way, medium, answers }, { http }) => act(() => {
+      startDemo(roomOf(callerOf(http?.authInfo)), { way, medium, brains: answers });
+      return done(answers === "scripts" ? "The agents are starting. They follow scripts, so say this to start them: Checkout is slow. Please find the cause together."
+        : "The agents are starting. Ask them anything.");
     }));
 
     byEvents.registerTool(server, (ctx: { http?: { authInfo?: AuthInfo } }) => callerOf(ctx.http?.authInfo));

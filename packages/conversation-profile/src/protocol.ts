@@ -21,6 +21,10 @@ export const JoinSchema = z.object({
   since: count,
 });
 
+export const TurnRefSchema = z.object({ from: z.number().int().positive(), turn: z.number().int().positive() });
+/** One turn of one participant. */
+export type TurnRef = z.infer<typeof TurnRefSchema>;
+
 export const SaySchema = z.object({
   type: z.literal("conversation/say"),
   /** The participant numbers its own turns: 1, 2, 3. */
@@ -31,8 +35,11 @@ export const SaySchema = z.object({
   delta: z.string().max(4_000),
   /** Nothing more follows. With sound, sent after the last of it. */
   done: z.boolean().optional(),
-  /** Only on the first part: stop whoever is speaking, if the rules allow it. */
-  interrupt: z.boolean().optional(),
+  /**
+   * Only on the first part: the turn to stop, if the rules allow it. An agent has to name it. Otherwise a second agent
+   * that reacts to the same mistake would stop the first one's correction. A person may use `true`, for everyone.
+   */
+  interrupt: z.union([z.literal(true), TurnRefSchema]).optional(),
 });
 
 /** Only from a person. */

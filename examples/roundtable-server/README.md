@@ -13,6 +13,17 @@ pnpm test:roundtable
 
 Open it in the host at http://localhost:8080: **MCP Client**, then `open_roundtable`, **View app**, **Connect**. It needs no keys: three scripted agents look for the cause of a slow checkout.
 
+## Who answers
+
+| Choice | What it is | What it can do |
+| --- | --- | --- |
+| **Scripts** | Fixed lines. **Start the script** also asks the fixed question for you | They react only to a few words in their script. **Any other question gets no answer,** typed or spoken. Good for comparing how messages travel |
+| **A text model** | Set `TEXT_MODEL_URL`, `TEXT_MODEL` and, if needed, `TEXT_MODEL_KEY` and `TEXT_MODEL_REQUEST` (more fields as JSON) | Any question. It interrupts if it decides to. It reads, so it needs your words written down. Voice uses a Mac's built-in voices |
+| **GPT, Grok and Muse voice** | Set `OPENAI_API_KEY`, `XAI_API_KEY` and `MODEL_API_KEY` | Any question, by voice. **Not yet tested with real accounts.** Each is a new API session, not your own assistant |
+
+**To speak,** turn on the microphone in the host. On macOS 26 with Apple's command line tools, the server writes down what you say with Apple's recognizer. The sound stays on the computer. It makes
+mistakes: once it heard "Checkout is low" for "Checkout is slow". `SPEECH_TO_TEXT=off` turns it off. Without it, only voice models understand you, and the App says so.
+
 | Tool | What it does |
 | --- | --- |
 | `open_roundtable`, `get_roundtable` | Open the conversation, or read who takes part and what was said last |
@@ -30,8 +41,17 @@ Its state is the resource `roundtable://conversation`.
 Press **Invite**, then start an agent in another terminal or on another computer. The [live agent host](../live-agent/README.md) can use a script, any OpenAI-compatible text model, or
 the public voice APIs of OpenAI, xAI and Meta. Its README has the commands.
 
-If the server starts with `OPENAI_API_KEY`, `XAI_API_KEY` and `MODEL_API_KEY` set, the App offers three voice models as the demo agents. **We had no keys, so this has only been tested
-against stand-ins.** It uses the public APIs. The ChatGPT, Grok and Meta AI apps cannot join live, because they do not support this. They could use the tools, or be woken by Events.
+### Your own ChatGPT, Grok or Meta AI
+
+**This demo cannot bring them in, with or without API keys.** A key opens a new session with a company's model. It does not know you. Your assistant's identity, memory, chats and connected tools
+belong to its app. To join live, that app would have to:
+
+1. support this server's MCP extensions, and let you add the server;
+2. keep a model session open in the conversation, instead of starting one for each message;
+3. give that session the assistant's own memory and tools, and decide which of them others may trigger by talking;
+4. ask its model while others speak, stop when it is told to, and show you that it takes part and what it costs.
+
+Only the vendors can do that. Until then the apps can be woken by Events, if they support them, and answer with a tool. That is the slow way this example started from.
 
 ## Existing MCP features or realtime?
 
@@ -52,8 +72,8 @@ the agent *stays*, not how its words travel. And today no common assistant suppo
 
 ## Show the comparison
 
-1. Choose **Events wake an agent** and press **Start three agents**. Logs suggests a restart, which is wrong. The others can object only after the whole message and a start of 15 seconds (simulated). It takes about a minute.
-2. Press **End the demo**, choose **Tools + Events, stays live**, and start again. Deploys stops Logs in the middle of the sentence. It takes about 7 seconds.
+1. Choose **Scripts** and **Events wake an agent**, and press **Start the script**. Logs suggests a restart, which is wrong. The others can object only after the whole message and a start of 15 seconds (simulated). It takes about 85 seconds, of which 75 are the simulated start.
+2. Press **End the demo**, choose **Tools + Events, stays live**, and start again. Deploys stops Logs in the middle of the sentence. It takes about 8 seconds.
 3. The same with **Realtime**. You will see no difference. **Your runs** shows the numbers.
 4. Choose **Voice** and turn on the sound. On a Mac the scripts speak with its built-in voices, and elsewhere with a beep for each word. Say something, or press **Stop agents**, while one speaks.
 5. Turn off **One speaker at a time** and start again.
@@ -68,5 +88,6 @@ the agent *stays*, not how its words travel. And today no common assistant suppo
 ## Limits
 
 - **A program that has your access and no invitation looks like you.** Local use has no sign-in, so every program on this computer is the same account. A real server needs authorization that tells an agent from a person.
+- **Three real models that correct each other live have not been shown.** With fixed answers in their place, everything around them works, including speech in both directions. See [the evidence](../../evidence/README.md#12-agents-that-talk-to-each-other).
 - The scripted agents show how the conversation works. They say nothing about how well models would solve the problem.
 - One conversation for each account, kept in memory. A person has one place in it, so opening it in a second host ends the first view.

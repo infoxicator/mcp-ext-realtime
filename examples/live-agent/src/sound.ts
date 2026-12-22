@@ -82,6 +82,7 @@ export class Ear {
   private timer?: ReturnType<typeof setInterval>;
   private next = performance.now();
   private waiting: Array<() => void> = [];
+  private pause?: { done: () => void; before: number };
 
   /** With `silence`, a frame comes also when nobody speaks. Some models need that. */
   constructor(private readonly out: (frame: Int16Array) => void, private readonly silence: boolean) {}
@@ -100,6 +101,9 @@ export class Ear {
   /** Runs `done` when everything heard so far was passed on. */
   whenQuiet(done: () => void): void { this.waiting.push(done); }
 
+  /** Runs `done` at the next short pause between words, or after `ms` without one. */
+  atPause(done: () => void, ms: number): void { this.pause = { done, before: performance.now() + ms }; }
+
   private tick() {
     const now = performance.now();
     if (now - this.next > 500) this.next = now;
@@ -112,9 +116,13 @@ export class Ear {
         if (this.silence) this.out(new Int16Array(FRAME));
         for (const done of this.waiting.splice(0)) done();
       }
+      const { pause } = this;
+      if (pause && (now >= pause.before || frames.every(isQuiet))) { this.pause = undefined; pause.done(); }
     }
   }
 }
+
+const isQuiet = (frame: Int16Array) => frame.every((sample) => Math.abs(sample) < 400);
 
 export function mix(frames: Int16Array[]): Int16Array {
   return Int16Array.from({ length: Math.max(...frames.map(({ length }) => length)) }, (_, i) =>

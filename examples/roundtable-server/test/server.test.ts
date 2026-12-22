@@ -5,16 +5,20 @@ import { setTimeout as delay } from "node:timers/promises";
 import { serve, textOf, until } from "@mcp-realtime/demo-state/testing";
 import { SOUND_RATE, encodeSound, type Cut, type Said, type ServerMessage } from "@mcp-realtime/conversation-profile";
 import { connectSource, listSources } from "@mcp-realtime/ext-realtime/client";
-import { MediaStreamTrack, RTCPeerConnection, useOPUS, type RtpPacket } from "werift";
+import { MediaStreamTrack, RTCPeerConnection, useOPUS} from "werift";
 import { startAgent } from "../../live-agent/src/agent.js";
 import { ScriptedBrain } from "../../live-agent/src/scripted.js";
-import { createRoundtableServer } from "../server.js";
-import { Microphone, Speaker } from "../src/person-sound.js";
-import { SOURCE_ID, type RoomView } from "../src/room-protocol.js";
+import { speak } from "../../live-agent/src/speak.js";
+import { TextModelBrain } from "../../live-agent/src/text-model.js";
+import { textStandIn } from "../../live-agent/test/stand-in.js";
+import { createRoundtableServer, type RoundtableOptions } from "../server.js";
+import { Microphone, Speaker, SpokenTurns } from "../src/person-sound.js";
+import { SOURCE_ID, type RoomView, type Spoken } from "../src/room-protocol.js";
+import { MacSpeechToText, type SpeechToText } from "../src/speech-to-text.js";
 
-async function start(t: TestContext, wakeMs = 300) {
+async function start(t: TestContext, wakeMs = 300, more: RoundtableOptions = {}) {
   let url = "";
-  const { registry, createServer, close, roomOf } = createRoundtableServer({ url: () => url, token: () => "ada", wakeMs });
+  const { registry, createServer, close, roomOf } = createRoundtableServer({ url: () => url, token: () => "ada", wakeMs, ...more });
   const served = await serve(t, { registry, createMcpServer: createServer });
   url = served.url;
   t.after(close);
@@ -47,6 +51,42 @@ async function start(t: TestContext, wakeMs = 300) {
   const invite = async (host: Awaited<ReturnType<typeof served.host>>, name: string) =>
     (await host.call("invite_agent", { name })).structuredContent as { invitation: string };
   return { ...served, person, invite, roomOf };
+}
+
+const tone = (i: number) => Int16Array.from({ length: 480 }, (_, j) => 8_000 * Math.sin((i * 480 + j) * 2 * Math.PI * 200 / SOUND_RATE));
+
+/** The person opens the source with a microphone, as a browser host does. */
+async function withMicrophone(
+  t: TestContext, person: Awaited<ReturnType<Awaited<ReturnType<typeof start>>["person"]>>,
+  roomOf: ReturnType<typeof createRoundtableServer>["roomOf"], onSound = () => {},
+) {
+  const microphone = new MediaStreamTrack({ kind: "audio" });
+  const source = (await listSources(person.host.client)).find(({ id }) => id === SOURCE_ID)!;
+  const call = await connectSource(person.host.client, source, {
+    profile: "webrtc", tracks: [microphone as never],
+    createPeer: () => {
+      const peer = new RTCPeerConnection({ bundlePolicy: "max-bundle", codecs: { audio: [useOPUS()] } });
+      peer.onTrack.subscribe((track) => track.onReceiveRtp.subscribe(({ payload }) => { if (payload.length > 20) onSound(); }));
+      return peer as never;
+    },
+  });
+  t.after(() => call.close());
+  const app: unknown[] = [];
+  call.onApp((payload) => app.push(payload));
+  call.sendApp({ type: "conversation/join", since: 0 });
+  await until(() => roomOf("ada").personJoined && app.length, "the person");
+  // It sends all the time, also when it is quiet, as a microphone does.
+  const voice = new Speaker((packet) => microphone.writeRtp(packet));
+  t.after(() => voice.close());
+  let spoken = 0;
+  /** Says something, with nothing but sound. */
+  const speakAloud = async (frames: Int16Array[]) => {
+    spoken += 1;
+    for (const pcm of frames) voice.hear(encodeSound({ from: 9, turn: spoken, pcm }));
+    await delay(frames.length * 20);
+    return performance.now();
+  };
+  return { app, speakAloud };
 }
 
 for (const over of ["realtime", "events"] as const) {
@@ -88,6 +128,8 @@ test("one click starts three agents in their own processes, also woken by each m
   const run = ada.view().runs[0]!;
   assert.ok(run.gapMs! >= 290, `Waking takes at least its simulated time: ${run.gapMs}`);
   assert.equal(run.interruptions, 0);
+  assert.ok(run.replyMs! >= 290 && run.tookMs! > run.replyMs!, `Counts from the question: ${run.replyMs}, ${run.tookMs}`);
+  assert.ok(run.simulatedMs! >= 580 && run.simulatedMs! < run.tookMs!, `Says how much of it was simulated: ${run.simulatedMs}`);
   ada.live.send({ type: "roundtable:stop" });
   await until(() => ada.state().participants.length === 1, "the agents to leave");
 });
@@ -144,34 +186,16 @@ test("a person's browser hears the agents and can stop them by voice", async (t)
   live.send({ type: "conversation/join", since: 0 });
   await until(() => live.app.length, "the state");
 
-  // The person opens the same source with a microphone, as a browser host does.
-  const microphone = new MediaStreamTrack({ kind: "audio" });
   let heard = 0;
-  const source = (await listSources(ada.host.client)).find(({ id }) => id === SOURCE_ID)!;
-  const call = await connectSource(ada.host.client, source, {
-    profile: "webrtc", tracks: [microphone as never],
-    createPeer: () => {
-      const peer = new RTCPeerConnection({ bundlePolicy: "max-bundle", codecs: { audio: [useOPUS()] } });
-      peer.onTrack.subscribe((track) => track.onReceiveRtp.subscribe(({ payload }) => { if (payload.length > 20) heard += 1; }));
-      return peer as never;
-    },
-  });
-  t.after(() => call.close());
-  call.sendApp({ type: "conversation/join", since: 0 });
-  await until(() => roomOf("ada").personJoined, "the person");
+  const { speakAloud } = await withMicrophone(t, ada, roomOf, () => { heard += 1; });
 
-  const tone = (i: number) => Int16Array.from({ length: 480 }, (_, j) => 8_000 * Math.sin((i * 480 + j) * 2 * Math.PI * 200 / SOUND_RATE));
   live.send({ type: "conversation/say", turn: 1, at: 0, delta: "Hmm" });
   let i = 0;
   const speaking = setInterval(() => live.connection.sendBinary(encodeSound({ from: 0, turn: 1, pcm: tone(i++) })), 20);
   t.after(() => clearInterval(speaking));
   await until(() => heard > 20, "sound on the track");
 
-  const packets: RtpPacket[] = [];
-  const voice = new Speaker((packet) => packets.push(packet));
-  t.after(() => voice.close());
-  const talking = setInterval(() => { voice.hear(encodeSound({ from: 9, turn: 1, pcm: tone(i) })); for (const packet of packets.splice(0)) microphone.writeRtp(packet); }, 20);
-  t.after(() => clearInterval(talking));
+  await speakAloud(Array.from({ length: 30 }, (_, i) => tone(i)));
   const cut = await until(() => live.app.find((message): message is Cut => (message as Cut).type === "conversation/cut"), "the stop");
   assert.deepEqual([cut.reason, cut.by], ["interrupted", 1]);
   await until(() => live.app.some((message) => (message as Said).type === "conversation/said" && (message as Said).from === 1), "the person's turn");
@@ -190,4 +214,68 @@ test("a microphone makes one turn of speech, with its first sounds, and none of 
   assert.deepEqual(events, ["start", "end"]);
   assert.ok(frames >= 50 && frames <= 95);
   microphone.close();
+});
+
+test("a question asked only aloud starts an agent that reads, and a spoken follow-up steers it", async (t) => {
+  const spoken = ["Do gift cards still work?", "And are refunds delayed?"];
+  let words = 0;
+  // In the place of a recognizer. It gets the sound, and gives the words only if there was any.
+  const speechToText: SpeechToText = { ready: true, listen: () => {
+    let samples = 0;
+    return { hear: (pcm) => { samples += pcm.length; }, close: () => {}, end: async () => { const heard = samples > SOUND_RATE / 4; samples = 0; return heard ? spoken[words++]! : ""; } };
+  } };
+  const { url, person, invite, roomOf } = await start(t, 300, { speechToText });
+  const ada = await person();
+  const standIn = await textStandIn(t, ({ news }) => /gift cards/.test(news) ? "Gift cards work." : /refunds/.test(news) ? "Refunds are on time." : undefined);
+  const agent = await startAgent({
+    url, token: "ada", over: "realtime", join: { tool: "join_roundtable", args: await invite(ada.host, "Support") },
+    brain: new TextModelBrain({ url: standIn.url, model: "stand-in", instructions: "", name: "Support" }),
+  });
+  t.after(() => agent.stop());
+  const { app, speakAloud } = await withMicrophone(t, ada, roomOf);
+  const said = () => app.filter((message): message is Said => (message as Said).type === "conversation/said").map(({ delta }) => delta).join("");
+  const endedAt = await speakAloud(Array.from({ length: 40 }, (_, i) => tone(i)));
+  await until(() => said().includes("Gift cards work."), () => `an answer, got ${JSON.stringify(app.slice(-3))}`);
+  const tookMs = performance.now() - endedAt;
+  assert.ok(tookMs < 3_000, `${tookMs}`);
+  assert.match(await ada.host.read("roundtable://conversation"), /"ada": "Do gift cards still work\?"/);
+  assert.ok(app.some((message) => (message as Spoken).type === "roundtable:spoke" && (message as Spoken).words === spoken[0]), "The person sees their own words");
+  await speakAloud(Array.from({ length: 40 }, (_, i) => tone(i)));
+  await until(() => said().includes("Refunds are on time."), "an answer to the follow-up");
+});
+
+test("someone who goes on while the last words are written down continues the same turn", async () => {
+  const ended: Array<[number, string]> = [];
+  let turns = 0;
+  const give: Array<(words: string) => void> = [];
+  const spoken = new SpokenTurns(
+    { begin: () => ++turns, sound: () => {}, end: (turn, words) => ended.push([turn, words]) },
+    () => ({ hear: () => {}, close: () => {}, end: () => new Promise((resolve) => give.push(resolve)) }),
+  );
+  assert.equal(spoken.start(), 1);
+  const first = spoken.end();
+  assert.equal(spoken.start(), 1);
+  const second = spoken.end();
+  give[0]!("Wait,");
+  await first;
+  assert.deepEqual(ended, []);
+  give[1]!("not that one.");
+  await second;
+  assert.deepEqual(ended, [[1, "Wait, not that one."]]);
+  // A recognizer that does not answer must not hold up the conversation.
+  assert.equal(spoken.start(), 2);
+  await spoken.end();
+  assert.deepEqual(ended[1], [2, ""]);
+});
+
+test("this Mac writes down speech", async (t) => {
+  const recognizer = await new MacSpeechToText().prepare();
+  if (!recognizer.ready) return t.skip(recognizer.problem);
+  const listener = recognizer.listen();
+  t.after(() => listener.close());
+  for (const [text, pattern] of [["Do gift cards still work?", /gift cards still work/i], ["Stop. Please wait for me.", /wait for me/i]] as const) {
+    const pcm = await speak(text, "Samantha");
+    for (let at = 0; at < pcm.length; at += 480) { listener.hear(pcm.slice(at, at + 480)); await delay(1); }
+    assert.match(await listener.end(), pattern);
+  }
 });

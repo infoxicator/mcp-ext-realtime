@@ -1,107 +1,124 @@
-import { CONVERSATION_RULES, attributed, type Cut, type Participant, type Said } from "@mcp-realtime/conversation-profile";
-import type { Brain, Seat } from "./brain.js";
+import { CONVERSATION_RULES, EARLY_RULES, SOUND_RATE, attributed, type Cut, type TurnEnd } from "@mcp-realtime/conversation-profile";
+import type { Seat } from "./brain.js";
+import { LiveBrain, type LiveOptions, type Turn } from "./live-brain.js";
+import { Player } from "./sound.js";
 
-export interface TextModelOptions { url: string; model: string; key?: string; instructions: string; name: string }
+export interface TextModelOptions extends LiveOptions {
+  url: string; model: string; key?: string; instructions: string; name: string;
+  /** More fields for each request, such as a setting that turns off a model's long reasoning. */
+  extra?: Record<string, unknown>;
+  /** Turns a sentence into sound. Without it, the agent writes. */
+  speak?: (text: string) => Promise<Int16Array>;
+}
 
 const PASS = "PASS";
-/** Wait this long for others before answering, so that two agents rarely start at the same moment. */
-const SETTLE_MS = () => 100 + Math.random() * 200;
+/** A first part this long, or a whole sentence, is spoken without waiting for the rest. */
+const SENTENCE = /^[\s\S]{12,}?[.!?](?=\s)/;
 
-/** Any model with an OpenAI-compatible chat API that streams. Its words go out as they are made. */
-export class TextModelBrain implements Brain {
+/** Any model with an OpenAI-compatible chat API that streams. Its words go out as they are made. It reads, and does not hear. */
+export class TextModelBrain extends LiveBrain {
   readonly label: string;
-  private seat!: Seat;
   private readonly history: Array<{ role: "user" | "assistant"; content: string }> = [];
-  private readonly heard = new Map<string, string>();
-  private news = false;
-  private answering?: AbortController;
+  private request?: AbortController;
   private said = "";
-  private timer?: ReturnType<typeof setTimeout>;
+  private readonly player = new Player({
+    words: (text) => { if (this.seat.speaking) this.seat.say(text); },
+    sound: (frame) => this.seat.sound(frame),
+    end: () => this.finish(),
+  });
 
-  constructor(private readonly options: TextModelOptions) { this.label = options.model; }
+  constructor(private readonly options: TextModelOptions) { super(options); this.label = options.model; }
 
-  async start(seat: Seat) { this.seat = seat; }
-
-  onSaid({ from, turn, delta, done }: Said, who?: Participant) {
-    const key = `${from}/${turn}`;
-    const text = (this.heard.get(key) ?? "") + delta;
-    this.heard.set(key, text);
-    if (done) this.learn(key, attributed(who, text));
+  protected learn(turn: Turn, end: TurnEnd): void {
+    const { who, text } = turn;
+    // Someone may speak without words. This model cannot know what they said.
+    this.history.push({ role: "user", content: text ? attributed(who, text, end) : attributed(who, "(sound without words)", end) });
+    this.heard(turn);
   }
-  onCut({ from, turn, at }: Cut, who?: Participant) {
-    const key = `${from}/${turn}`;
-    this.learn(key, attributed(who, (this.heard.get(key) ?? "").slice(0, at), true));
-  }
-  onState() { this.consider(); }
-  onStopped({ at, reason }: Cut) {
-    const said = this.said.slice(0, at);
-    this.answering?.abort();
-    this.answering = undefined;
-    // The model must not believe that the others heard the rest.
-    if (said) this.history.push({ role: "assistant", content: `${said} [you were stopped here: ${reason}]` });
-    else this.news = true;
+
+  protected think(about?: Turn): void {
+    const request = this.request = new AbortController();
     this.said = "";
+    void this.write(request.signal, about).catch((error: unknown) => {
+      if (request.signal.aborted) return;
+      console.error(`[${this.label}]`, error instanceof Error ? error.message : error);
+      if (this.seat.speaking) this.finish(); else this.thought();
+    });
   }
 
-  private learn(key: string, content: string) {
-    this.heard.delete(key);
-    this.history.push({ role: "user", content });
-    this.news = true;
-    this.consider();
-  }
-
-  private consider() {
-    if (!this.news || this.timer || this.answering) return;
-    this.timer = setTimeout(() => {
-      this.timer = undefined;
-      if (this.news && !this.answering && this.seat.mayStart) void this.answer();
-    }, SETTLE_MS());
-  }
-
-  private async answer() {
-    this.news = false;
-    const answering = this.answering = new AbortController();
-    const { url, key, model, instructions, name } = this.options;
-    this.said = "";
-    try {
-      const response = await fetch(`${url.replace(/\/$/, "")}/chat/completions`, {
-        method: "POST", signal: answering.signal,
-        headers: { "Content-Type": "application/json", ...(key && { Authorization: `Bearer ${key}` }) },
-        body: JSON.stringify({
-          model, stream: true,
-          messages: [{
-            role: "system",
-            content: `Your name here is ${name}. ${CONVERSATION_RULES} To stay silent, answer only ${PASS}. Never write other people's turns.\n\n${instructions}`,
-          }, ...this.history],
-        }),
+  private async write(signal: AbortSignal, about?: Turn) {
+    const { url, key, model, instructions, name, extra, speak } = this.options;
+    const response = await fetch(`${url.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST", signal,
+      headers: { "Content-Type": "application/json", ...(key && { Authorization: `Bearer ${key}` }) },
+      body: JSON.stringify({
+        model, stream: true, ...extra,
+        messages: [{
+          role: "system",
+          content: `Your name here is ${name}. ${CONVERSATION_RULES} To stay silent, answer only ${PASS}. Never write other people's turns.\n\n${instructions}`,
+        }, ...this.history, ...(about ? [{ role: "user", content: `${attributed(about.who, about.text, "open")}\n\n${EARLY_RULES}` }] : [])],
+      }),
+    });
+    if (!response.ok || !response.body) throw new Error(`The model answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    let held = "";
+    let started = false;
+    let spoken = Promise.resolve();
+    const out = (text: string) => {
+      started = true;
+      if (!speak) {
+        if (!this.begin()) return;
+        this.said += text;
+        this.seat.say(text);
+        return;
+      }
+      const sound = speak(text);
+      sound.catch(() => {});
+      spoken = spoken.then(async () => {
+        const pcm = await sound;
+        // The floor is taken with the first sound, not while it is still being made.
+        if (signal.aborted || !this.begin()) return;
+        this.said += text;
+        this.player.addWords(text);
+        this.player.add(pcm);
       });
-      if (!response.ok || !response.body) throw new Error(`The model answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
-      let held = "";
-      for await (const delta of deltas(response.body)) {
-        if (answering.signal.aborted) return;
-        held += delta;
-        // Do not start a turn before it is clear that this is one.
-        if (!this.seat.speaking && PASS.startsWith(held.trim().slice(0, PASS.length))) continue;
-        this.said += held;
-        this.seat.say(held);
-        held = "";
-      }
-      if (answering.signal.aborted || !this.seat.speaking) return;
-      this.history.push({ role: "assistant", content: this.said });
-      this.said = "";
-      this.seat.finish();
-    } catch (error) {
-      if (!answering.signal.aborted) {
-        console.error(`[${this.label}]`, error instanceof Error ? error.message : error);
-        this.seat.finish();
-      }
-    } finally {
-      if (this.answering === answering) this.answering = undefined;
-      this.consider();
+    };
+    for await (const delta of deltas(response.body)) {
+      if (signal.aborted) return;
+      held += delta;
+      // Do not start a turn before it is clear that this is one.
+      if (!started && PASS.startsWith(held.trim().slice(0, PASS.length))) continue;
+      if (!speak) { out(held); held = ""; continue; }
+      for (let sentence; (sentence = SENTENCE.exec(held)?.[0]); held = held.slice(sentence.length)) out(sentence);
     }
+    if (signal.aborted) return;
+    const passed = !started && held.trim().startsWith(PASS);
+    if (held.trim() && !passed) out(held);
+    await spoken;
+    if (signal.aborted) return;
+    if (!this.seat.speaking) this.thought();
+    else if (speak) this.player.close();
+    else this.finish();
   }
 
-  stop() { clearTimeout(this.timer); this.answering?.abort(); }
+  private finish() {
+    if (this.said) this.history.push({ role: "assistant", content: this.said });
+    this.said = "";
+    this.seat.finish();
+    this.thought();
+  }
+  protected forget(): void { this.request?.abort(); this.player.clear(); this.said = ""; }
+  protected stopped({ at, reason }: Cut): void {
+    const heard = this.said.slice(0, at);
+    this.forget();
+    // The model must not believe that the others heard the rest.
+    if (heard) this.history.push({ role: "assistant", content: `${heard} [you were stopped here: ${reason}]` });
+  }
+
+  override async start(seat: Seat) {
+    if (this.options.speak) await this.options.speak("Ready.").then((pcm) => { if (pcm.length < SOUND_RATE / 20) throw new Error("The voice makes no sound."); });
+    await super.start(seat);
+  }
+  override stop(): void { super.stop(); this.request?.abort(); this.player.clear(); }
 }
 
 async function* deltas(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {

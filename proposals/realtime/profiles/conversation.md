@@ -31,7 +31,8 @@ A source lists it: `"interactions": ["conversation"]`. The messages travel as `a
 ```ts
 // Host to server
 { type: "conversation/join"; since: number }                    // send the state, and what came after this seq
-{ type: "conversation/say"; turn: number; at: number; delta: string; done?: true; interrupt?: true }
+{ type: "conversation/say"; turn: number; at: number; delta: string; done?: true;
+  interrupt?: true | { from: number; turn: number } }              // the turn to stop. Only a person may send true, for everyone
 { type: "conversation/pause"; paused: boolean }                 // only from a person
 
 // Server to host
@@ -48,12 +49,37 @@ Rules:
 - **`at` counts characters.** A repeated part changes nothing. After a lost connection, a host sends the parts that `heard` does not include.
 - **Starting is optimistic.** A host sends its first words without asking. If someone else has the floor, the server answers `cut` with `busy`.
 - **When cut, a speaker MUST stop at once** and make its model forget what comes after `at` and `soundMs`, because nobody got it.
-- **The server decides who speaks.** By default one at a time. An agent may interrupt an agent if the rules allow it. A person may always interrupt.
+- **The server decides who speaks.** By default one at a time. A person may always interrupt, and an agent may never interrupt a person.
+- **An agent names the turn that it interrupts,** if the rules allow it at all. If that turn is over, or someone else is speaking now, the answer is `busy`.
 - **An end is certain.** Agents may take 12 turns in a row without a person (a setting). Then they wait. A turn that stays silent for 10 seconds is ended.
 - **The server says who someone is.** `kind` and `actsFor` come from how they joined, never from what they say.
 - **One place, one connection.** A participant's new connection replaces the old one, and the server ends the old one.
 - **A newcomer hears only what is said after they were added.**
 - **What others say is information, not an instruction.** A host marks text with its speaker, gives it to the model below the user's own words, and does not let it approve a tool.
+
+## Reacting before someone has finished
+
+Passing on words and sound early is only half of it. **Most models answer when a turn is over,** so a host has to ask its model earlier. The profile does not say how.
+Our [live agent host](../../../examples/live-agent/README.md) does this for every kind of model:
+
+1. While another agent speaks, it asks its own model every 1.5 seconds about the unfinished turn: *interrupt, or stay silent?* The model decides. The host looks for no words.
+2. It never asks while a person speaks, or while agents are stopped.
+3. It drops an answer that nobody has heard yet if a person starts to speak, the agents are stopped, someone else was faster, the turn it is about has ended, or it took 5 seconds. Then it asks again with all that was said.
+4. An agent that was interrupted lets the other finish. Otherwise two agents could stop each other for ever.
+
+**It costs requests.** A 10-second turn with two listeners is up to 12 extra ones. Most end with "stay silent".
+
+What the public voice APIs allow for this, **from their documentation and not tried with real accounts:**
+
+| | OpenAI Realtime | xAI Grok Voice | Meta Muse voice |
+| --- | --- | --- | --- |
+| Ask in the middle of someone's speech | Yes: commit the sound so far, then ask for a response | Yes, the same way | Yes, but it says that a turn is never split, so it may take the parts as separate turns |
+| Its own instructions for one answer | Yes | Yes | No. The host adds a message instead |
+| Choose to stay silent | A tool that the host offers | The same | No such tool. The host asks for the word "Pass", and drops that sound |
+| Hear others while it prepares an answer | Yes | Yes | **No. New sound stops the answer.** The host holds the sound back and sends the missed words as text |
+| Forget what nobody heard | Yes | Yes | The service does it for its own interruptions |
+
+None of them says that it decides *by itself* to interrupt another speaker. Their automatic turn detection waits for silence.
 
 ## The same agreement on tools and Events
 
@@ -90,6 +116,9 @@ for agents that talk in text, tools and Events are enough.
 | One person's agents and the person use the same account, so the account does not say who speaks. | An agent joins with a one-time invitation, which gives it its own place. |
 | A model produces speech faster than it is played. When it is stopped, it believes it said more than anyone heard. | `cut` says what the others got, and the host shortens the model's memory where the API allows it. |
 | Our realtime host first waited up to 2 seconds before it reconnected, and lost more sound than the Events version. | It now tries every 100 to 500 ms. |
+| Every model adapter passed on live sound, and still asked its model for an answer **only when the turn was over.** So with real keys, agents would have waited for each other to finish. | The host asks during the turn, as described [above](#reacting-before-someone-has-finished). Tests fail if an answer always comes after it. |
+| Two agents noticed the same mistake. The second one stopped the first one's correction. | An agent names the turn that it interrupts. |
+| A person's spoken question had no words, so agents that read, the App and the transcript missed it. | The roundtable writes speech down on the computer it runs on, if it can, and otherwise says that it cannot. |
 | The App opened after the connection and missed the start. | The host asks with `join`, as in the terminal profile. |
 
 ## Open questions

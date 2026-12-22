@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "terminal": "tsx src/terminal/run.ts",
     "terminal-control": "tsx src/terminal/control.ts",
-    "agents": "tsx src/agents/run.ts"
+    "agents": "tsx src/agents/run.ts",
+    "agents-aloud": "tsx src/agents/aloud.ts"
   },
   "dependencies": {
     "@mcp-realtime/conversation-profile": "workspace:*",

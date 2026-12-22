@@ -3,53 +3,14 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { Member, SOUND_RATE, decodeSound, encodeSound, type Cut, type OpenLink, type Said } from "@mcp-realtime/conversation-profile";
-import { Conversation } from "@mcp-realtime/conversation-profile/server";
+import { SOUND_RATE, decodeSound, encodeSound, type Cut } from "@mcp-realtime/conversation-profile";
 import { WebSocketServer } from "ws";
-import type { Brain } from "../src/brain.js";
 import { ScriptedBrain } from "../src/scripted.js";
 import { Player } from "../src/sound.js";
 import { TextModelBrain } from "../src/text-model.js";
 import { VOICE_APIS, VoiceModelBrain } from "../src/voice-model.js";
 import { WakingBrain } from "../src/waking.js";
-
-async function until(check: () => unknown, what: string, ms = 5_000) {
-  for (const start = Date.now(); !check(); await delay(10)) if (Date.now() - start > ms) throw new Error(`Timed out waiting for ${what}`);
-}
-
-/** A conversation without a network, a person in it, and what everyone heard. */
-async function talk(t: TestContext) {
-  const said: Array<Said | Cut> = [];
-  const conversation = new Conversation({ onMessage: (message) => said.push(message) });
-  t.after(() => conversation.close());
-  const link = (id: number): OpenLink => async (events) => {
-    const joined = conversation.join(id, { send: (message) => events.message(message), sound: (frame) => events.sound(frame) });
-    return { send: (message) => joined.receive(message), sound: (frame) => joined.sound(frame), close: async () => joined.lost() };
-  };
-  const sound: Array<{ at: number; ms: number }> = [];
-  const { id } = conversation.add({ name: "Ada", kind: "person", actsFor: "ada" });
-  const person = await Member.join(link(id), { onSound: ({ pcm }) => sound.push({ at: performance.now(), ms: pcm.length * 1000 / SOUND_RATE }) });
-  async function agent(name: string, brain: Brain) {
-    const { id } = conversation.add({ name, kind: "agent", actsFor: "ada" });
-    const early: Array<() => void> = [];
-    let ready = false;
-    const pass = (work: () => void) => { if (ready) work(); else early.push(work); };
-    const member = await Member.join(link(id), {
-      onSaid: (...args) => pass(() => brain.onSaid?.(...args)), onCut: (...args) => pass(() => brain.onCut?.(...args)),
-      onStopped: (...args) => pass(() => brain.onStopped?.(...args)), onState: (...args) => pass(() => brain.onState?.(...args)),
-      onSound: (...args) => pass(() => brain.onSound?.(...args)),
-    });
-    await brain.start(member);
-    ready = true;
-    early.forEach((work) => work());
-    t.after(() => brain.stop());
-    return { id, member };
-  }
-  const ask = (text: string) => { person.say(text, { interrupt: true }); person.finish(); };
-  const textOf = (from: number, turn = 1) => said.flatMap((message) =>
-    message.type === "conversation/said" && message.from === from && message.turn === turn ? message.delta : []).join("");
-  return { conversation, person, agent, ask, said, sound, textOf };
-}
+import { talk, until } from "./harness.js";
 
 /** Answers like the live voice services do: two seconds of sound at once, with its words. */
 async function fakeVoiceApi(t: TestContext, envelope: boolean) {
@@ -108,7 +69,7 @@ for (const name of ["openai", "grok", "muse"] as const) {
     await until(() => textOf(id, 2).length > 5, "the second answer");
     assert.equal(received.filter(({ type }) => type === "input_audio_buffer.commit").length, 1, "Only what had sound is committed");
     ask("Stop.");
-    const cut = said.find((message): message is Cut => message.type === "conversation/cut" && message.from === id)!;
+    const cut = said.find((message): message is Cut & { time: number } => message.type === "conversation/cut" && message.from === id)!;
     assert.ok(cut.soundMs < 1_500);
     if (api.canTruncate) {
       await until(() => received.some(({ type }) => type === "conversation.item.truncate"), "the model to be told");
@@ -148,7 +109,7 @@ test("a text model streams its words, may stay silent, and learns where it was s
   await until(() => textOf(id).includes("restart"), "its first words");
   assert.ok(!textOf(id).includes("a while"), "They came before the answer was complete");
   ask("No!");
-  const cut = said.find((message): message is Cut => message.type === "conversation/cut")!;
+  const cut = said.find((message): message is Cut & { time: number } => message.type === "conversation/cut")!;
   await until(() => requests.length === 3, "the third request");
   const last = requests[2]!.messages;
   assert.equal(last.at(-2)!.content, `${"I would restart the service now and then wait for a while.".slice(0, cut.at)} [you were stopped here: interrupted]`);

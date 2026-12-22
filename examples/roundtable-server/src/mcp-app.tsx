@@ -6,9 +6,10 @@ import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
 import { Bot, Hand, Play, Send, ShieldCheck, Square, UserPlus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { DEMO_AGENTS, type DemoSetup, type RoomInput, type RoomView, type RunSummary, type Way } from "./room-protocol.js";
+import { DEMO_AGENTS, type Brains, type DemoSetup, type RoomInput, type RoomView, type RunSummary, type Spoken, type Way } from "./room-protocol.js";
 import "./styles.css";
 
+/** The scripts answer this. */
 const QUESTION = "Checkout is slow. Please find the cause together.";
 
 const WAYS: Record<Way, { label: string; hint: (view: RoomView) => string }> = {
@@ -18,6 +19,25 @@ const WAYS: Record<Way, { label: string; hint: (view: RoomView) => string }> = {
   },
   events: { label: "Tools + Events, stays live", hint: () => "Agents stay in the conversation. Words travel by one tool and two Events." },
   realtime: { label: "Realtime", hint: () => "Agents stay in the conversation. Words and sound travel on one realtime connection." },
+};
+const ANSWERS: Record<Brains, { label: (view?: RoomView) => string; hint: (view: RoomView) => ReactNode }> = {
+  scripts: {
+    label: () => "Scripts",
+    hint: () => <><b>Scripts, not models.</b> Starting asks “{QUESTION}” for you. They react only to a few words in their script, so any other question gets no answer.</>,
+  },
+  "text-model": {
+    label: (view) => view?.brains.textModel ?? "A text model",
+    hint: (view) => view.brains.textModel
+      ? <><b>One text model, asked separately for each agent.</b> Each agent knows other facts. Ask them anything. While one speaks, the others are asked whether to interrupt.</>
+      : <>To use a text model, start the server with <code>TEXT_MODEL_URL</code> and <code>TEXT_MODEL</code>.</>,
+  },
+  "voice-models": {
+    label: () => "GPT, Grok and Muse voice",
+    hint: (view) => <>
+      <b>New sessions with three public voice APIs.</b> They are not your ChatGPT, Grok or Meta AI assistants, and have none of their memory, tools or chats.{" "}
+      {view.brains.voiceModels ? "Each costs money while it is connected." : <>To use them, start the server with <code>OPENAI_API_KEY</code>, <code>XAI_API_KEY</code> and <code>MODEL_API_KEY</code>.</>} Not yet tested with real accounts.
+    </>,
+  },
 };
 const REASONS: Record<Cut["reason"], string> = {
   interrupted: "stopped", busy: "too late", paused: "stopped by a person", limit: "stopped at the limit",
@@ -35,9 +55,13 @@ function App() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [view, setView] = useState<RoomView>();
   const [problem, setProblem] = useState("");
-  const [setup, setSetup] = useState<DemoSetup>({ way: "realtime", medium: "text", brains: "scripts" });
-  const [draft, setDraft] = useState(QUESTION);
+  const [chosen, setSetup] = useState<DemoSetup>({ way: "realtime", medium: "text", brains: "scripts" });
+  /** An App that opens later shows what runs already. */
+  const setup: DemoSetup = view?.running ?? chosen;
+  const [draft, setDraft] = useState("");
   const [ask, setAsk] = useState<string>();
+  const [unanswered, setUnanswered] = useState(false);
+  const [spoken, setSpoken] = useState<Spoken>();
   const seen = useRef(0);
   const lastTurn = useRef(0);
 
@@ -45,8 +69,12 @@ function App() {
     onApp(payload) {
       const message = parseViewMessage(payload);
       if (!message) {
-        const other = payload as RoomView | { type: "roundtable:error"; message: string };
+        const other = payload as RoomView | Spoken | { type: "roundtable:error"; message: string };
         if (other.type === "roundtable:view") setView(other);
+        else if (other.type === "roundtable:spoke") {
+          lastTurn.current = Math.max(lastTurn.current, other.turn);
+          setSpoken(other);
+        }
         else if (other.type === "roundtable:error") setProblem(other.message);
         return;
       }
@@ -82,6 +110,13 @@ function App() {
     sendApp({ type: "conversation/join", since: 0 });
   }, [joinedAs, sendApp]);
 
+  const you = state?.you;
+  useEffect(() => {
+    if (!spoken || you === undefined) return;
+    const next: Turn = { key: `${you}/${spoken.turn}`, from: you, text: spoken.words ?? "", done: spoken.words !== undefined, sound: true };
+    setTurns((all) => all.some(({ key }) => key === next.key) ? all.map((turn) => turn.key === next.key ? next : turn) : [...all, next]);
+  }, [spoken, you]);
+
   const say = (text: string) => {
     const turn = ++lastTurn.current;
     sendApp({ type: "conversation/say", turn, at: 0, delta: text, done: true, interrupt: true });
@@ -91,15 +126,26 @@ function App() {
   useEffect(() => {
     if (!ask || !view?.running || agents.length < DEMO_AGENTS.length) return;
     setAsk(undefined);
-    setDraft("");
     say(ask);
   });
+  const scripted = view?.running?.brains === "scripts";
+  const last = turns.at(-1);
+  const question = scripted && last?.done && last.from === state?.you ? last.key : undefined;
+  useEffect(() => {
+    setUnanswered(false);
+    if (!question) return;
+    const timer = setTimeout(() => setUnanswered(true), 4_000 + (view?.running?.way === "wake" ? view.wakeMs : 0));
+    return () => clearTimeout(timer);
+  }, [question]);
 
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.parentElement?.scrollTo({ top: end.current.offsetTop }); }, [turns]);
   const speaking = useMemo(() => new Set(state?.speaking.map(({ from }) => from)), [state]);
   const running = view?.running;
   const live = connection === "open" && state !== undefined;
+
+  const available = setup.brains === "scripts" || (setup.brains === "text-model" ? Boolean(view?.brains.textModel) : view?.brains.voiceModels);
+  const joining = Boolean(running) && agents.length < DEMO_AGENTS.length;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -118,20 +164,21 @@ function App() {
       </header>
 
       <section className="setup" aria-label="Demo">
+        <Choice label="Who answers" value={setup.brains} disabled={Boolean(running)}
+          options={(Object.keys(ANSWERS) as Brains[]).map((brains) => [brains, ANSWERS[brains].label(view)])}
+          onChange={(brains) => setSetup({ ...setup, brains, ...(brains === "voice-models" && { medium: "sound" as const, way: setup.way === "wake" ? "realtime" as const : setup.way }) })} />
+        <Choice label="Agents use" value={setup.medium} disabled={Boolean(running) || setup.way === "wake" || setup.brains === "voice-models"}
+          options={[["text", "Text"], ["sound", "Voice"]]} onChange={(medium) => setSetup({ ...setup, medium })} />
         <Choice label="How words travel" value={setup.way} disabled={Boolean(running)}
           options={(["wake", "events", "realtime"] as const).map((way) => [way, WAYS[way].label])}
-          onChange={(way) => setSetup({ ...setup, way, ...(way === "wake" && { medium: "text" as const, brains: "scripts" as const }) })} />
-        <Choice label="Agents use" value={setup.medium} disabled={Boolean(running) || setup.way === "wake" || setup.brains === "models"}
-          options={[["text", "Text"], ["sound", "Voice"]]} onChange={(medium) => setSetup({ ...setup, medium })} />
-        {view?.modelsReady && (
-          <Choice label="Who answers" value={setup.brains} disabled={Boolean(running) || setup.way === "wake"}
-            options={[["scripts", "Scripts"], ["models", "GPT, Grok, Muse"]]}
-            onChange={(brains) => setSetup({ ...setup, brains, ...(brains === "models" && { medium: "sound" as const }) })} />
-        )}
+          onChange={(way) => setSetup({ ...setup, way, ...(way === "wake" && { medium: "text" as const, brains: setup.brains === "voice-models" ? "scripts" as const : setup.brains }) })} />
         {running
           ? <button onClick={() => send({ type: "roundtable:stop" })}><Square size={15} />End the demo</button>
-          : <button className="primary" disabled={!live} onClick={() => { setAsk(QUESTION); send({ type: "roundtable:start", setup }); }}><Play size={15} />Start three agents</button>}
-        {view && <p className="hint">{WAYS[setup.way].hint(view)} {setup.brains === "scripts" && "The agents follow scripts. They are not models."}</p>}
+          : <button className="primary" disabled={!live || !available} onClick={() => { setAsk(setup.brains === "scripts" ? QUESTION : undefined); send({ type: "roundtable:start", setup: chosen }); }}>
+              <Play size={15} />{setup.brains === "scripts" ? "Start the script" : "Bring in three agents"}
+            </button>}
+        {view && <p className="hint">{ANSWERS[setup.brains].hint(view)}</p>}
+        {view && <p className="hint">{WAYS[setup.way].hint(view)}</p>}
         {(problem || running?.error) && <p className="problem" role="alert">{problem || running?.error}</p>}
       </section>
 
@@ -149,17 +196,20 @@ function App() {
             ))}
           </ul>
           <div className="turns" aria-live="polite">
-            {turns.length === 0 && <p className="empty">{ask ? "The agents are joining…" : "Nobody has spoken yet."}</p>}
+            {turns.length === 0 && (
+              <p className="empty">{joining ? "The agents are joining…" : running && !scripted ? "They are listening. Ask them anything, typed or aloud." : "Nobody has spoken yet."}</p>
+            )}
             {turns.map((turn) => (
               <article key={turn.key} className={`${colour(turn.from)} ${turn.done ? "" : "open"} ${turn.from === state?.you ? "mine" : ""}`}>
                 <b>{people[turn.from]?.name ?? "Someone"}</b>
                 <p>
-                  {turn.text || (turn.done && !turn.cut ? "(spoke)" : "")}
+                  {turn.text || (turn.done && !turn.cut ? "(spoke, not written down)" : "")}
                   {!turn.done && <span className="caret" />}
                   {turn.cut && <em> {REASONS[turn.cut.reason]}{turn.cut.by ? ` by ${people[turn.cut.by]?.name ?? "someone"}` : ""}</em>}
                 </p>
               </article>
             ))}
+            {unanswered && question && <p className="empty">No answer. The scripts have no line for this. Choose a model under “Who answers” to ask your own questions.</p>}
             <div ref={end} />
           </div>
           {state?.paused && (
@@ -173,6 +223,13 @@ function App() {
             <input aria-label="Say something" placeholder="Say something. It interrupts whoever speaks." value={draft} onChange={(event) => setDraft(event.target.value)} />
             <button type="submit" disabled={!live || !draft.trim()}><Send size={15} />Say</button>
           </form>
+          {view && (
+            <p className="hint">
+              <b>To speak,</b> turn on the microphone in your host. {view.hearing.words
+                ? "Your words are written down on this computer, so agents that only read can follow."
+                : `Your words are not written down here: ${view.hearing.problem} Only voice models can understand you, so type to the others.`}
+            </p>
+          )}
         </section>
 
         <aside>
@@ -228,8 +285,10 @@ function Invite({ invitations, disabled, onInvite }: { invitations: RoomView["in
 
 function Runs({ runs }: { runs: RunSummary[] }) {
   const cells: Array<[string, (run: RunSummary) => ReactNode]> = [
+    ["First reply", (run) => seconds(run.replyMs)],
+    ["Last answer over", (run) => seconds(run.tookMs)],
+    ["Of that, simulated start", (run) => run.way === "wake" ? seconds(run.simulatedMs) : "none"],
     ["Quiet between agents", (run) => seconds(run.gapMs)],
-    ["Agents' talk took", (run) => seconds(run.tookMs)],
     ["Turns", (run) => run.turns],
     ["Interruptions", (run) => run.interruptions],
     ["Sent after being stopped", (run) => run.medium === "sound" ? `${run.lateMs} ms of sound` : `${run.lateChars} characters`],
@@ -240,10 +299,10 @@ function Runs({ runs }: { runs: RunSummary[] }) {
       <table>
         <thead><tr><th>How words travelled</th>{cells.map(([title]) => <th key={title}>{title}</th>)}</tr></thead>
         <tbody>{runs.map((run) => (
-          <tr key={run.id}><th>{WAYS[run.way].label}, {run.medium === "sound" ? "voice" : "text"}{run.brains === "models" ? ", models" : ""}</th>{cells.map(([title, cell]) => <td key={title}>{cell(run)}</td>)}</tr>
+          <tr key={run.id}><th>{WAYS[run.way].label}, {run.medium === "sound" ? "voice" : "text"}{run.brains === "scripts" ? ", scripts" : ", models"}</th>{cells.map(([title, cell]) => <td key={title}>{cell(run)}</td>)}</tr>
         ))}</tbody>
       </table>
-      <p>Everything runs on this computer, so the network adds almost nothing here. The repeatable test with delays is in evidence/.</p>
+      <p>The first two times count from the end of your first question, or of your last sound if you spoke. Everything runs on this computer, so the network adds almost nothing here. The repeatable test with delays is in evidence/.</p>
     </section>
   );
 }

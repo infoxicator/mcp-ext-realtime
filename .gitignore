@@ -5,3 +5,4 @@ dist/
 .env.local
 *.log
 .wrangler/
+examples/roundtable-server/mac/.build/

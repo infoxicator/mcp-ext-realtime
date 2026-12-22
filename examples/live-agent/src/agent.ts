@@ -81,7 +81,7 @@ export async function startAgent(options: AgentOptions) {
   };
   member = await Member.join(open, listeners);
   const seat = {
-    say(delta: string, how?: { interrupt?: boolean }) { mine += delta; member.say(delta, how); },
+    say(...[delta, how]: Parameters<Member["say"]>) { mine += delta; member.say(delta, how); },
     sound: (pcm: Int16Array) => member.sound(pcm),
     finish() { if (mine) log(`Me: ${mine}`); mine = ""; member.finish(); },
     get speaking() { return member.speaking; }, get mayStart() { return member.mayStart; },
