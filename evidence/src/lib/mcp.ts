@@ -18,6 +18,11 @@ export async function startBaselineServer(options: {
   register: (server: McpServer) => void;
   extensions?: ServerExtension[];
   appSocket?: (socket: WebSocket) => void;
+  /** Where to listen. Default: loopback, on a free port. */
+  host?: string;
+  port?: number;
+  /** Answers plain HTTP requests that are not MCP. Returns false to leave one to MCP. */
+  other?: (req: http.IncomingMessage, res: http.ServerResponse) => boolean;
 }): Promise<BaselineServer> {
   const handler = createMcpHandler(() => {
     const server = new McpServer(
@@ -28,10 +33,10 @@ export async function startBaselineServer(options: {
     return server;
   }, { onerror: (error) => console.error(`[${options.name}]`, error.message) });
   const node = toNodeHandler(handler, { onerror: () => {} });
-  const server = http.createServer((req, res) => void node(req, res));
+  const server = http.createServer((req, res) => { if (!options.other?.(req, res)) void node(req, res); });
   const wss = new WebSocketServer({ server, path: "/app" });
   wss.on("connection", (socket) => options.appSocket?.(socket));
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(options.port ?? 0, options.host ?? "127.0.0.1", resolve));
   return {
     port: (server.address() as AddressInfo).port,
     resourceUpdated: (uri) => handler.notify.resourceUpdated(uri),
@@ -55,8 +60,8 @@ export async function connect(url: string, extensions: ClientExtension[] = []): 
 
 export type ToolContent = Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
 
-export async function callTool(client: Client, name: string, args: Record<string, unknown> = {}) {
-  const result = await client.callTool({ name, arguments: args });
+export async function callTool(client: Client, name: string, args: Record<string, unknown> = {}, signal?: AbortSignal) {
+  const result = await client.callTool({ name, arguments: args }, { signal });
   if (result.isError) throw new Error(`${name} failed: ${JSON.stringify(result.content)}`);
   return result as unknown as { content: ToolContent; structuredContent?: Record<string, unknown> };
 }

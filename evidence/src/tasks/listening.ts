@@ -15,8 +15,8 @@ const WORDS = 24;
 // Each "word" is a pair of tones, so a few lines of arithmetic stand in for a speech model. Every arm
 // uses the same recogniser, so differences between arms come from how the audio got there.
 
-const LOW = [697, 770, 852, 941];
-const HIGH = [1209, 1336, 1477, 1633];
+export const LOW = [697, 770, 852, 941];
+export const HIGH = [1209, 1336, 1477, 1633];
 
 /** The same Opus packets go to every arm, 20 ms each, as a browser would send them. */
 export function utterance(seed: number): { packets: Buffer[]; words: Array<{ word: number; endMs: number }> } {
@@ -74,8 +74,8 @@ export class Recogniser {
     }
   }
 }
-function goertzel(samples: number[], tone: number): number {
-  const k = 2 * Math.cos((2 * Math.PI * tone) / RATE);
+export function goertzel(samples: ArrayLike<number> & Iterable<number>, tone: number, rate = RATE): number {
+  const k = 2 * Math.cos((2 * Math.PI * tone) / rate);
   let a = 0;
   let b = 0;
   for (const sample of samples) [a, b] = [sample + k * a - b, a];

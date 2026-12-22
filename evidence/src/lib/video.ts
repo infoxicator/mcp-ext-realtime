@@ -79,7 +79,7 @@ export async function buildClip(name: string, frames: number, draw: (luma: Uint8
   return clip;
 }
 
-async function* chunksOf(stream: AsyncIterable<Buffer>, size: number): AsyncGenerator<Buffer> {
+export async function* chunksOf(stream: AsyncIterable<Buffer>, size: number): AsyncGenerator<Buffer> {
   let parts: Buffer[] = [];
   let held = 0;
   for await (const chunk of stream) {
@@ -104,7 +104,7 @@ function splitJpegs(data: Buffer): Buffer[] {
   return frames;
 }
 
-function splitIvf(data: Buffer): Buffer[] {
+export function splitIvf(data: Buffer): Buffer[] {
   const frames: Buffer[] = [];
   for (let offset = 32; offset < data.length;) {
     const size = data.readUInt32LE(offset);
@@ -114,7 +114,7 @@ function splitIvf(data: Buffer): Buffer[] {
   return frames;
 }
 
-function toIvf(frames: Buffer[]): Buffer {
+export function toIvf(frames: Buffer[]): Buffer {
   const header = Buffer.alloc(32);
   header.write("DKIF", 0);
   header.writeUInt16LE(32, 6);

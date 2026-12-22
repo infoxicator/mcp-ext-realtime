@@ -9,6 +9,7 @@
     "live-model": "tsx src/live-model.ts",
     "report": "tsx src/report.ts",
     "test": "tsx --test --test-force-exit test/*.test.ts",
+    "network": "tsx src/netlab/run.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
