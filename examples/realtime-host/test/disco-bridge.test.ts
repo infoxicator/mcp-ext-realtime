@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  createRealtimeClientExtension, listSources, openWebSocketConnection,
+  connectSource, createRealtimeClientExtension, listSources,
 } from "@mcp-realtime/ext-realtime/client";
 import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -39,7 +39,7 @@ test("the model learns whether the studio accepted each live command", async (t)
   await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${address.port}/mcp`)));
   const descriptor = (await listSources(client)).find(({ id }) => id === SOURCE_ID);
   assert.ok(descriptor);
-  bridge.attachSession(await openWebSocketConnection(client, SOURCE_ID), descriptor);
+  bridge.attachSession(await connectSource(client, descriptor), descriptor);
   const send = (payload: object) =>
     bridge["executeTool"]({ id: "call", name: "realtime_send", arguments: { payload } } as never, new AbortController().signal);
 

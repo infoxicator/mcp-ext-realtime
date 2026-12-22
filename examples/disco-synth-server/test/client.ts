@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  createRealtimeClientExtension, openWebSocketConnection, type RealtimeConnection,
+  connectSource, createRealtimeClientExtension, listSources, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { SOURCE_ID, serverMessage, type SynthCommand, type SynthMessage } from "../src/protocol.js";
@@ -20,22 +20,23 @@ export class Listener {
   private readonly waiters = new Set<() => void>();
 
   private constructor(readonly session: RealtimeConnection) {
-    session.onData((payload, { sender }) => {
-      if (sender !== "server") return;
+    session.onApp((payload) => {
       this.messages.push(serverMessage.parse(payload));
       for (const check of this.waiters) check();
     });
   }
 
   static async open(client: Client): Promise<Listener> {
-    const listener = new Listener(await openWebSocketConnection(client, SOURCE_ID));
+    const source = (await listSources(client)).find(({ id }) => id === SOURCE_ID);
+    assert.ok(source);
+    const listener = new Listener(await connectSource(client, source));
     listener.send({ type: "synth:sync" });
     await listener.next("synth:state", (message) => message.snapshot);
     return listener;
   }
 
   send(command: SynthCommand): void {
-    this.session.send(command, "model");
+    this.session.sendApp(command);
   }
 
   get state() {

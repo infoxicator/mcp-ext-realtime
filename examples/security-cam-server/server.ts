@@ -5,9 +5,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   APP_URI,
-  cameraClientMessageSchema,
   cameraIdSchema,
-  cameraServerMessageSchema,
   SOURCE_ID,
   DEFAULT_CAMERA,
   describeCamera,
@@ -21,25 +19,26 @@ const appHtml = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" 
 
 export const registry = new RealtimeRegistry();
 
-registry.registerWebRTCSource({
+const sessions = new Map<string, ReturnType<typeof openCamera>>();
+
+registry.registerSource({
   id: SOURCE_ID,
   title: "Security camera feed",
   description: "Live camera video with bidirectional scene updates and camera controls.",
-  transports: ["webrtc"],
-  direction: "bidirectional",
-  media: ["video", "data"],
-  appUri: APP_URI,
-  defaultParams: { cameraId: DEFAULT_CAMERA },
-  clientMessageSchema: cameraClientMessageSchema,
-  serverMessageSchema: cameraServerMessageSchema,
-  modelHints: {
-    frameRateFps: 1,
-    samplePrompt: "Connect to my security cam feed and tell me what you see.",
-  },
+  profiles: ["webrtc"],
+  media: [{ kind: "video", direction: "server-to-host" }],
+  data: ["app"], // TODO(realtime-media): publish observations too.
 }, {
-  onOpen: (context) => openCamera(context, source, async () => {
-    await registry.closeConnection(context.connectionId);
-  }),
+  async onPeer(connection, peer) {
+    sessions.set(connection.connectionId, openCamera(connection, peer, source));
+  },
+  onConnect: ({ connectionId }) => sessions.get(connectionId)?.start(),
+  onApp: ({ connectionId }, payload) => sessions.get(connectionId)?.receive(payload),
+  async onClose({ connectionId }) {
+    const session = sessions.get(connectionId);
+    sessions.delete(connectionId);
+    await session?.stop();
+  },
 });
 
 export function createServer() {
@@ -62,7 +61,7 @@ export function createServer() {
       structuredContent: {
         camera,
         sourceId: SOURCE_ID,
-        transport: "webrtc",
+        profile: "webrtc",
         params: { cameraId },
       },
     };

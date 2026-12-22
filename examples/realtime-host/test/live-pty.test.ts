@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { RealtimeDataListener, RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
+import type { RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
 import type { PtyMessage, PtyState } from "../../live-ops-server/src/pty-protocol";
 import { LiveModelBridge, type ModelFeedEntry } from "../src/model-bridge";
 
@@ -12,24 +12,26 @@ test("the model sees clean terminal text, types into the PTY, and interrupts a r
     else Reflect.deleteProperty(globalThis, "document");
   });
 
-  const sends: Array<{ payload: unknown; sender?: string }> = [];
-  const listeners = new Set<RealtimeDataListener>();
+  const sends: unknown[] = [];
+  const listeners = new Set<(payload: unknown) => void>();
   const entries: ModelFeedEntry[] = [];
   const session: RealtimeConnection = {
-    connectionId: "test-pty", sourceId: "ops-pty", transport: "websocket", state: "open", mediaStream: null,
-    send: (payload, sender) => { sends.push({ payload, sender }); },
-    onData(listener) {
+    connectionId: "test-pty", sourceId: "ops-pty", profile: "websocket", state: "open", mediaStream: null,
+    sendApp: (payload) => { sends.push(payload); },
+    sendBinary() {},
+    onObservation: () => () => {},
+    onBinary: () => () => {},
+    onApp(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    emitLocal() {},
     onStateChange: () => () => {},
     onMediaStream: () => () => {},
-    getStats: () => ({ messagesIn: 0, messagesOut: 0, videoFramesTransferred: 0 }),
+    getStats: () => ({ messagesIn: 0, messagesOut: 0 }),
     async close() {},
   };
   const emit = (message: PtyMessage) => {
-    for (const listener of listeners) listener(message, { timestamp: Date.now(), sender: "server" });
+    for (const listener of listeners) listener(message);
   };
   const bridge = new LiveModelBridge({
     onEntry: (entry) => entries.push(entry),
@@ -50,24 +52,24 @@ test("the model sees clean terminal text, types into the PTY, and interrupts a r
   emit(prompt); // The iframe can replay the transcript when it attaches.
   emit({ type: "pty:alert", kind: "prompt", message: "Deploy? [y/N]", runId: 1, ts: 2 });
   assert.equal(entries.at(-1)?.text, "Deploy? [y/N]");
-  assert.deepEqual(sends, [{ payload: { type: "pty:sync" }, sender: "model" }]);
+  assert.deepEqual(sends, [{ type: "pty:sync" }]);
 
   const inspected = await bridge["executeTool"]({ id: "inspect", name: "realtime_inspect", arguments: {} }, new AbortController().signal);
   assert.equal(inspected.screen, "Deploy? [y/N]");
   assert.equal(inspected.state, state);
   await bridge.sendUserPrompt("answer y");
-  assert.deepEqual(sends.at(-1), { payload: { type: "pty:input", data: "y\r", actor: "agent" }, sender: "model" });
+  assert.deepEqual(sends.at(-1), { type: "pty:input", data: "y\r", actor: "agent" });
 
   const sent = await bridge["executeTool"]({
     id: "send", name: "realtime_send", arguments: { payload: { type: "pty:input", data: "n\r", actor: "human" } },
   }, new AbortController().signal);
   assert.equal(sent.sent, true);
-  assert.deepEqual(sends.at(-1), { payload: { type: "pty:input", data: "n\r", actor: "agent" }, sender: "model" });
+  assert.deepEqual(sends.at(-1), { type: "pty:input", data: "n\r", actor: "agent" });
 
   emit({ ...state, preset: "runaway-worker", runId: 2 });
   emit({ type: "pty:output", seq: 2, data: "RUNAWAY FAULT", plain: "RUNAWAY FAULT", ts: 3 });
   emit({ type: "pty:alert", kind: "runaway", message: "RUNAWAY FAULT", runId: 2, ts: 4 });
-  assert.deepEqual(sends.at(-1), { payload: { type: "pty:signal", signal: "SIGINT", actor: "agent" }, sender: "model" });
+  assert.deepEqual(sends.at(-1), { type: "pty:signal", signal: "SIGINT", actor: "agent" });
   const context = JSON.parse((await bridge["sourceContext"]()).split("\n")[1]).pty;
   assert.equal(context.screen, "RUNAWAY FAULT");
   assert.equal(context.state.runId, 2);

@@ -67,7 +67,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const opened = await openMcpWebRTCChannel(serverUrl, {
           channelId: message.channelId,
           offerSdp: message.offerSdp,
-          dataChannelLabel: message.dataChannelLabel ?? "mcp-control",
           params: message.params ?? {},
         });
         return { ok: true, opened };

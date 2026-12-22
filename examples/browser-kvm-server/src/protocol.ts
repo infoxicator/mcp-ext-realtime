@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 export const SOURCE_ID = "browser-kvm";
-export const CONTROL_LABEL = "mcp-control";
 export const APP_URI = "ui://browser-kvm/mcp-app.html";
 export const PLAYGROUND_PATH = "/playground";
 export const VIEWPORT = { width: 960, height: 600 };

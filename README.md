@@ -33,6 +33,8 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
     └── DEMO_CONTRACT.md         # Shared contract for all 3 demo servers
 ```
 
+The extension is described in [proposals/realtime/proposal.md](proposals/realtime/proposal.md), and what the code implements in [proposals/realtime/contract.md](proposals/realtime/contract.md). `pnpm test:ext` checks the package against it.
+
 ## Quick Start
 
 ```bash
@@ -97,7 +99,7 @@ The server owns the transport, four-bar progression, stems, effects and transiti
 
 The feed shows one tab, so links and scripts that open a new tab continue in the same view. If the host tab closes or a client crashes, the server ends that session's Chrome and FFmpeg within about 10 seconds.
 
-The toolbar sets Human, Shared, or Agent control. Clicking inside the viewport while the agent is in control hands input back to the human. The model can view the feed throughout the handoff and can request control over `mcp-control`.
+The toolbar sets Human, Shared, or Agent control. Clicking inside the viewport while the agent is in control hands input back to the human. The model can view the feed throughout the handoff and can request control over the data channel.
 
 ```bash
 pnpm cli --url http://localhost:3108/mcp --source browser-kvm

@@ -16,10 +16,7 @@ export const CLIENT_INFO = {
 
 export const CLIENT_CAPABILITIES = {
   extensions: {
-    [REALTIME_EXTENSION_ID]: {
-      version: "0.1.0-poc",
-      transports: ["webrtc", "websocket"],
-    },
+    [REALTIME_EXTENSION_ID]: {},
   },
 };
 
@@ -282,7 +279,7 @@ export async function discoverMcpChannels(serverUrl, options = {}) {
     },
   );
 
-  const channels = Array.isArray(listRes.result?.channels) ? listRes.result.channels : [];
+  const channels = Array.isArray(listRes.result?.sources) ? listRes.result.sources : [];
 
   return {
     serverUrl: normalizeMcpServerUrl(serverUrl),
@@ -297,7 +294,7 @@ export async function discoverMcpChannels(serverUrl, options = {}) {
  * Open a WebRTC channel via stateless MCP `realtime/open`.
  *
  * @param {string} serverUrl
- * @param {{ channelId: string, offerSdp: string, dataChannelLabel?: string, params?: Record<string, unknown> }} openParams
+ * @param {{ channelId: string, offerSdp: string, params?: Record<string, unknown> }} openParams
  * @param {{ timeoutMs?: number, fetchImpl?: typeof fetch }} [options]
  */
 export async function openMcpWebRTCChannel(serverUrl, openParams, options = {}) {
@@ -310,11 +307,10 @@ export async function openMcpWebRTCChannel(serverUrl, openParams, options = {}) 
       id: nextId(),
       method: "realtime/open",
       params: {
-        channelId: openParams.channelId,
-        transport: "webrtc",
+        sourceId: openParams.channelId,
+        profile: "webrtc",
         params: openParams.params ?? {},
-        offerSdp: openParams.offerSdp,
-        dataChannelLabel: openParams.dataChannelLabel ?? "mcp-control",
+        offer: openParams.offerSdp,
       },
     },
     {
@@ -325,8 +321,8 @@ export async function openMcpWebRTCChannel(serverUrl, openParams, options = {}) 
   );
 
   const result = openRes.result;
-  if (!result || result.transport !== "webrtc" || typeof result.answerSdp !== "string") {
-    throw new Error("MCP server did not return a valid WebRTC realtime/open response with answerSdp.");
+  if (!result || result.profile !== "webrtc" || typeof result.answer !== "string") {
+    throw new Error("MCP server did not return a valid WebRTC realtime/open response with an answer.");
   }
 
   return result;
@@ -349,7 +345,7 @@ export async function closeMcpChannel(serverUrl, channelSessionId, options = {})
       id: nextId(),
       method: "realtime/close",
       params: {
-        sessionId: channelSessionId,
+        connectionId: channelSessionId,
       },
     },
     {
@@ -359,5 +355,5 @@ export async function closeMcpChannel(serverUrl, channelSessionId, options = {})
     },
   );
 
-  return closeRes.result ?? { sessionId: channelSessionId, closed: false };
+  return closeRes.result ?? {};
 }

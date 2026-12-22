@@ -33,7 +33,7 @@
     serverUrl: null,
     channelId: null,
     sessionId: null,
-    dataChannelLabel: "mcp-control",
+    dataChannelLabel: "mcp-realtime",
     dataChannelState: "closed",
     meta: null,
     sceneState: null,
@@ -159,7 +159,7 @@
       discoveredChannels = Array.isArray(discovery.channels) ? discovery.channels : [];
 
       const webrtcChannels = discoveredChannels.filter(
-        (ch) => Array.isArray(ch.transports) && ch.transports.includes("webrtc"),
+        (ch) => Array.isArray(ch.profiles) && ch.profiles.includes("webrtc"),
       );
       if (
         webrtcChannels.length > 0 &&
@@ -214,7 +214,7 @@
       const offerResult = await callPageHook("PREPARE_WEBRTC_OFFER", {
         serverUrl,
         channelId,
-        dataChannelLabel: "mcp-control",
+        dataChannelLabel: "mcp-realtime",
       });
 
       // 3. Negotiate stateless MCP `realtime/open` via background service worker
@@ -225,7 +225,6 @@
           serverUrl,
           channelId,
           offerSdp: offerResult.offerSdp,
-          dataChannelLabel: offerResult.dataChannelLabel ?? "mcp-control",
           params,
         });
         openResult = bgRes.opened;
@@ -236,10 +235,9 @@
 
       // 4. Apply remote SDP answer in MAIN world & hot-swap ChatGPT video sender(s)
       const snapshot = await callPageHook("APPLY_WEBRTC_ANSWER", {
-        sessionId: openResult.sessionId,
-        channelId: openResult.channelId ?? channelId,
-        answerSdp: openResult.answerSdp,
-        meta: openResult.meta ?? null,
+        sessionId: openResult.connectionId,
+        channelId,
+        answerSdp: openResult.answer,
       });
 
       pageState = snapshot;
@@ -969,7 +967,7 @@
 
     // Channel select options
     const webrtcChannels = discoveredChannels.filter(
-      (c) => Array.isArray(c.transports) && c.transports.includes("webrtc"),
+      (c) => Array.isArray(c.profiles) && c.profiles.includes("webrtc"),
     );
     const channelList =
       webrtcChannels.length > 0

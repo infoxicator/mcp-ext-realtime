@@ -17,7 +17,7 @@ export type ToolResult =
   | { name: string; status: "done"; value: unknown }
   | { name: string; status: "error"; message: string };
 
-type Transport = RealtimeSource["transports"][number];
+type Profile = RealtimeSource["profiles"][number];
 
 interface McpInspectorProps {
   visible: boolean;
@@ -39,7 +39,7 @@ interface McpInspectorProps {
   onRefresh: () => void;
   onCustomUrlChange: (url: string) => void;
   onAddServer: (event: FormEvent) => void;
-  onOpenSource: (server: ConnectedServer, descriptor: RealtimeSource, transport: Transport) => void;
+  onOpenSource: (server: ConnectedServer, descriptor: RealtimeSource, profile: Profile) => void;
   onCloseSource: () => void;
   onViewApp: () => void;
   onCallTool: (server: ConnectedServer, toolName: string) => void;
@@ -60,7 +60,7 @@ export function McpInspector({
               <div>
                 <div className="active-source-title">
                   <strong>{activeTitle}</strong>
-                  {activeSession && <span className="muted">{activeSession.transport.toUpperCase()} · {sourceState}</span>}
+                  {activeSession && <span className="muted">{activeSession.profile.toUpperCase()} · {sourceState}</span>}
                 </div>
                 {activeSession && (
                   <span className="muted" title={activeSession.connectionId}>
@@ -132,32 +132,14 @@ export function McpInspector({
                       {source.description && <p>{source.description}</p>}
                       <div className="source-id">
                         <code>{source.id}</code>
-                        {source.appUri && <code>{source.appUri}</code>}
-                        {source.media.length > 0 && <span>{source.media.join(" · ")}</span>}
+                        {source.media && <span>{source.media.map(({ kind, direction }) => `${kind} ${direction}`).join(" · ")}</span>}
                       </div>
-                      {(source.clientMessageSchema || source.serverMessageSchema) && (
-                        <details className="schema-details">
-                          <summary>JSON schemas</summary>
-                          {source.clientMessageSchema && (
-                            <div>
-                              <h4>Client → Server</h4>
-                              <pre>{JSON.stringify(source.clientMessageSchema, null, 2)}</pre>
-                            </div>
-                          )}
-                          {source.serverMessageSchema && (
-                            <div>
-                              <h4>Server → Host</h4>
-                              <pre>{JSON.stringify(source.serverMessageSchema, null, 2)}</pre>
-                            </div>
-                          )}
-                        </details>
-                      )}
                       <div className="button-row">
-                        {source.transports.map((transport) => (
-                          <button key={transport} type="button" className="button secondary"
-                            onClick={() => onOpenSource(selectedServer, source, transport)}>
-                            {transport === "webrtc" ? <Video size={14} /> : <Activity size={14} />}
-                            Open {transport.toUpperCase()}
+                        {source.profiles.map((profile) => (
+                          <button key={profile} type="button" className="button secondary"
+                            onClick={() => onOpenSource(selectedServer, source, profile)}>
+                            {profile === "webrtc" ? <Video size={14} /> : <Activity size={14} />}
+                            Open {profile.toUpperCase()}
                           </button>
                         ))}
                       </div>

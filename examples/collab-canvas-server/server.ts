@@ -6,9 +6,6 @@ import { z } from "zod";
 import {
   SOURCE_ID,
   RESOURCE_URI,
-  SAMPLE_PROMPT,
-  collabClientMessageSchema,
-  collabServerMessageSchema,
 } from "./src/board-protocol.js";
 import { BoardState } from "./src/board-state.js";
 
@@ -17,24 +14,16 @@ export const registry = new RealtimeRegistry();
 const board = new BoardState();
 const htmlPath = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
 
-registry.registerWebSocketSource({
+registry.registerSource({
   id: SOURCE_ID,
   title: "Collaborative whiteboard",
   description: "Authoritative shared architecture room accepting live human and agent ops over WebSocket.",
-  direction: "bidirectional",
-  transports: ["websocket"],
-  media: ["data"],
-  appUri: RESOURCE_URI,
-  clientMessageSchema: collabClientMessageSchema,
-  serverMessageSchema: collabServerMessageSchema,
-  modelHints: {
-    summary: "Observe live shape/cursor deltas from the human and emit cursor:move, shape:upsert, shape:move, edge:upsert with actor='agent'.",
-    samplePrompt: SAMPLE_PROMPT,
-  },
+  profiles: ["websocket"],
+  data: ["app"], // TODO(realtime-data): publish observations too.
 }, {
-  onConnect: (ctx) => board.connect(ctx.connectionId, ctx.send),
-  onMessage: (ctx, payload) => board.receive(ctx.connectionId, payload),
-  onClose: (ctx) => board.disconnect(ctx.connectionId),
+  onConnect: (connection) => board.connect(connection.connectionId, (event) => connection.sendApp(event)),
+  onApp: ({ connectionId }, payload) => board.receive(connectionId, payload),
+  onClose: ({ connectionId }) => board.disconnect(connectionId),
 });
 
 function boardResult(action: string) {

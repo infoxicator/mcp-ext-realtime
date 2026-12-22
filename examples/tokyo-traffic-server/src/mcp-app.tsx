@@ -11,7 +11,6 @@ import {
 import "./styles.css";
 
 const clock = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, timeStyle: "medium", hourCycle: "h23" });
-const metadata = z.object({ cameraId: cameraIdSchema });
 const toolResult = z.object({ camera: z.object({ id: cameraIdSchema }), telemetry: telemetrySchema });
 const sourceLabels: Record<SceneState["source"], string> = {
   loading: "Loading", "configured-live": "Live", "configured-recording": "Recording", "youtube-live": "Live",
@@ -83,9 +82,8 @@ function CameraApp() {
     },
   });
 
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
-    onData(payload, meta) {
-      if (meta.sender !== "server") return;
+  const { attached, state, ended, sendApp: send, runCspExfilTest, lastCspTest } = useRealtimeApp({
+    onApp(payload) {
       const parsed = serverMessageSchema.safeParse(payload);
       if (!parsed.success) return;
 
@@ -122,6 +120,7 @@ function CameraApp() {
       }
     },
   });
+  const error = ended && `Connection ended: ${ended}.`;
 
   useEffect(() => {
     let count = frames.current;
@@ -139,11 +138,10 @@ function CameraApp() {
   const onSource = state === "open" && !!attached;
   const active = onSource ? scene : undefined;
   const canControl = !!active;
-  const attachedCamera = metadata.safeParse(attached?.meta);
-  const cameraId = active?.cameraId ?? (attachedCamera.success ? attachedCamera.data.cameraId : toolData?.camera.id) ?? DEFAULT_CAMERA;
+  const cameraId = active?.cameraId ?? toolData?.camera.id ?? DEFAULT_CAMERA;
   const camera = cameras[cameraId];
   const conditions = (onSource ? telemetry : null) ?? toolData?.telemetry;
-  const connection = { idle: "Waiting for host", connecting: "Connecting", open: "Connected", closed: "Disconnected", error: "Connection error" }[state];
+  const connection = { idle: "Waiting for host", open: "Connected", closed: "Disconnected" }[state];
   const streaming = !!active && active.source !== "loading" && active.source !== "unavailable";
 
   function command(payload: Command) {

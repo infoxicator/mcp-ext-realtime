@@ -199,9 +199,9 @@ function LiveOps() {
   const [testingCsp, setTestingCsp] = useState(false);
   const receivePty = useRef<((message: PtyMessage) => void) | null>(null);
 
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
-    onData(payload, { sender }) {
-      if (sender !== "server" || !payload || typeof payload !== "object" || !("type" in payload)) return;
+  const { attached, state, ended, sendApp: send, runCspExfilTest, lastCspTest } = useRealtimeApp({
+    onApp(payload) {
+      if (!payload || typeof payload !== "object" || !("type" in payload)) return;
       if (typeof payload.type === "string" && payload.type.startsWith("pty:")) {
         receivePty.current?.(payload as PtyMessage);
         return;
@@ -234,6 +234,7 @@ function LiveOps() {
       }
     },
   });
+  const error = ended && `Connection ended: ${ended}.`;
 
   const connected = state === "open";
   const terminalOnly = attached?.sourceId === PTY_SOURCE;
@@ -271,7 +272,7 @@ function LiveOps() {
           <p><Radio size={13} aria-hidden="true" />{attached?.sourceId ?? TELEMETRY_SOURCE} <span> / </span> Host WebSocket</p>
         </div></div>
         <div className="headline-status">
-          <span className={`pill connection ${connected ? "online" : ""}`} role="status"><i />{connected ? "Connected" : state === "error" ? "Source error" : state === "closed" ? "Disconnected" : "Waiting for Host"}</span>
+          <span className={`pill connection ${connected ? "online" : ""}`} role="status"><i />{connected ? "Connected" : state === "closed" ? "Disconnected" : "Waiting for Host"}</span>
           {!terminalOnly && <span className={`pill reactor ${connected ? status ?? "" : ""}`} role="status">{connected && status ? statusLabels[status] : "Status unavailable"}</span>}
         </div>
       </header>

@@ -3,7 +3,6 @@ import { z } from "zod";
 export const APP_URI = "ui://tokyo-traffic/mcp-app.html";
 export const APP_NAME = "Tokyo Traffic";
 export const SOURCE_ID = "tokyo-traffic-cam";
-export const CONTROL_LABEL = "mcp-control";
 export const TIME_ZONE = "Asia/Tokyo";
 export const TIME_ABBR = "JST";
 

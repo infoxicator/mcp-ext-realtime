@@ -17,10 +17,10 @@ Build the **Real-Time Ops Console, High-Frequency Telemetry Bus, and Interruptib
    - `open_ops_console`: bound to `_meta.ui.resourceUri = "ui://live-ops/mcp-app.html"`, returns host system summary + available sources (`ops-telemetry`, `ops-process`).
    - `get_system_info`: returns static host info (hostname, platform, CPU model/cores, total memory).
 3. Two Host-Owned WebSocket Connections:
-   - **`ops-telemetry`** (`transports: ["websocket"]`, `media: ["data"]`, `appUri: "ui://live-ops/mcp-app.html"`):
+   - **`ops-telemetry`** (`profiles: ["websocket"]`, `data: ["app"]`):
      - Streams 20Hz (`50ms`) `telemetry:tick` messages combining real host CPU/mem stats (sampled cleanly every 1s via `systeminformation`/`os`) + smooth high-frequency synthetic reactor/service telemetry (`tempC`, `rpm`, `loadPercent`, `cpuPercent`, `memPercent`, `status: "nominal" | "fault" | "estop"`, `fault: boolean`, `seq`, `timestamp`).
      - Inbound commands: `ops:inject_fault` (ramps `tempC` > 90°C, `fault: true`), `ops:estop` (`actor: "human" | "model"`, `reason?` — immediately halts spike and broadcasts `ops:event`), `ops:reset` (returns to nominal), PLUS also accepts `process:start`, `process:input`, `process:interrupt` so the unified MCP App can drive both telemetry and process console on one socket!
-   - **`ops-process`** (`transports: ["websocket"]`, `media: ["data"]`, `appUri: "ui://live-ops/mcp-app.html"`):
+   - **`ops-process`** (`profiles: ["websocket"]`, `data: ["app"]`):
      - Spawns real allowlisted child jobs (`node -e ...`: `deploy-pipeline`, `stress-test-runaway`, `system-diagnostics`), streaming live `process:output` (`stream: "stdout" | "stderr"`, `line`, `timestamp`) and `process:state` (`running | exited | interrupted`).
      - Inbound commands: `process:start` (`preset`), `process:input` (`text` written to child stdin), `process:interrupt` (`actor: "human" | "model"`, `reason?` — sends real `SIGINT`/`SIGTERM` to child process and broadcasts interrupt event).
      - Clean up child processes on disconnect or server shutdown.

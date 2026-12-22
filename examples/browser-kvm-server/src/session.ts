@@ -118,10 +118,7 @@ export class BrowserSession {
     return this.readingPage;
   }
 
-  receive(raw: string | Buffer) {
-    if (Buffer.byteLength(raw) > 32_768) return;
-    let payload: unknown;
-    try { payload = JSON.parse(raw.toString()); } catch { return; }
+  receive(payload: unknown) {
     const result = clientMessageSchema.safeParse(payload);
     if (!result.success) {
       if (typeof payload !== "object" || payload === null) return;

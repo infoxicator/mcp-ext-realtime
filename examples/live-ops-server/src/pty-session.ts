@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
-import type { WebSocketSourceContext, WebSocketSourceHandlers } from "@mcp-realtime/ext-realtime/server";
+import type { RealtimeServerConnection, RealtimeSourceHandlers } from "@mcp-realtime/ext-realtime/server";
 import { ptyDemos } from "./pty-demos.js";
 import { ptyCommandSchema, type PtyCommand, type PtyMessage, type PtyState } from "./pty-protocol.js";
 import { AnsiText, TerminalScreen } from "./pty-text.js";
@@ -39,7 +39,7 @@ class PtySession {
   private seq = 0;
   startedAt = 0;
 
-  constructor(private readonly ctx: WebSocketSourceContext) {
+  constructor(private readonly connection: RealtimeServerConnection) {
     this.publish(this.state);
   }
 
@@ -52,7 +52,7 @@ class PtySession {
   }
 
   get id(): string {
-    return this.ctx.connectionId;
+    return this.connection.connectionId;
   }
 
   async screen() {
@@ -109,11 +109,11 @@ class PtySession {
 
   private publish(message: PtyMessage): void {
     if (this.closed) return;
-    if (this.ctx.socket.bufferedAmount > 1024 * 1024) {
-      this.ctx.socket.terminate();
+    if (this.connection.bufferedAmount > 1024 * 1024) {
+      void this.connection.end("source_ended");
       return;
     }
-    this.ctx.send(message);
+    this.connection.sendApp(message);
   }
 
   private setState(patch: Partial<PtyState>): void {
@@ -282,26 +282,26 @@ export class PtySessionManager {
   private readonly sessions = new Map<string, PtySession>();
   private stopped = false;
 
-  constructor(private readonly authorize: () => void) {}
+  constructor(private readonly authorize: () => boolean) {}
 
-  readonly handlers: WebSocketSourceHandlers = {
-    onOpen: () => this.authorize(),
-    onConnect: (ctx) => {
+  readonly handlers: RealtimeSourceHandlers = {
+    authorize: () => this.authorize(),
+    onConnect: (connection) => {
       if (this.stopped) {
-        ctx.close(1012, "Server shutting down");
+        void connection.end("source_ended");
         return;
       }
-      this.sessions.set(ctx.connectionId, new PtySession(ctx));
+      this.sessions.set(connection.connectionId, new PtySession(connection));
     },
-    onMessage: async (ctx, payload) => {
-      const session = this.sessions.get(ctx.connectionId);
+    onApp: async (connection, payload) => {
+      const session = this.sessions.get(connection.connectionId);
       if (!session || session.closed) return;
       const decoded = ptyCommandSchema.safeParse(payload);
       try {
         if (!decoded.success) throw new Error("Unknown PTY command or invalid fields.");
         await session.handle(decoded.data);
       } catch (error) {
-        ctx.send({ type: "pty:error", message: error instanceof Error ? error.message : String(error) } satisfies PtyMessage);
+        connection.sendApp({ type: "pty:error", message: error instanceof Error ? error.message : String(error) } satisfies PtyMessage);
       }
     },
     onClose: async ({ connectionId }) => {

@@ -1,7 +1,7 @@
 import { SOURCE_ID as DISCO_SOURCE_ID, serverMessage as discoMessage, type Arrangement, type SynthClock, type QueuedChange } from "@mcp-realtime/disco-synth-server/protocol";
 import { discoPromptToPatch } from "./disco-prompt";
 import type { RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
-import type { RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
+import type { RealtimeProfile, RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
 import type { PtyMessage, PtyState } from "../../live-ops-server/src/pty-protocol";
 import { TerminalScreen } from "../../live-ops-server/src/pty-text";
 import type { DocPresence, DocServerMessage, DocSummary } from "../../live-doc-server/src/doc-protocol";
@@ -25,6 +25,7 @@ import {
   type LiveCallState,
 } from "./live-model-transports";
 export type { LiveCallState };
+import { legacySource } from "./legacy-sources";
 import type { ConnectedServer } from "./mcp-client";
 
 export const modelModes = {
@@ -38,7 +39,6 @@ export const modelModes = {
 
 export type ModelProviderKind = keyof typeof modelModes;
 
-type Transport = "websocket" | "webrtc";
 type JsonObject = Record<string, unknown>;
 type AgentWork = { controller: AbortController; automatic: boolean };
 type TldrawShape = { id: string; type: unknown; parentId: unknown; x: number; y: number; props?: JsonObject };
@@ -80,7 +80,7 @@ export interface ModelBridgeCallbacks {
   openSource: (
     server: ConnectedServer,
     descriptor: RealtimeSource,
-    transport: Transport,
+    profile: RealtimeProfile,
     params: JsonObject,
     signal: AbortSignal,
   ) => Promise<RealtimeConnection>;
@@ -338,7 +338,7 @@ export class LiveModelBridge {
     }
     try {
       const session = this.session;
-      const stream = session && session.state !== "closed" && session.state !== "error" ? session.mediaStream : null;
+      const stream = session && session.state !== "closed" ? session.mediaStream : null;
       this.astra = new AstraWebRTC(this.liveOptions(), stream);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -378,8 +378,9 @@ export class LiveModelBridge {
     this.detachSession();
     this.session = session;
     this.descriptor = descriptor ?? null;
-    this.clientMessageTypes = new Set(extractSchemaMessageTypes(descriptor?.clientMessageSchema));
-    this.serverMessageTypes = new Set(extractSchemaMessageTypes(descriptor?.serverMessageSchema));
+    const legacy = legacySource(descriptor?.id);
+    this.clientMessageTypes = new Set(extractSchemaMessageTypes(legacy.clientMessageSchema));
+    this.serverMessageTypes = new Set(extractSchemaMessageTypes(legacy.serverMessageSchema));
 
     const schemaNote =
       this.clientMessageTypes.size > 0 || this.serverMessageTypes.size > 0
@@ -391,7 +392,7 @@ export class LiveModelBridge {
       timestamp: Date.now(),
       role: "system",
       provider: this.provider,
-      text: `Model Bridge attached to host-owned ${session.transport.toUpperCase()} source "${session.sourceId}" (${session.connectionId}). Dual fan-out active.${schemaNote}`,
+      text: `Model Bridge attached to host-owned ${session.profile.toUpperCase()} source "${session.sourceId}" (${session.connectionId}). Dual fan-out active.${schemaNote}`,
     });
 
     if (!this.astra && !this.geminiLive && !this.agentWork) {
@@ -399,13 +400,9 @@ export class LiveModelBridge {
     }
 
     this.unsubs.push(
-      session.onData((payload, meta) => {
-        if (meta.sender !== "server") return;
-        if (meta.isBinary && payload instanceof Uint8Array) {
-          this.append("system", `Received binary frame (${payload.byteLength} bytes) on "${session.sourceId}".`);
-          return;
-        }
-        this.handleSourcePayload(payload);
+      session.onApp((payload) => this.handleSourcePayload(payload)),
+      session.onBinary((bytes) => {
+        this.append("system", `Received binary frame (${bytes.byteLength} bytes) on "${session.sourceId}".`);
       }),
       session.onMediaStream((stream) => {
         this.camera.setStream(stream);
@@ -413,7 +410,7 @@ export class LiveModelBridge {
         this.activateLive();
       }),
       session.onStateChange((state) => {
-        if (state === "closed" || state === "error") {
+        if (state === "closed") {
           this.failDocRequests();
           this.camera.setStream(null);
           void this.astra?.setStream(null);
@@ -421,13 +418,13 @@ export class LiveModelBridge {
       }),
     );
     // A fast WebSocket server can send its first snapshot before listeners are attached.
-    if (session.sourceId === DISCO_SOURCE_ID) session.send({ type: "synth:sync" }, "model");
-    if (this.clientMessageTypes.has("tldraw:sync")) session.send({ type: "tldraw:sync" }, "model");
-    if (session.sourceId === "ops-pty") session.send({ type: "pty:sync" }, "model");
-    if (this.clientMessageTypes.has("doc:sync_request")) session.send({ type: "doc:sync_request" }, "model");
+    if (session.sourceId === DISCO_SOURCE_ID) session.sendApp({ type: "synth:sync" });
+    if (this.clientMessageTypes.has("tldraw:sync")) session.sendApp({ type: "tldraw:sync" });
+    if (session.sourceId === "ops-pty") session.sendApp({ type: "pty:sync" });
+    if (this.clientMessageTypes.has("doc:sync_request")) session.sendApp({ type: "doc:sync_request" });
     if (this.provider !== "mock-astra") {
-      if (this.clientMessageTypes.has("board:sync")) session.send({ type: "board:sync" }, "model");
-      if (this.clientMessageTypes.has("ops:sync")) session.send({ type: "ops:sync" }, "model");
+      if (this.clientMessageTypes.has("board:sync")) session.sendApp({ type: "board:sync" });
+      if (this.clientMessageTypes.has("ops:sync")) session.sendApp({ type: "ops:sync" });
     }
     this.astra?.updateTools();
     this.geminiLive?.updateTools();
@@ -817,7 +814,7 @@ export class LiveModelBridge {
 
   private sendBoardOp(payload: Record<string, unknown>, logToFeed = true): void {
     if (!this.session) return;
-    this.session.send(payload, "model");
+    this.session.sendApp(payload);
     if (logToFeed) {
       this.callbacks.onEntry({
         id: crypto.randomUUID(),
@@ -1084,8 +1081,7 @@ export class LiveModelBridge {
         (payload.type === "doc:yjs_update" || payload.type === "doc:cursor")) {
       payload = { ...payload, actor: "agent" };
     }
-    this.session.send(payload, "model");
-    this.session.emitLocal(payload, "model");
+    this.session.sendApp(payload);
     this.callbacks.onEntry({
       id: crypto.randomUUID(),
       timestamp: Date.now(),
@@ -1109,8 +1105,7 @@ export class LiveModelBridge {
         settle();
       };
       const timer = setTimeout(() => finish(() => resolve(false)), 1_500);
-      const unsubscribe = session.onData((reply, { sender }) => {
-        if (sender !== "server") return;
+      const unsubscribe = session.onApp((reply) => {
         const parsed = discoMessage.safeParse(reply);
         if (!parsed.success) return;
         const event = parsed.data;
@@ -1118,7 +1113,7 @@ export class LiveModelBridge {
         else if (event.type === "synth:clock" && event.clientTime === clientTime) finish(() => resolve(true));
       });
       this.sendModelAction(payload);
-      session.send({ type: "synth:sync", clientTime }, "model");
+      session.sendApp({ type: "synth:sync", clientTime });
     });
   }
 
@@ -1151,7 +1146,7 @@ export class LiveModelBridge {
           item.status === "online" && item.sources.some(({ id }) => id === BROWSER_SOURCE));
         const source = server?.sources.find(({ id }) => id === BROWSER_SOURCE);
         if (!server || !source) throw new Error("The live remote browser server is offline.");
-        await this.callbacks.openSource(server, source, "webrtc", source.defaultParams ?? {}, AbortSignal.timeout(15_000));
+        await this.callbacks.openSource(server, source, "webrtc", {}, AbortSignal.timeout(15_000));
         this.append("model", "Opened the live remote browser. Its controls are available beside the video.");
       } else if (this.session) {
         await this.runMockAstraResponse(prompt);
@@ -1242,7 +1237,7 @@ export class LiveModelBridge {
     let lastSession: RealtimeConnection | null = null;
     for (let step = 0; step < 6; step += 1) {
       const session = this.session;
-      if (session?.transport === "webrtc" && this.descriptor?.media.includes("video") && session !== lastSession) {
+      if (session?.profile === "webrtc" && this.descriptor?.media?.some(({ kind }) => kind === "video") && session !== lastSession) {
         await waitForRemoteVideo(session, signal);
       }
       lastSession = session;
@@ -1391,9 +1386,9 @@ export class LiveModelBridge {
     const context = {
       sourceId: session.sourceId,
       connectionId: session.connectionId,
-      transport: session.transport,
+      profile: session.profile,
       state: session.state,
-      modelHints: this.descriptor?.modelHints,
+      modelHints: legacySource(this.descriptor?.id).modelHints,
       scene: this.lastSceneState,
       browser: this.lastBrowserState,
       telemetry: this.lastTelemetry,
@@ -1428,7 +1423,7 @@ export class LiveModelBridge {
   }
 
   private tools(): AgentTool[] {
-    const schema = this.descriptor?.clientMessageSchema;
+    const schema = legacySource(this.descriptor?.id).clientMessageSchema;
     const liveGroove = this.discoClock;
     const grooveDescription = liveGroove
       ? ` The disco groove is ${liveGroove.playing ? "playing" : "paused"} at ${liveGroove.bpm} BPM. Read disco_get_state for current chords and stems.`
@@ -1457,7 +1452,7 @@ export class LiveModelBridge {
           properties: {
             serverUrl: { type: "string" },
             sourceId: { type: "string" },
-            transport: { type: "string", enum: ["websocket", "webrtc"] },
+            profile: { type: "string", enum: ["websocket", "webrtc"] },
             params: { type: "object" },
           },
           required: ["serverUrl", "sourceId"],
@@ -1526,8 +1521,8 @@ export class LiveModelBridge {
               url: server.url,
               name: server.name,
               tools: server.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
-              sources: server.sources.map(({ id, title, description, transports, defaultParams }) => ({
-                id, title, description, transports, defaultParams,
+              sources: server.sources.map(({ id, title, description, profiles }) => ({
+                id, title, description, profiles,
               })),
             })),
           };
@@ -1544,28 +1539,27 @@ export class LiveModelBridge {
           const server = this.findServer(args.serverUrl);
           const descriptor = server.sources.find((source) => source.id === args.sourceId);
           if (!descriptor) throw new Error("Unknown realtime source. List the connected server's sources first.");
-          const transport = args.transport ?? descriptor.transports[0];
-          if (transport !== "webrtc" && transport !== "websocket") throw new Error("Unknown source transport.");
-          const params = { ...descriptor.defaultParams, ...this.readObject(args.params) };
-          const session = await this.callbacks.openSource(server, descriptor, transport, params, signal);
+          const profile = args.profile ?? descriptor.profiles[0];
+          if (profile !== "webrtc" && profile !== "websocket") throw new Error("Unknown source profile.");
+                    const session = await this.callbacks.openSource(server, descriptor, profile, this.readObject(args.params), signal);
           let videoAttached: boolean | undefined;
           if ((this.provider === "gemini-live-ws" || this.provider === "openai-astra-webrtc") &&
-              descriptor.media.includes("video")) {
+              descriptor.media?.some(({ kind }) => kind === "video")) {
             await waitForRemoteVideo(session, signal);
             if (this.astra) {
               videoAttached = this.session === session && await this.astra.setStream(session.mediaStream);
             }
           }
           signal.throwIfAborted();
-          this.append("action", `Opened ${server.name} / ${session.sourceId} over ${session.transport}`);
+          this.append("action", `Opened ${server.name} / ${session.sourceId} over ${session.profile}`);
           return {
             sourceId: session.sourceId,
             connectionId: session.connectionId,
             state: session.state,
-            transport: session.transport,
+            profile: session.profile,
             videoAttached,
-            clientMessageSchema: descriptor.clientMessageSchema,
-            modelHints: descriptor.modelHints,
+            clientMessageSchema: legacySource(descriptor.id).clientMessageSchema,
+            modelHints: legacySource(descriptor.id).modelHints,
           };
         }
         case "realtime_inspect":
@@ -1684,8 +1678,8 @@ export class LiveModelBridge {
       };
       const onAbort = () => finish({ error: "Browser action canceled." });
       const timeout = setTimeout(() => finish({ error: "Timed out waiting for the browser action receipt." }), 10_000);
-      const unsubscribe = session.onData((message, meta) => {
-        if (meta.sender !== "server" || !message || typeof message !== "object") return;
+      const unsubscribe = session.onApp((message) => {
+        if (!message || typeof message !== "object") return;
         const receipt = message as JsonObject;
         if (receipt.type !== "browser:action_receipt" || receipt.id !== id) return;
         finish(receipt.ok ? { receipt, browser: this.lastBrowserState } : { receipt, error: receipt.error ?? "Browser action failed." });
@@ -1814,9 +1808,9 @@ export class LiveModelBridge {
       return;
     }
 
-    if (this.session.transport === "webrtc") {
+    if (this.session.profile === "webrtc") {
       const session = this.session;
-      if (this.descriptor?.media.includes("video")) {
+      if (this.descriptor?.media?.some(({ kind }) => kind === "video")) {
         await waitForRemoteVideo(session, AbortSignal.timeout(1_200));
         if (this.session !== session || this.provider !== "mock-astra") return;
       }

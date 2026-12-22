@@ -69,7 +69,7 @@ function send(command: unknown): void {
   const parsed = clientMessage.safeParse(command);
   if (parsed.success) {
     showNotice();
-    source.send(parsed.data);
+    source.sendApp(parsed.data);
   } else {
     showNotice("Check the control value and try again.");
   }
@@ -198,7 +198,7 @@ const visualizer = new DiscoVisualizer(element<HTMLCanvasElement>("visualizer"),
 }), syncDeck);
 
 function sync(): void {
-  if (connected) source.send({ type: "synth:sync", clientTime: Date.now() });
+  if (connected) source.sendApp({ type: "synth:sync", clientTime: Date.now() });
 }
 
 source.onAttach((info) => {
@@ -215,7 +215,7 @@ source.onAttach((info) => {
   renderTransport();
 });
 
-source.onStateChange((state, error) => {
+source.onStateChange((state, ended) => {
   const wasConnected = connected;
   connected = state === "open" && Boolean(connectionId);
   if (connected && !wasConnected) sync();
@@ -225,12 +225,12 @@ source.onStateChange((state, error) => {
     clock.reset();
     audio.disconnect();
   }
-  if (error) showNotice(error);
+  if (ended) showNotice(`Connection ended: ${ended}.`);
   renderTransport();
 });
 
-source.onData((payload, { sender }) => {
-  if (!connected || sender !== "server") return;
+source.onApp((payload) => {
+  if (!connected) return;
   const result = serverMessage.safeParse(payload);
   if (!result.success) return;
   const event = result.data;

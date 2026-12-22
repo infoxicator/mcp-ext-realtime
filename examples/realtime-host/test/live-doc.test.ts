@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  createRealtimeClientExtension, listSources, openWebSocketConnection, type RealtimeConnection,
+  connectSource, createRealtimeClientExtension, listSources, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
 import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -20,8 +20,7 @@ function nextEvent<T extends DocServerMessage["type"]>(
       unsubscribe();
       reject(new Error(`Timed out waiting for ${type}`));
     }, 3_000);
-    const unsubscribe = session.onData((data, meta) => {
-      if (meta.sender !== "server") return;
+    const unsubscribe = session.onApp((data) => {
       const parsed = docServerMessage.safeParse(data);
       if (!parsed.success || parsed.data.type !== type) return;
       const event = parsed.data as Extract<DocServerMessage, { type: T }>;
@@ -66,21 +65,18 @@ test("human selection reaches stateless tools, live voice context, and Mock Astr
   await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${address.port}/mcp`)));
   const descriptor = (await listSources(client)).find(({ id }) => id === SOURCE_ID);
   assert.ok(descriptor);
-  assert.deepEqual(descriptor.transports, ["websocket"]);
-  assert.equal(descriptor.direction, "bidirectional");
-  assert.deepEqual(descriptor.media, ["data"]);
-  assert.equal(descriptor.appUri, RESOURCE_URI);
+  assert.deepEqual(descriptor.profiles, ["websocket"]);
   const { tools } = await client.listTools();
   assert.equal((tools.find(({ name }) => name === "open_live_doc")?._meta?.ui as { resourceUri?: string })?.resourceUri, RESOURCE_URI);
   const opened = await client.callTool({ name: "open_live_doc", arguments: {} });
-  assert.deepEqual(opened.structuredContent, { sourceId: SOURCE_ID, transport: "websocket", appUri: RESOURCE_URI });
+  assert.deepEqual(opened.structuredContent, { sourceId: SOURCE_ID, profile: "websocket", appUri: RESOURCE_URI });
 
-  const first = await openWebSocketConnection(client, SOURCE_ID);
+  const first = await connectSource(client, descriptor);
   sessions.push(first);
   const synced = nextEvent(first, "doc:sync");
   bridge.attachSession(first, descriptor);
   assert.equal((await synced).summary.docId, DEFAULT_DOC_ID);
-  const second = await openWebSocketConnection(client, SOURCE_ID);
+  const second = await connectSource(client, descriptor);
   sessions.push(second);
 
   const read = async (connectionId: string = first.connectionId) => {
@@ -95,7 +91,7 @@ test("human selection reaches stateless tools, live voice context, and Mock Astr
   const anchor = text.indexOf(selectedText);
   const head = anchor + selectedText.length;
   const selected = nextEvent(second, "doc:presence");
-  first.send({ type: "doc:cursor", docId: DEFAULT_DOC_ID, anchor, head }, "human");
+  first.sendApp({ type: "doc:cursor", docId: DEFAULT_DOC_ID, anchor, head });
   const presence = (await selected).presence.find(({ connectionId }) => connectionId === first.connectionId);
   assert.ok(presence);
   assert.equal(presence.selectedText, selectedText);
@@ -151,17 +147,17 @@ test("human selection reaches stateless tools, live voice context, and Mock Astr
   assert.equal((await toolCursor).presence.find(({ connectionId }) => connectionId === "agent")?.selectedText, "Source lifecycle");
   assert.match(String((await read()).text), /## Source lifecycle/);
   const switchSync = nextEvent(second, "doc:sync", ({ summary }) => summary.docId === "source-router.ts");
-  second.send({ type: "doc:switch_doc", docId: "source-router.ts" });
+  second.sendApp({ type: "doc:switch_doc", docId: "source-router.ts" });
   await switchSync;
   assert.equal((await read(second.connectionId)).docId, "source-router.ts");
   assert.equal((await read()).docId, DEFAULT_DOC_ID);
 
   const returned = nextEvent(second, "doc:sync", ({ summary }) => summary.docId === DEFAULT_DOC_ID);
-  second.send({ type: "doc:switch_doc", docId: DEFAULT_DOC_ID });
+  second.sendApp({ type: "doc:switch_doc", docId: DEFAULT_DOC_ID });
   await returned;
   const collaborator = nextEvent(first, "doc:presence", ({ presence }) =>
     presence.some((peer: DocPresence) => peer.connectionId === second.connectionId && peer.actor === "collaborator"));
-  second.send({ type: "doc:cursor", docId: DEFAULT_DOC_ID, anchor: 0, head: 1 });
+  second.sendApp({ type: "doc:cursor", docId: DEFAULT_DOC_ID, anchor: 0, head: 1 });
   await collaborator;
   const disconnected = nextEvent(first, "doc:presence", ({ presence }) =>
     !presence.some(({ connectionId }) => connectionId === second.connectionId));

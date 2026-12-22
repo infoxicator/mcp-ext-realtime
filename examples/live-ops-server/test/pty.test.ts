@@ -5,7 +5,7 @@ import { access } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import {
-  createRealtimeClientExtension, listSources, openSource, openWebSocketConnection, type RealtimeConnection,
+  createRealtimeClientExtension, connectSource, listSources, openSource, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { PTY_SOURCE, ptyMessageSchema, type PtyMessage, type PtyState } from "../src/pty-protocol.js";
@@ -35,8 +35,7 @@ function collect(session: RealtimeConnection) {
   let messages: PtyMessage[] = [];
   let transcript = { data: "", plain: "" };
   let wake: (() => void) | undefined;
-  session.onData((payload, { sender }) => {
-    if (sender !== "server") return;
+  session.onApp((payload) => {
     const message = ptyMessageSchema.parse(payload);
     messages.push(message);
     if (message.type === "pty:output") {
@@ -117,24 +116,22 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   const client = await connect("http://localhost:8080");
   const descriptors = await listSources(client);
   assert.equal(descriptors[0].id, PTY_SOURCE);
-  assert.equal(descriptors[0].appUri, "ui://live-ops/mcp-app.html");
   for (const id of ["ops-telemetry", "ops-process", "ops-processes"]) {
     assert.ok(descriptors.some((descriptor) => descriptor.id === id), id);
   }
   await assert.rejects(() => connect("https://example.com"), /server denied access/);
 
-  for (const [sourceId, transport] of [["missing", "websocket"], [PTY_SOURCE, "webrtc"]] as const) {
-    await assert.rejects(openSource(client, { sourceId, transport, offerSdp: "x" }), { code: -32602 });
-  }
+  await assert.rejects(openSource(client, { sourceId: "missing", profile: "websocket" }), { code: -32602 });
+  await assert.rejects(openSource(client, { sourceId: PTY_SOURCE, profile: "webrtc", offer: "x" }), { code: -32602 });
 
-  const session = await openWebSocketConnection(client, PTY_SOURCE);
+  const session = await connectSource(client, descriptors[0]);
   const events = collect(session);
   const start = (preset?: PtyState["preset"]) => {
     events.clear();
-    session.send({ type: "pty:start", cols: 86, rows: 26, preset });
+    session.sendApp({ type: "pty:start", cols: 86, rows: 26, preset });
     return events.next("pty:state", (state) => state.running);
   };
-  const input = (data: string) => session.send({ type: "pty:input", data, actor: "human" });
+  const input = (data: string) => session.sendApp({ type: "pty:input", data, actor: "human" });
   const waitOutput = (pattern: string | RegExp) => events.output(pattern);
 
   const shell = await start();
@@ -146,7 +143,7 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   assert.match(ansi.plain, /REAL_ANSI/);
   assert.ok(!ansi.plain.includes("\x1b"));
 
-  session.send({ type: "pty:resize", cols: 102, rows: 31 });
+  session.sendApp({ type: "pty:resize", cols: 102, rows: 31 });
   await events.next("pty:state", (state) => state.cols === 102 && state.rows === 31);
   input("stty size\r");
   await waitOutput("31 102");
@@ -166,10 +163,10 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   const median = latencies[14];
   t.diagnostic(`30 raw WS → PTY → WS keystrokes: median ${median.toFixed(2)} ms, p95 ${latencies[28].toFixed(2)} ms`);
   assert.ok(median < 10, `Expected a sub-10 ms median, got ${median.toFixed(2)} ms`);
-  session.send({ type: "pty:input", data: "/w==", encoding: "base64" });
+  session.sendApp({ type: "pty:input", data: "/w==", encoding: "base64" });
   await events.next("pty:output", (message) => message.bytes === "/w==");
 
-  session.send({ type: "pty:signal", signal: "SIGINT", actor: "human" });
+  session.sendApp({ type: "pty:signal", signal: "SIGINT", actor: "human" });
   await waitOutput("live-ops:");
   assert.equal(processExists(shell.pid), true, "SIGINT reaches the foreground job in the shell");
 
@@ -197,21 +194,21 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   assert.ok(runaway.pid && !processExists(runaway.pid));
 
   events.clear();
-  session.send({ type: "pty:restart" });
+  session.sendApp({ type: "pty:restart" });
   const restarted = await events.next("pty:state", (state) => state.running);
   assert.equal(restarted.preset, runaway.preset);
   assert.notEqual(restarted.pid, runaway.pid);
 
   await start("live-metrics");
   await waitOutput("Live system metrics");
-  session.send({ type: "pty:resize", cols: 80, rows: 25 });
+  session.sendApp({ type: "pty:resize", cols: 80, rows: 25 });
   await waitOutput("80×25");
   await waitOutput("Live system metrics"); // Another frame has been drawn over the resized one.
   const monitor = await client.callTool({ name: "pty_get_screen", arguments: { connectionId: session.connectionId } });
   const frame = (monitor.structuredContent as { screen: string }).screen;
   assert.equal(frame.match(/Live system metrics/g)?.length, 1, "Redraws replace the previous frame");
   assert.match(frame, /TTY +80×25/);
-  session.send({ type: "pty:signal", signal: "SIGTERM" });
+  session.sendApp({ type: "pty:signal", signal: "SIGTERM" });
   await events.next("pty:state", (state) => state.exitCode === 143);
 
   // The actual CLI uses the same MCP + WS source and can run a prompt with no App resource.
@@ -236,9 +233,9 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   await until(() => !processExists(beforeClose.pid!) && !processExists(childPid), "source process cleanup");
   await until(() => access(beforeClose.cwd!).then(() => false, () => true), "workspace removal");
 
-  const finalSession = await openWebSocketConnection(client, PTY_SOURCE);
+  const finalSession = await connectSource(client, descriptors[0]);
   const finalEvents = collect(finalSession);
-  finalSession.send({ type: "pty:start", preset: "runaway-worker", cols: 80, rows: 24 });
+  finalSession.sendApp({ type: "pty:start", preset: "runaway-worker", cols: 80, rows: 24 });
   const final = await finalEvents.next("pty:state", (state) => state.running);
   server.kill("SIGTERM");
   assert.equal((await closed)[0], 0, serverOutput());

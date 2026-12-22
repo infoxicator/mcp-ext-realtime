@@ -1,12 +1,12 @@
 import {
+  connectSource,
   createRealtimeClientExtension,
   listSources,
-  openWebRTCConnection,
-  openWebSocketConnection,
   type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
 import {
   REALTIME_EXTENSION_ID,
+  type RealtimeProfile,
   type RealtimeSource,
 } from "@mcp-realtime/ext-realtime/protocol";
 import {
@@ -97,7 +97,7 @@ export async function probeAndConnectServer(
         serverName: name,
         method: "realtime/list",
         direction: "control-http",
-        summary: `Discovered ${sources.length} realtime source(s): ${sources.map((c) => `${c.id} [${c.transports.join("/")}]`).join(", ")}`,
+        summary: `Discovered ${sources.length} realtime source(s): ${sources.map((c) => `${c.id} [${c.profiles.join("/")}]`).join(", ")}`,
         detail: sources,
       });
     }
@@ -179,15 +179,11 @@ export async function invokeServerTool(
 export async function openHostSource(
   server: ConnectedServer,
   descriptor: RealtimeSource,
-  preferredTransport: "websocket" | "webrtc",
+  profile: RealtimeProfile,
   params: Record<string, unknown> | undefined,
   onWireLog: (entry: WireLogEntry) => void,
 ): Promise<RealtimeConnection> {
   if (!server.client) throw new Error("Server not connected");
-
-  const transport = descriptor.transports.includes(preferredTransport)
-    ? preferredTransport
-    : descriptor.transports[0];
 
   onWireLog({
     id: crypto.randomUUID(),
@@ -195,28 +191,19 @@ export async function openHostSource(
     serverName: server.name,
     method: `realtime/open (${descriptor.id})`,
     direction: "control-http",
-    summary: `Negotiating host-owned ${transport.toUpperCase()} source via stateless HTTP`,
-    detail: { sourceId: descriptor.id, transport, params },
+    summary: `Negotiating host-owned ${profile.toUpperCase()} source via stateless HTTP`,
+    detail: { sourceId: descriptor.id, profile, params },
   });
 
-  const session =
-    transport === "webrtc"
-      ? await openWebRTCConnection(server.client, descriptor.id, {
-          params,
-          receiveVideo: descriptor.media.includes("video"),
-          receiveAudio: descriptor.media.includes("audio"),
-          iceServers: descriptor.iceServers,
-        })
-      : await openWebSocketConnection(server.client, descriptor.id, { params });
+  const session = await connectSource(server.client, descriptor, { params, profile });
 
   onWireLog({
     id: crypto.randomUUID(),
     timestamp: Date.now(),
     serverName: server.name,
-    method: `${transport.toUpperCase()} connected`,
-    direction: transport === "webrtc" ? "realtime-webrtc" : "realtime-ws",
+    method: `${profile.toUpperCase()} connected`,
+    direction: profile === "webrtc" ? "realtime-webrtc" : "realtime-ws",
     summary: `Host owns session ${session.connectionId} (iframe has zero credentials / connect-src 'none')`,
-    detail: session.meta,
   });
 
   return session;

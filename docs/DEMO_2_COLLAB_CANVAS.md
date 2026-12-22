@@ -17,7 +17,7 @@ Build the **Human↔Agent Live Collaborative Whiteboard MCP App** using Host-Own
    - `open_collab_board`: bound to `_meta.ui.resourceUri = "ui://collab-canvas/mcp-app.html"`, returns board summary + sourceId `collab-canvas`.
    - `reset_board`: resets board to a clean starter architecture (`Client` → `API Gateway` → `App Service`).
 3. WebSocket Source `collab-canvas`:
-   - `transports: ["websocket"]`, `media: ["data"]`, `appUri: "ui://collab-canvas/mcp-app.html"`, `modelHints: { samplePrompt: "Add a Redis cache and Postgres database and connect them to the API." }`.
+   - `profiles: ["websocket"]`, `data: ["app"]`.
    - Authoritative board state: nodes (`id`, `kind: "service" | "db" | "cache" | "queue" | "note"`, `label`, `x`, `y`, `width`, `height`, `color`, `author: "human" | "agent"`), directed edges (`id`, `from`, `to`, `label?`), and live cursors (`human`, `agent`).
    - Real-time WS ops:
      - Server → Host: `board:snapshot`, `shape:upsert`, `shape:move`, `shape:delete`, `edge:upsert`, `cursor:move`, `collab:metrics`

@@ -178,7 +178,7 @@ export async function startRealtimeMcpServer(options: StartRealtimeMcpServerOpti
 
   const localBase = configuredPublicUrl ?? `http://localhost:${port}`;
   console.log(`[${name}] MCP Stateless HTTP (2026-07-28, legacy=${legacyMode}): ${localBase}/mcp`);
-  console.log(`[${name}] Realtime WS: ${toWsUrl(localBase, wsPath)}`);
+  console.log(`[${name}] Source WS: ${toWsUrl(localBase, wsPath)}`);
 
   const handleSignal = () => {
     console.log(`\n[${name}] Shutting down...`);

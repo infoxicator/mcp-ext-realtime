@@ -48,9 +48,8 @@ function SecurityCamera() {
     },
   });
 
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
-    onData(payload, meta) {
-      if (meta.sender !== "server") return;
+  const { attached, state, ended, sendApp: send, runCspExfilTest, lastCspTest } = useRealtimeApp({
+    onApp(payload) {
       const next = sceneStateSchema.safeParse(payload);
       if (next.success) setScene(next.data);
     },
@@ -71,6 +70,7 @@ function SecurityCamera() {
       }
     },
   });
+  const error = ended && `Connection ended: ${ended}.`;
 
   useEffect(() => {
     let previousCount = frameCount.current;
@@ -86,16 +86,13 @@ function SecurityCamera() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const metadata = cameraSchema.safeParse(attached?.meta);
-  const camera = metadata.success ? metadata.data : requestedCamera;
-  const cameraName = scene?.cameraName ?? camera?.name ?? "Security camera";
-  const cameraId = scene?.cameraId ?? camera?.id;
-  const source = scene?.source ?? camera?.source;
+  const cameraName = scene?.cameraName ?? requestedCamera?.name ?? "Security camera";
+  const cameraId = scene?.cameraId ?? requestedCamera?.id;
+  const source = scene?.source ?? requestedCamera?.source;
   const canControl = state === "open" && !!scene;
   const live = state === "open" && stats.fps > 0;
   const stateText = live ? "Live" : state === "open" ? "Waiting for video" : ({
-    idle: "Waiting for host", connecting: "Connecting", closed: "Disconnected", error: "Connection error",
-  } as const)[state];
+    idle: "Waiting for host", closed: "Disconnected",  } as const)[state];
   const showVideo = state === "open" && stats.count > 0;
 
   function command(payload: CameraCommand) {

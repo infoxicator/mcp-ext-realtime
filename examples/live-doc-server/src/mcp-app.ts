@@ -41,7 +41,7 @@ function countBytes(count: number) {
 }
 
 function send(message: DocClientMessage, size?: number) {
-  source.send(message);
+  source.sendApp(message);
   if (size) countBytes(size);
 }
 
@@ -57,8 +57,8 @@ function renderStatus() {
   picker.disabled = !ready;
   newButton.disabled = !ready;
   connection.dataset.state = ready ? "live" : state;
-  connection.textContent = ready ? "Live · Yjs" : connected || state === "connecting" ? "Syncing…"
-    : state === "closed" || state === "error" ? "Disconnected" : "Waiting for host";
+  connection.textContent = ready ? "Live · Yjs" : connected ? "Syncing…"
+    : state === "closed" ? "Disconnected" : "Waiting for host";
   waiting.hidden = Boolean(editor);
   waiting.textContent = connected ? "Syncing the shared document…" : "Open the realtime source to start editing.";
 }
@@ -92,12 +92,12 @@ function ensureSync() {
 }
 
 source.onAttach(ensureSync);
-source.onStateChange((_state, error) => {
-  if (error) showNotice(error);
+source.onStateChange((_state, ended) => {
+  if (ended) showNotice(`Connection ended: ${ended}.`);
   ensureSync();
 });
-source.onData((payload, { sender }) => {
-  if (sender !== "server" || !payload || typeof payload !== "object" || !("type" in payload)) return;
+source.onApp((payload) => {
+  if (!payload || typeof payload !== "object" || !("type" in payload)) return;
   const event = payload as DocServerMessage;
   switch (event.type) {
     case "doc:sync":

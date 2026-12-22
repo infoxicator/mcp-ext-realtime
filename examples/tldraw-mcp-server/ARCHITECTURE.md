@@ -20,8 +20,8 @@ assets. [Official app source at the inspected revision](https://github.com/tldra
 `realtime/open`, `realtime/close`). `connect_tldraw_canvas` returns the
 `realtime/open` parameters. The host redeems the ticket at
 `ws://localhost:3107/realtime/ws` and fans out `tldraw-live-canvas` events to the
-`ui://tldraw/mcp-app.html` iframe and Model Bridge. `GET /health` advertises
-the source and `PORT` overrides the listener for local testing.
+`ui://tldraw/mcp-app.html` iframe and Model Bridge. `PORT` overrides
+the listener for local testing.
 
 The real `<Tldraw />` editor runs inside the existing SEP-1865 sandbox. Vite
 embeds the SDK CSS, font files, and individual SVG icons in one HTML resource and the

@@ -68,9 +68,9 @@ function LiveCanvas() {
   const cursor = useRef<Presence["cursor"]>(null);
   const publishPresence = useRef<(() => void) | undefined>(undefined);
 
-  const { attached, state, error, send, lastCspTest, runCspExfilTest } = useRealtimeApp({
-    onData(payload, meta) {
-      if (!sync.current || !attached || meta.sender !== "server" || !payload || typeof payload !== "object") return;
+  const { attached, state, ended, sendApp: send, lastCspTest, runCspExfilTest } = useRealtimeApp({
+    onApp(payload) {
+      if (!sync.current || !attached || !payload || typeof payload !== "object") return;
       const event = payload as CanvasEvent;
       switch (event.type) {
         case "tldraw:snapshot":
@@ -101,6 +101,7 @@ function LiveCanvas() {
       }
     },
   });
+  const error = ended && `Connection ended: ${ended}.`;
   const connectionId = state === "open" && attached?.sourceId === SOURCE_ID ? attached.connectionId : undefined;
   const live = Boolean(connectionId && connectionId === syncedSession);
 
@@ -163,7 +164,7 @@ function LiveCanvas() {
     publishPresence.current?.();
   }
 
-  const connection = live ? "Live" : state === "error" || state === "closed" ? "Disconnected"
+  const connection = live ? "Live" : state === "closed" ? "Disconnected"
     : connectionId ? "Syncing canvas" : "Waiting for host";
 
   return (

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import os from "node:os";
 import { createInterface } from "node:readline";
-import type { WebSocketSourceContext, WebSocketSourceHandlers } from "@mcp-realtime/ext-realtime/server";
+import type { RealtimeServerConnection, RealtimeSourceHandlers } from "@mcp-realtime/ext-realtime/server";
 import systeminformation from "systeminformation";
 import { jobScripts } from "./jobs.js";
 import {
@@ -49,7 +49,7 @@ interface RunningJob {
 }
 
 export class OpsEngine {
-  private readonly sessions = new Map<string, WebSocketSourceContext>();
+  private readonly sessions = new Map<string, RealtimeServerConnection>();
   private status: OpsStatus = "nominal";
   private seq = 0;
   private tempC = 47;
@@ -70,12 +70,12 @@ export class OpsEngine {
     this.telemetryTimer = setInterval(() => this.tick(), 50).unref();
   }
 
-  readonly handlers: WebSocketSourceHandlers = {
-    onConnect: (ctx) => {
-      this.sessions.set(ctx.connectionId, ctx);
-      this.sync(ctx);
+  readonly handlers: RealtimeSourceHandlers = {
+    onConnect: (connection) => {
+      this.sessions.set(connection.connectionId, connection);
+      this.sync(connection);
     },
-    onMessage: (ctx, payload) => this.handleCommand(ctx, payload),
+    onApp: (connection, payload) => this.handleCommand(connection, payload),
     onClose: async ({ connectionId }) => {
       this.sessions.delete(connectionId);
       if (this.job?.owner === connectionId) {
@@ -136,47 +136,47 @@ export class OpsEngine {
       status: this.status,
       fault,
     };
-    for (const ctx of this.sessions.values()) {
-      if (ctx.sourceId === TELEMETRY_SOURCE && ctx.socket.bufferedAmount < 64 * 1024) {
-        ctx.send(tick);
+    for (const connection of this.sessions.values()) {
+      if (connection.sourceId === TELEMETRY_SOURCE && connection.bufferedAmount < 64 * 1024) {
+        connection.sendApp(tick);
       }
     }
   }
 
   private broadcast(message: OpsMessage): void {
-    for (const ctx of this.sessions.values()) ctx.send(message);
+    for (const connection of this.sessions.values()) connection.sendApp(message);
   }
 
-  private sync(ctx: WebSocketSourceContext): void {
-    ctx.send({ type: "ops:snapshot", status: this.status, process: this.processState } satisfies OpsMessage);
+  private sync(connection: RealtimeServerConnection): void {
+    connection.sendApp({ type: "ops:snapshot", status: this.status, process: this.processState } satisfies OpsMessage);
   }
 
   private audit(event: OpsEvent["event"], actor: OpsEvent["actor"], reason?: string): void {
     this.broadcast({ type: "ops:event", timestamp: Date.now(), event, actor, reason });
   }
 
-  private reject(ctx: WebSocketSourceContext, message: string): void {
-    ctx.send({ type: "ops:error", message } satisfies OpsMessage);
+  private reject(connection: RealtimeServerConnection, message: string): void {
+    connection.sendApp({ type: "ops:error", message } satisfies OpsMessage);
   }
 
-  private handleCommand(ctx: WebSocketSourceContext, payload: unknown): void {
-    if (!this.sessions.has(ctx.connectionId)) return;
+  private handleCommand(connection: RealtimeServerConnection, payload: unknown): void {
+    if (!this.sessions.has(connection.connectionId)) return;
     const decoded = opsCommandSchema.safeParse(payload);
     if (!decoded.success) {
-      this.reject(ctx, "Unknown command or invalid fields.");
+      this.reject(connection, "Unknown command or invalid fields.");
       return;
     }
 
     const command = decoded.data;
     switch (command.type) {
       case "ops:sync":
-        this.sync(ctx);
+        this.sync(connection);
         break;
       case "ops:inject_fault":
-        if (ctx.sourceId !== TELEMETRY_SOURCE) {
-          this.reject(ctx, "Open ops-telemetry to inject a thermal spike.");
+        if (connection.sourceId !== TELEMETRY_SOURCE) {
+          this.reject(connection, "Open ops-telemetry to inject a thermal spike.");
         } else if (this.status === "estop") {
-          this.reject(ctx, "Reset to nominal before injecting a thermal spike.");
+          this.reject(connection, "Reset to nominal before injecting a thermal spike.");
         } else if (this.status !== "fault") {
           this.status = "fault";
           this.audit("inject_fault", command.actor);
@@ -196,19 +196,19 @@ export class OpsEngine {
         break;
       case "process:start":
         if (this.status === "estop") {
-          this.reject(ctx, "Reset to nominal before starting a job.");
+          this.reject(connection, "Reset to nominal before starting a job.");
         } else if (this.job) {
-          this.reject(ctx, "A job is already running.");
+          this.reject(connection, "A job is already running.");
         } else {
-          this.startJob(ctx, command.preset);
+          this.startJob(connection, command.preset);
         }
         break;
       case "process:input": {
         const stdin = this.job?.child.stdin;
         if (!stdin?.writable || this.job?.stopping) {
-          this.reject(ctx, "No running job is accepting input.");
+          this.reject(connection, "No running job is accepting input.");
         } else if (stdin.writableLength >= 64 * 1024) {
-          this.reject(ctx, "Job input is busy. Try again shortly.");
+          this.reject(connection, "Job input is busy. Try again shortly.");
         } else {
           stdin.write(command.text.endsWith("\n") ? command.text : `${command.text}\n`);
         }
@@ -216,12 +216,12 @@ export class OpsEngine {
       }
       case "process:interrupt":
         if (this.stopJob("SIGINT")) this.audit("interrupt", command.actor, command.reason);
-        else this.reject(ctx, "No running job to interrupt.");
+        else this.reject(connection, "No running job to interrupt.");
         break;
     }
   }
 
-  private startJob(ctx: WebSocketSourceContext, preset: ProcessPreset): void {
+  private startJob(connection: RealtimeServerConnection, preset: ProcessPreset): void {
     const child = spawn(process.execPath, ["-e", jobScripts[preset]], {
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -230,7 +230,7 @@ export class OpsEngine {
     };
     const job: RunningJob = {
       child,
-      owner: ctx.connectionId,
+      owner: connection.connectionId,
       preset,
       stopping: false,
       finished: new Promise<void>((resolve) => {
@@ -246,7 +246,7 @@ export class OpsEngine {
     if (child.pid !== undefined) this.setProcessState(job, "running");
     child.on("error", (error) => output("stderr", error.message));
     child.stdin.on("error", (error) => {
-      if (!job.stopping) this.reject(ctx, `Job input failed: ${error.message}`);
+      if (!job.stopping) this.reject(connection, `Job input failed: ${error.message}`);
     });
     for (const stream of ["stdout", "stderr"] as const) {
       createInterface({ input: child[stream], crlfDelay: Infinity }).on("line", (line) => output(stream, line));

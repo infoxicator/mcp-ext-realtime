@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getTelemetry, offlineVideo, resolveFeed, warmFeeds } from "./src/nasa-feeds.js";
 import {
-  APP_URI, SOURCE_ID, clientMessageSchema, DEFAULT_FEED, feedIdSchema, feedTitles, sceneStateSchema,
+  APP_URI, SOURCE_ID, DEFAULT_FEED, feedIdSchema, feedTitles,
 } from "./src/protocol.js";
 import { openNasa } from "./src/webrtc-nasa.js";
 
@@ -14,40 +14,26 @@ const appHtml = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" 
 
 export { warmFeeds };
 export const registry = new RealtimeRegistry();
-let shuttingDown = false;
 
-export function stopOpening() {
-  shuttingDown = true;
-}
+const sessions = new Map<string, Awaited<ReturnType<typeof openNasa>>>();
 
-const descriptor = {
+registry.registerSource({
   id: SOURCE_ID,
   title: "NASA live video and ISS telemetry",
   description: "NASA video with independent ISS orbital telemetry and bidirectional feed controls.",
-  transports: ["webrtc"],
-  direction: "bidirectional",
-  media: ["video", "data"],
-  appUri: APP_URI,
-  defaultParams: { feedId: DEFAULT_FEED },
-  clientMessageSchema: z.toJSONSchema(clientMessageSchema),
-  serverMessageSchema: z.toJSONSchema(sceneStateSchema),
-  modelHints: {
-    frameRateFps: 1,
-    samplePrompt: "Connect to the NASA ISS video feed, tell me what you see, and report where the ISS is right now.",
+  profiles: ["webrtc"],
+  media: [{ kind: "video", direction: "server-to-host" }],
+  data: ["app"], // TODO(realtime-media): publish observations too.
+}, {
+  async onPeer(connection, peer) {
+    sessions.set(connection.connectionId, await openNasa(connection, peer));
   },
-} satisfies Parameters<RealtimeRegistry["registerWebRTCSource"]>[0];
-
-registry.registerWebRTCSource(descriptor, {
-  onOpen: async (context) => {
-    if (shuttingDown) throw new Error("NASA video server is shutting down.");
-    const response = await openNasa(context, async () => {
-      await registry.closeConnection(context.connectionId);
-    });
-    if (shuttingDown) {
-      await response.onClose?.();
-      throw new Error("NASA video server is shutting down.");
-    }
-    return response;
+  onConnect: ({ connectionId }) => sessions.get(connectionId)?.start(),
+  onApp: ({ connectionId }, payload) => sessions.get(connectionId)?.receive(payload),
+  async onClose({ connectionId }) {
+    const session = sessions.get(connectionId);
+    sessions.delete(connectionId);
+    await session?.stop();
   },
 });
 
@@ -74,9 +60,9 @@ export function createServer() {
         text: `Open WebRTC source "${SOURCE_ID}" with feedId "${feedId}" for ${feedTitles[feedId]}. ${positionSummary(iss)}`,
       }],
       structuredContent: {
-        feed: { id: feedId, name: feedTitles[feedId] },
+        feed: { id: feedId, name: feedTitles[feedId], customConfigured: !!process.env.NASA_STREAM_URL },
         sourceId: SOURCE_ID,
-        transport: "webrtc",
+        profile: "webrtc",
         params: { feedId },
         iss, crew, crewSource,
       },

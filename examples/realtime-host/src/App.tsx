@@ -1,6 +1,6 @@
 import { RealtimeAppRelay } from "@mcp-realtime/ext-realtime/app-bridge";
 import type { RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
-import type { RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
+import type { RealtimeProfile, RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
 import {
   AppBridge,
   PostMessageTransport,
@@ -142,7 +142,7 @@ export function App() {
   const openSourceRef = useRef<(
     server: ConnectedServer,
     descriptor: RealtimeSource,
-    transport: "websocket" | "webrtc",
+    profile: RealtimeProfile,
     params: Record<string, unknown>,
     signal?: AbortSignal,
   ) => Promise<RealtimeConnection>>(null);
@@ -165,9 +165,9 @@ export function App() {
       onCallVideoChange: setCallHasVideo,
       getServers: () => serversRef.current,
       callTool: (server, name, args) => invokeServerTool(server, name, args, appendWireLog),
-      openSource: (server, descriptor, transport, params, signal) => {
+      openSource: (server, descriptor, profile, params, signal) => {
         if (!openSourceRef.current) throw new Error("Host source controller is unavailable.");
-        return openSourceRef.current(server, descriptor, transport, params, signal);
+        return openSourceRef.current(server, descriptor, profile, params, signal);
       },
     });
   }
@@ -270,7 +270,7 @@ export function App() {
       setSourceVideo({ session: activeSession, stream });
     });
     const unsubscribeState = activeSession.onStateChange((state) => {
-      if (state === "closed" || state === "error") clear();
+      if (state === "closed") clear();
     });
     return () => {
       track?.removeEventListener("ended", clear);
@@ -345,9 +345,9 @@ export function App() {
         sourceRelayRef.current = new RealtimeAppRelay({
           targetWindow: iframe.contentWindow,
           targetOrigin: sandboxOrigin,
-          session: activeSession,
+          connection: activeSession,
           videoFps: 24,
-          onHumanSend: (payload) => {
+          onAppSend: (payload) => {
             modelBridgeRef.current?.notifyHumanSourceAction(payload);
           },
           onCspTestResult: (res) => {
@@ -391,7 +391,7 @@ export function App() {
       serverName: server.name,
       method: `realtime/close (${session.connectionId})`,
       direction: "control-http",
-      summary: `Closed ${session.transport.toUpperCase()} source ${session.sourceId}`,
+      summary: `Closed ${session.profile.toUpperCase()} source ${session.sourceId}`,
     });
   }, [appendWireLog]);
 
@@ -407,7 +407,7 @@ export function App() {
     async (
       server: ConnectedServer,
       descriptor: RealtimeSource,
-      transport: "websocket" | "webrtc",
+      profile: RealtimeProfile,
       params: Record<string, unknown>,
       signal?: AbortSignal,
     ) => {
@@ -424,9 +424,10 @@ export function App() {
       try {
         await closeCurrentSource();
         checkRequest();
-        const ui = descriptor.appUri ? await readAppUiResource(server, descriptor.appUri) : null;
+        const appUri = server.tools.map(findUiUriForTool).find(Boolean);
+        const ui = appUri ? await readAppUiResource(server, appUri) : null;
         checkRequest();
-        const session = await openHostSource(server, descriptor, transport, params, appendWireLog);
+        const session = await openHostSource(server, descriptor, profile, params, appendWireLog);
         try {
           checkRequest();
         } catch (error) {
@@ -476,13 +477,13 @@ export function App() {
     );
     try {
       if (!camServer) throw new Error("Security Cam server is offline. Start it with `pnpm start` and click Refresh.");
-      const source = camServer.sources.find((item) => item.transports.includes("webrtc"));
+      const source = camServer.sources.find((item) => item.profiles.includes("webrtc"));
       if (!source) throw new Error(`${camServer.name} did not advertise a WebRTC source.`);
       if (currentSourceRef.current?.server.url !== camServer.url ||
           currentSourceRef.current.session.sourceId !== source.id) {
         const tool = camServer.tools.find((item) => item.name === "connect_camera_feed");
         if (tool) await invokeServerTool(camServer, tool.name, {}, appendWireLog);
-        await openSource(camServer, source, "webrtc", source.defaultParams ?? {});
+        await openSource(camServer, source, "webrtc", {});
       }
       await modelBridgeRef.current?.sendUserPrompt(prompt);
     } catch (error) {
@@ -537,7 +538,7 @@ export function App() {
   const feeds = useMemo(() => servers
     .filter((server) => server.status === "online")
     .flatMap((server) => server.sources
-      .filter((source) => source.transports.length > 0)
+      .filter((source) => source.profiles.length > 0)
       .map((source) => ({ server, source })))
     .sort((a, b) => Number(b.source.id === "nasa-live-video") - Number(a.source.id === "nasa-live-video")),
   [servers]);
@@ -545,13 +546,13 @@ export function App() {
   const handleAttachFeed = (server: ConnectedServer, source: RealtimeSource) => {
     closePopover();
     feedsButtonRef.current?.focus();
-    const transport = source.transports.includes("webrtc") ? "webrtc" : source.transports[0];
-    void openSource(server, source, transport, source.defaultParams ?? {}).catch(showSourceError);
+    const profile = source.profiles.includes("webrtc") ? "webrtc" : source.profiles[0];
+    void openSource(server, source, profile, {}).catch(showSourceError);
   };
 
-  const handleInspectorOpen = (server: ConnectedServer, source: RealtimeSource, transport: "webrtc" | "websocket") => {
+  const handleInspectorOpen = (server: ConnectedServer, source: RealtimeSource, profile: RealtimeProfile) => {
     setInspectorError(null);
-    void openSource(server, source, transport, source.defaultParams ?? {}).catch((error: unknown) => {
+    void openSource(server, source, profile, {}).catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") return;
       setInspectorError(error instanceof Error ? error.message : String(error));
     });
@@ -920,7 +921,7 @@ export function App() {
                           return (
                             <button key={`${server.url}:${source.id}`} type="button" className="feed-option"
                               disabled={attached || sourceState === "connecting"} onClick={() => handleAttachFeed(server, source)}>
-                              {source.transports.includes("webrtc") ? <Video size={15} /> : <Activity size={15} />}
+                              {source.profiles.includes("webrtc") ? <Video size={15} /> : <Activity size={15} />}
                               <span>
                                 <strong>{source.id === "nasa-live-video" ? "NASA Live" : source.title}</strong>
                                 <small>{attached ? "Attached" : server.name}</small>

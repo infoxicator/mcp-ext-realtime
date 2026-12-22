@@ -57,7 +57,7 @@ function MissionControl() {
   const frameCount = useRef(0);
   const [fps, setFps] = useState(0);
   const [scene, setScene] = useState<SceneState>();
-  const [requestedFeed, setRequestedFeed] = useState<FeedId>();
+  const [requestedFeed, setRequestedFeed] = useState<z.infer<typeof feedMetadata>>();
   const [note, setNote] = useState("");
   const [testing, setTesting] = useState(false);
 
@@ -67,14 +67,13 @@ function MissionControl() {
     onAppCreated(app) {
       app.ontoolresult = (result) => {
         const parsed = connectResult.safeParse(result.structuredContent);
-        if (parsed.success) setRequestedFeed(parsed.data.feed.id);
+        if (parsed.success) setRequestedFeed(parsed.data.feed);
       };
     },
   });
 
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
-    onData(payload, meta) {
-      if (meta.sender !== "server") return;
+  const { attached, state, ended, sendApp: send, runCspExfilTest, lastCspTest } = useRealtimeApp({
+    onApp(payload) {
       const parsed = sceneStateSchema.safeParse(payload);
       if (parsed.success) setScene(parsed.data);
     },
@@ -95,6 +94,7 @@ function MissionControl() {
       }
     },
   });
+  const error = ended && `Connection ended: ${ended}.`;
 
   useEffect(() => {
     let previousCount = frameCount.current;
@@ -109,9 +109,8 @@ function MissionControl() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const metadata = feedMetadata.safeParse(attached?.meta);
   const activeScene = attached && state === "open" ? scene : undefined;
-  const feedId = activeScene?.cameraId ?? (metadata.success ? metadata.data.id : requestedFeed) ?? DEFAULT_FEED;
+  const feedId = activeScene?.cameraId ?? requestedFeed?.id ?? DEFAULT_FEED;
   const feedName = activeScene?.cameraName ?? feedTitles[feedId];
   const canControl = state === "open" && !!activeScene;
   const frameRate = state === "open" ? fps : 0;
@@ -119,10 +118,8 @@ function MissionControl() {
   const videoActive = frameRate > 0 && activeScene?.source !== "fallback";
   const connection = {
     idle: "Waiting for host",
-    connecting: "Connecting",
     open: "Source open",
     closed: "Disconnected",
-    error: "Connection error",
   }[state];
   const iss = activeScene?.iss;
   const positionStale = !!iss && Date.now() - iss.timestamp > 15_000;
@@ -212,7 +209,7 @@ function MissionControl() {
           <div className="video-controls">
             <div className="feeds" aria-label="Video feeds">
               {feedIdSchema.options.filter((id) =>
-                id !== "custom-live" || feedId === id || (metadata.success && metadata.data.customConfigured),
+                id !== "custom-live" || feedId === id || requestedFeed?.customConfigured,
               ).map((id) => {
                 const FeedIcon = feedIcons[id];
                 return (

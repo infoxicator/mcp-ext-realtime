@@ -4,10 +4,10 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import {
-  APP_URI, SOURCE_ID, PLAYGROUND_PATH, browserUrlSchema, clientMessageSchema, serverMessageSchema,
+  APP_URI, SOURCE_ID, PLAYGROUND_PATH, browserUrlSchema,
 } from "./src/protocol.js";
 import type { BrowserSession } from "./src/session.js";
-import { openBrowserWebRtc } from "./src/webrtc.js";
+import { openBrowser } from "./src/webrtc.js";
 
 export const name = "browser-kvm-server";
 export const registry = new RealtimeRegistry();
@@ -15,42 +15,24 @@ const sessions = new Map<string, BrowserSession>();
 const appHtml = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
 export const port = Number(process.env.PORT ?? 3108);
 const startUrl = `http://127.0.0.1:${port}${PLAYGROUND_PATH}`;
-let shuttingDown = false;
 
-export function stopOpening() {
-  shuttingDown = true;
-}
-
-registry.registerWebRTCSource({
+registry.registerSource({
   id: SOURCE_ID,
   title: "Live remote browser",
   description: "Interact with a remote browser over WebRTC video and hand control between a human and an agent.",
-  transports: ["webrtc"],
-  direction: "bidirectional",
-  media: ["video", "data"],
-  appUri: APP_URI,
-  clientMessageSchema: z.toJSONSchema(clientMessageSchema, { io: "input" }),
-  serverMessageSchema: z.toJSONSchema(serverMessageSchema),
-  modelHints: {
-    frameRateFps: 2,
-    samplePrompt: "Open the live remote browser. Tell me which room I can book for four people, then wait while I enter my name.",
-  },
+  profiles: ["webrtc"],
+  media: [{ kind: "video", direction: "server-to-host" }],
+  data: ["app"], // TODO(realtime-media): publish observations too.
 }, {
-  async onOpen(context) {
-    if (shuttingDown) throw new Error("Browser server is shutting down.");
-    const response = await openBrowserWebRtc(context, startUrl, () => registry.closeConnection(context.connectionId));
-    if (shuttingDown) {
-      await response.onClose?.();
-      throw new Error("Browser server is shutting down.");
-    }
-    sessions.set(context.connectionId, response.browser);
-    return {
-      ...response,
-      onClose: async () => {
-        sessions.delete(context.connectionId);
-        await response.onClose?.();
-      },
-    };
+  async onPeer(connection, peer) {
+    sessions.set(connection.connectionId, openBrowser(connection, peer, startUrl));
+  },
+  onConnect: ({ connectionId }) => sessions.get(connectionId)?.start(),
+  onApp: ({ connectionId }, payload) => sessions.get(connectionId)?.receive(payload),
+  async onClose({ connectionId }) {
+    const session = sessions.get(connectionId);
+    sessions.delete(connectionId);
+    await session?.stop();
   },
 });
 
@@ -69,7 +51,7 @@ export function createServer() {
     _meta: { ui: { resourceUri: APP_URI } },
   }, async () => ({
     content: [{ type: "text", text: `Open the ${SOURCE_ID} WebRTC source. Use its connectionId with browser_get_state and browser_navigate.` }],
-    structuredContent: { sourceId: SOURCE_ID, transport: "webrtc", startUrl },
+    structuredContent: { sourceId: SOURCE_ID, profile: "webrtc", startUrl },
   }));
 
   const connectionId = z.string().min(1).max(128).describe("Active browser-kvm source connectionId returned by realtime/open.");

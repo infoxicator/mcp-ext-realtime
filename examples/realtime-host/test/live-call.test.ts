@@ -3,7 +3,7 @@ import { test, type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { RealtimeConnection, RealtimeMediaStreamListener } from "@mcp-realtime/ext-realtime/client";
+import type { RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
 import type { RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
 import { mergeModelFeed, ModelFeed } from "../src/ModelFeed";
 import type { ConnectedServer } from "../src/mcp-client";
@@ -127,20 +127,22 @@ function mockBrowser(t: TestContext, getMicrophone: () => Promise<MediaStream>) 
 
 function mockSource(sourceId: string, video: Track, available: boolean) {
   let mediaStream = available ? stream(video) : null;
-  const listeners = new Set<RealtimeMediaStreamListener>();
+  const listeners = new Set<(stream: MediaStream) => void>();
   const session: RealtimeConnection = {
-    sourceId, connectionId: sourceId, transport: "webrtc", state: "open",
+    sourceId, connectionId: sourceId, profile: "webrtc", state: "open",
     get mediaStream() { return mediaStream; },
-    send() {},
-    emitLocal() {},
-    onData: () => () => {},
+    sendApp() {},
+    sendBinary() {},
+    onApp: () => () => {},
+    onBinary: () => () => {},
+    onObservation: () => () => {},
     onStateChange: () => () => {},
     onMediaStream(listener) {
       listeners.add(listener);
       if (mediaStream) listener(mediaStream);
       return () => { listeners.delete(listener); };
     },
-    getStats: () => ({ messagesIn: 0, messagesOut: 0, videoFramesTransferred: 0 }),
+    getStats: () => ({ messagesIn: 0, messagesOut: 0 }),
     async close() {},
   };
   return {
@@ -165,9 +167,8 @@ test("a voice call discovers and attaches NASA, switches feeds, renders transcri
   const nasa = mockSource("nasa-live-video", nasaTrack, false);
   const other = mockSource("security-cam", otherTrack, true);
   const descriptor: RealtimeSource = {
-    id: nasa.session.sourceId, title: "NASA Live", direction: "bidirectional",
-    transports: ["webrtc"], media: ["video"], appUri: "ui://nasa/mission-control",
-    defaultParams: { feedId: "nasa-live" },
+    id: nasa.session.sourceId, title: "NASA Live",
+    profiles: ["webrtc"], media: [{ kind: "video", direction: "server-to-host" }],
   };
   const server: ConnectedServer = {
     name: "nasa-video-server", url: "http://localhost:3104/mcp", version: "1", status: "online",
@@ -183,11 +184,10 @@ test("a voice call discovers and attaches NASA, switches feeds, renders transcri
     onCallVideoChange: (attached) => shared.push(attached),
     getServers: () => [server],
     callTool: async () => assert.fail("Unexpected MCP tool"),
-    openSource: async (requestedServer, requestedSource, transport, params) => {
+    openSource: async (requestedServer, requestedSource, profile, params) => {
       assert.equal(requestedServer, server);
-      assert.equal(requestedSource.appUri, descriptor.appUri);
-      assert.equal(transport, "webrtc");
-      assert.deepEqual(params, descriptor.defaultParams);
+      assert.equal(profile, "webrtc");
+      assert.deepEqual(params, {});
       bridge.attachSession(nasa.session, requestedSource);
       return nasa.session;
     },
@@ -228,7 +228,7 @@ test("a voice call discovers and attaches NASA, switches feeds, renders transcri
   };
   assert.equal(output("list").servers[0].sources[0].id, "nasa-live-video");
   data.functionCall("nasa_delegation", "open", "realtime_open", {
-    serverUrl: server.url, sourceId: nasa.session.sourceId, transport: "webrtc",
+    serverUrl: server.url, sourceId: nasa.session.sourceId, profile: "webrtc",
   });
   assert.equal(output("open"), undefined);
   nasa.publishVideo();
@@ -254,7 +254,7 @@ test("a voice call discovers and attaches NASA, switches feeds, renders transcri
     ["Use the NASA live feed.", "Can you see this?"]);
   assert.equal(entries.filter(({ role }) => role === "model").length, 1);
 
-  bridge.attachSession(other.session, { ...descriptor, id: other.session.sourceId, appUri: undefined });
+  bridge.attachSession(other.session, { ...descriptor, id: other.session.sourceId });
   bridge.configure({ ...settings, apiKey: "next mock key", autoReact: false, serverKeyReady: true });
   await setImmediate();
   assert.deepEqual(peer.video?.replacements, [nasaTrack, otherTrack]);
@@ -290,8 +290,8 @@ test("a voice call can use the session of a feed that a person opened first", as
   });
   t.after(() => bridge.clearChat());
   bridge.attachSession(session, {
-    id: "browser-kvm", title: "Live remote browser", direction: "bidirectional",
-    transports: ["webrtc"], media: ["video", "data"], clientMessageSchema: { type: "object" },
+    id: "browser-kvm", title: "Live remote browser",
+    profiles: ["webrtc"], media: [{ kind: "video", direction: "server-to-host" }],
   });
   bridge.configure({ ...settings, serverKeyReady: true });
   bridge.startLiveCall();
@@ -310,8 +310,8 @@ test("a model can inspect the live browser without knowing its server or session
   mockBrowser(t, async () => stream(new Track("audio")));
   const { session } = mockSource("browser-kvm", new Track("video"), true);
   const descriptor: RealtimeSource = {
-    id: "browser-kvm", title: "Live remote browser", direction: "bidirectional",
-    transports: ["webrtc"], media: ["video", "data"], clientMessageSchema: { type: "object" },
+    id: "browser-kvm", title: "Live remote browser",
+    profiles: ["webrtc"], media: [{ kind: "video", direction: "server-to-host" }],
   };
   const server: ConnectedServer = {
     name: "browser-kvm-server", url: "http://localhost:3108/mcp", version: "1", status: "online",

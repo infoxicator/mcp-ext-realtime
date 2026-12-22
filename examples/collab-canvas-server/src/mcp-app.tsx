@@ -92,9 +92,9 @@ function WhiteboardApp() {
   const cursor = useRef<Point | null>(null);
   const pendingMove = useRef<{ id: string; changeId: string; sentAt: number } | null>(null);
 
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
-    onData(payload, { sender }) {
-      if (sender !== "server" || !payload || typeof payload !== "object" || !("type" in payload)) return;
+  const { attached, state, ended, sendApp: send, runCspExfilTest, lastCspTest } = useRealtimeApp({
+    onApp(payload) {
+      if (!payload || typeof payload !== "object" || !("type" in payload)) return;
       const event = payload as BoardEvent;
       if (event.type === "collab:metrics") {
         setMetrics(event);
@@ -117,6 +117,7 @@ function WhiteboardApp() {
       setBoard((current) => applyEvent(current, event));
     },
   });
+  const error = ended && `Connection ended: ${ended}.`;
 
   const connectionId = attached?.sourceId === SOURCE_ID ? attached.connectionId : undefined;
   const ready = state === "open" && Boolean(connectionId && board && metrics);
@@ -270,7 +271,7 @@ function WhiteboardApp() {
     }
   }
 
-  const connectionLabel = ready ? "Live" : state === "closed" || state === "error" ? "Disconnected"
+  const connectionLabel = ready ? "Live" : state === "closed" ? "Disconnected"
     : state === "open" ? "Syncing board" : "Waiting for host";
 
   return (

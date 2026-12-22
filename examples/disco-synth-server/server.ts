@@ -5,8 +5,8 @@ import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
 import { z } from "zod";
 import { DiscoEngine } from "./src/engine.js";
 import {
-  applyPatchInput, SOURCE_ID, clientMessage, clientMessageSchema, commandToPatch, describeInvalidCommand,
-  RESOURCE_URI, SAMPLE_PROMPT, serverMessageSchema, STUDIO_TITLE,
+  applyPatchInput, SOURCE_ID, clientMessage, commandToPatch, describeInvalidCommand,
+  RESOURCE_URI, STUDIO_TITLE,
 } from "./src/protocol.js";
 
 export const SERVER_NAME = "disco-synth-server";
@@ -15,37 +15,29 @@ const htmlPath = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html"
 export function createStudio() {
   const engine = new DiscoEngine();
   const registry = new RealtimeRegistry();
-  registry.registerWebSocketSource({
+  registry.registerSource({
     id: SOURCE_ID,
     title: STUDIO_TITLE,
     description: "Shared four-bar disco sequencer. The server sends timed musical state for local Web Audio synthesis.",
-    direction: "bidirectional",
-    transports: ["websocket"],
-    media: ["data"],
-    appUri: RESOURCE_URI,
-    clientMessageSchema,
-    serverMessageSchema,
-    modelHints: {
-      summary: "Use synth:patch for one atomic edit per prompt. Change chords or presets next-bar, mixer and tempo next-beat, and play/pause immediately. Send prompt with the user's utterance for the ticker. Call disco_get_state for current groove or disco_apply_patch without opening a source.",
-      samplePrompt: SAMPLE_PROMPT,
-    },
+    profiles: ["websocket"],
+    data: ["app"], // TODO(realtime-data): publish observations too.
   }, {
-    onConnect: ({ connectionId, send }) => engine.connect(connectionId, send),
+    onConnect: (connection) => engine.connect(connection.connectionId, (message) => connection.sendApp(message)),
     onClose: ({ connectionId }) => engine.disconnect(connectionId),
-    onMessage: ({ connectionId, send }, payload) => {
+    onApp: (connection, payload) => {
       const parsed = clientMessage.safeParse(payload);
       if (!parsed.success) {
-        send({ type: "synth:error", message: `Invalid studio command. ${describeInvalidCommand(parsed.error)}` });
+        connection.sendApp({ type: "synth:error", message: `Invalid studio command. ${describeInvalidCommand(parsed.error)}` });
         return;
       }
       if (parsed.data.type === "synth:sync") {
-        engine.sync(connectionId, parsed.data.clientTime);
+        engine.sync(connection.connectionId, parsed.data.clientTime);
         return;
       }
       try {
         engine.submit(commandToPatch(parsed.data));
       } catch (error) {
-        send({ type: "synth:error", message: error instanceof Error ? error.message : String(error) });
+        connection.sendApp({ type: "synth:error", message: error instanceof Error ? error.message : String(error) });
       }
     },
   });
@@ -55,7 +47,7 @@ export function createStudio() {
     const summary = `${state.transport.playing ? "Playing" : "Paused"} at ${state.transport.bpm} BPM. ${state.activeChord}, bar ${state.bar}, beat ${state.beat}.`;
     return {
       content: [{ type: "text" as const, text: summary }],
-      structuredContent: { ...state, sourceId: SOURCE_ID, transportType: "websocket", params: {} },
+      structuredContent: { ...state, sourceId: SOURCE_ID, profile: "websocket", params: {} },
     };
   }
 

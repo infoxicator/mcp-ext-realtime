@@ -14,7 +14,7 @@ All three demo servers live under `examples/` and share `@mcp-realtime/ext-realt
 
 ## Required Server Pattern (`server.ts` + `main.ts`)
 
-1. Create a `RealtimeRegistry` from `@mcp-realtime/ext-realtime/server` and register your source(s) with `registerWebSocketSource(...)` or `registerWebRTCSource(...)`.
+1. Create a `RealtimeRegistry` from `@mcp-realtime/ext-realtime/server` and register your source(s) with `registerSource(source, handlers)`.
 2. In `createServer()`, create an official `McpServer` with `{ extensions: [registry.createServerExtension()] }`.
 3. Register MCP App tools and HTML UI resources using `@modelcontextprotocol/ext-apps/server`:
    - `registerAppTool(server, name, { title, description, inputSchema, _meta: { ui: { resourceUri } } }, handler)`

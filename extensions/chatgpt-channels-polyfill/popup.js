@@ -201,13 +201,13 @@ function render() {
     els.serverUrl.value = settings.serverUrl;
   }
   if (discoveredServerInfo) {
-    const webrtcCount = discoveredChannels.filter((c) => c.transports?.includes("webrtc")).length;
+    const webrtcCount = discoveredChannels.filter((c) => c.profiles?.includes("webrtc")).length;
     els.serverMeta.textContent = `Connected: ${discoveredServerInfo.name ?? "MCP Server"} v${discoveredServerInfo.version ?? "?"} · ${webrtcCount} WebRTC channel(s)`;
   }
 
   // Channel selector
   const webrtcChannels = discoveredChannels.filter(
-    (ch) => Array.isArray(ch.transports) && ch.transports.includes("webrtc"),
+    (ch) => Array.isArray(ch.profiles) && ch.profiles.includes("webrtc"),
   );
   const optionsList =
     webrtcChannels.length > 0

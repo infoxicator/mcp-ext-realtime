@@ -20,11 +20,11 @@ A self-contained **Chrome Extension (Manifest V3)** that polyfills `io.modelcont
 │  content-bridge.js (ISOLATED world, document_idle)                      │
 │    ├─ Bridges popup.html & floating in-page HUD <-> page-hook.js        │
 │    └─ Intercepts MCP App iframe signals (connect_camera_feed /          │
-│       realtime/request-open / realtime/ready / realtime/send)              │
+│       realtime/request-open / realtime/ready / realtime/app)               │
 │                                                                         │
 │  page-hook.js (MAIN world, document_start)                              │
 │    ├─ Hooks RTCPeerConnection, RTCRtpSender.replaceTrack, getUserMedia  │
-│    ├─ Negotiates MCP WebRTC PeerConnection + `mcp-control` DataChannel  │
+│    ├─ Negotiates MCP WebRTC PeerConnection + `mcp-realtime` DataChannel │
 │    ├─ Hot-swaps ChatGPT's outgoing video RTCRtpSender via               │
 │    │  sender.replaceTrack(remoteTrack) — same browsing context!         │
 │    └─ Cleanly restores your real webcam on Disconnect                   │
@@ -80,7 +80,7 @@ Verify the server is up at `http://localhost:3101/health`.
    - The badge flips to **`Hooked into ChatGPT RTCRtpSender (active)`**.
 5. Ask ChatGPT out loud:
    > *"What do you see on my security camera?"*
-6. While talking to ChatGPT, click **Person at Door**, **Delivery Van**, **Package Left**, **Spotlight**, or **Pan/Zoom** in the floating HUD or popup — the server updates the live VP8 stream over the `mcp-control` DataChannel and ChatGPT sees the change in real time!
+6. While talking to ChatGPT, click **Person at Door**, **Delivery Van**, **Package Left**, **Spotlight**, or **Pan/Zoom** in the floating HUD or popup — the server updates the live VP8 stream over the `mcp-realtime` DataChannel and ChatGPT sees the change in real time!
 7. Click **Disconnect & Restore Webcam** at any time to cleanly close the MCP channel (`realtime/close`) and swap your real webcam track back into ChatGPT.
 
 > **Order doesn't matter:** You can start ChatGPT Voice+Video *first* and click **Attach** afterward (immediate `sender.replaceTrack` hot-swap), *or* click **Attach** first and then turn on ChatGPT Video (`getUserMedia` + `addTransceiver` interception).
@@ -113,4 +113,4 @@ It verifies:
 1. `manifest.json` Manifest V3 schema, permissions, `world: "MAIN"` + `world: "ISOLATED"` content scripts, and presence of all referenced assets/icons.
 2. JavaScript syntax checks (`node --check`) across all extension scripts.
 3. Unit tests for Streamable HTTP SSE/JSON-RPC parsing (`mcp-http.js`).
-4. A real end-to-end stateless Streamable HTTP `initialize` → `notifications/initialized` → `realtime/list` round-trip against `examples/security-cam-server` running on temporary port `13111`.
+4. A real end-to-end stateless Streamable HTTP `initialize` → `notifications/initialized` → `realtime/list` → `realtime/open` → `realtime/close` round-trip against `examples/security-cam-server` running on temporary port `13111`.

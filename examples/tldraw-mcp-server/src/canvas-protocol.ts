@@ -4,7 +4,6 @@ import { z } from "zod";
 export const SOURCE_ID = "tldraw-live-canvas";
 export const RESOURCE_URI = "ui://tldraw/mcp-app.html";
 export const PAGE_ID = "page:page" as TLPageId;
-export const SAMPLE_PROMPT = "Add a violet sticky note labeled ‘Agent was here’ to the tldraw canvas.";
 
 export const shapeId = z.string().regex(/^(?:shape:)?[\w-]{1,120}$/)
   .describe("Simple shape ID, or the same ID with its tldraw shape: prefix");

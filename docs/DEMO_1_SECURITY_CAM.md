@@ -17,11 +17,11 @@ Build the killer **WebRTC Remote Security Cam MCP Server + Sandboxed MCP App** f
    - `list_cameras`: returns available camera feeds (`front-driveway`, `back-patio`).
    - `connect_camera_feed`: bound to `_meta.ui.resourceUri = "ui://security-cam/mcp-app.html"`, returns camera descriptor + hint to open WebRTC source `security-cam-feed`.
 3. Source `security-cam-feed`:
-   - `transports: ["webrtc"]`, `media: ["video", "data"]`, `appUri: "ui://security-cam/mcp-app.html"`, `modelHints: { frameRateFps: 1, samplePrompt: "Connect to my security cam feed and tell me what you see." }`.
+   - `profiles: ["webrtc"]`, `media: [{ kind: "video", direction: "server-to-host" }]`, `data: ["app"]`.
    - Real WebRTC via `werift` (`RTCPeerConnection`) + `ffmpeg` streaming VP8 RTP packets over a local ephemeral UDP port into `werift`'s video track.
    - Default `SOURCE=sim`: crisp 640x360 @ 20-24fps dynamic synthetic security-cam video via `ffmpeg` (check filter availability or use `testsrc2` / `color` + moving overlay safely so it never crashes if `drawtext`/freetype is unavailable).
    - Optional `SOURCE=webcam` (macOS `avfoundation`), `SOURCE=screen`, and `SOURCE=rtsp://...`.
-   - WebRTC DataChannel (`mcp-control`):
+   - WebRTC DataChannel (`mcp-realtime`):
      - Periodically (~1s) and on state changes, broadcast `{ type: "scene:state", cameraId, cameraName, source, ptz: { pan, tilt, zoom }, spotlight, anomaly, objects, timestamp }`.
      - Handle inbound commands from both Human iframe and Model Bridge:
        - `ptz:move` (`direction`: `left | right | up | down | zoom_in | zoom_out | reset`)

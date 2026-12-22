@@ -2,7 +2,6 @@ import { z } from "zod";
 
 export const SOURCE_ID = "security-cam-feed";
 export const APP_URI = "ui://security-cam/mcp-app.html";
-export const CONTROL_LABEL = "mcp-control";
 
 export const cameraIdSchema = z.enum(["front-driveway", "back-patio"]);
 export type CameraId = z.infer<typeof cameraIdSchema>;

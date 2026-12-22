@@ -4,7 +4,7 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@model
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
-  actions, SOURCE_ID, clientMessage, RESOURCE_URI, SAMPLE_PROMPT, serverMessage, shapeId,
+  actions, SOURCE_ID, RESOURCE_URI, shapeId,
 } from "./src/canvas-protocol.js";
 import { CanvasState } from "./src/canvas-state.js";
 
@@ -13,26 +13,16 @@ export const registry = new RealtimeRegistry();
 const canvas = new CanvasState();
 const appPath = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
 
-registry.registerWebSocketSource({
+registry.registerSource({
   id: SOURCE_ID,
   title: "Live tldraw canvas",
   description: "Shared tldraw document with live editor diffs and human/agent presence.",
-  direction: "bidirectional",
-  media: ["data"],
-  appUri: RESOURCE_URI,
-  clientMessageSchema: z.toJSONSchema(clientMessage),
-  serverMessageSchema: z.toJSONSchema(serverMessage),
-  modelHints: {
-    summary: "Live shapes, human pointer coordinates, pointingAt hits, and selections stream over the WebSocket into the host "
-      + "(read from Current host source data or realtime_inspect—do NOT call HTTP tldraw_get_shapes or tldraw_apply_actions while connected). "
-      + "Use realtime_send with tldraw:apply_ops (agent cursor follows edits automatically) or tldraw:cursor to point at a canvas position. "
-      + "Read x/y relative to parentId and place new shapes away from existing shapes.",
-    samplePrompt: SAMPLE_PROMPT,
-  },
+  profiles: ["websocket"],
+  data: ["app"], // TODO(realtime-data): publish observations too.
 }, {
-  onConnect: (ctx) => canvas.connect(ctx.connectionId, ctx.send),
-  onMessage: (ctx, payload) => canvas.receive(ctx.connectionId, payload),
-  onClose: (ctx) => canvas.disconnect(ctx.connectionId),
+  onConnect: (connection) => canvas.connect(connection.connectionId, (event) => connection.sendApp(event)),
+  onApp: ({ connectionId }, payload) => canvas.receive(connectionId, payload),
+  onClose: ({ connectionId }) => canvas.disconnect(connectionId),
 });
 
 export function createServer(): McpServer {
@@ -48,7 +38,7 @@ export function createServer(): McpServer {
     _meta: { ui: { resourceUri: RESOURCE_URI } },
   }, async () => ({
     content: [{ type: "text", text: "Open tldraw-live-canvas over WebSocket with realtime/open." }],
-    structuredContent: { sourceId: SOURCE_ID, transport: "websocket", appUri: RESOURCE_URI },
+    structuredContent: { sourceId: SOURCE_ID, profile: "websocket", appUri: RESOURCE_URI },
   }));
   server.registerTool("tldraw_get_shapes", {
     title: "Inspect tldraw shapes and live cursors",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  createRealtimeClientExtension, listSources, openWebSocketConnection, type RealtimeConnection,
+  connectSource, createRealtimeClientExtension, listSources, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
 import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -15,8 +15,7 @@ function nextEvent<T extends CanvasEvent["type"]>(session: RealtimeConnection, t
       unsubscribe();
       reject(new Error(`Timed out waiting for ${type}`));
     }, 3_000);
-    const unsubscribe = session.onData((payload, meta) => {
-      if (meta.sender !== "server") return;
+    const unsubscribe = session.onApp((payload) => {
       const event = serverMessage.safeParse(payload);
       if (!event.success || event.data.type !== type) return;
       clearTimeout(timer);
@@ -60,17 +59,17 @@ test("live and stateless tldraw edits broadcast cursors and human presence reach
   assert.equal(transport.protocolVersion, "2026-07-28");
   const descriptor = (await listSources(client)).find(({ id }) => id === SOURCE_ID);
   assert.ok(descriptor);
-  const session = await openWebSocketConnection(client, SOURCE_ID);
+  const session = await connectSource(client, descriptor);
   bridge.attachSession(session, descriptor);
 
   const liveCursor = nextEvent(session, "tldraw:presence");
-  session.send({
+  session.sendApp({
     type: "tldraw:apply_ops",
     actions: [
       { op: "create", shapeId: "arrow", _type: "arrow", x: 10, y: 20, end: { x: 80, y: 40 } },
       { op: "create", shapeId: "box", _type: "rectangle", x: 100, y: 200, w: 60, h: 40 },
     ],
-  }, "model");
+  });
   assert.deepEqual(await liveCursor, {
     type: "tldraw:presence", actor: "agent", connectionId: session.connectionId,
     cursor: { x: 130, y: 220 }, selectedIds: [],
@@ -87,7 +86,7 @@ test("live and stateless tldraw edits broadcast cursors and human presence reach
   });
 
   const pointed = nextEvent(session, "tldraw:presence");
-  session.send({ type: "tldraw:presence", cursor: { x: 42.64, y: -17.86 }, selectedIds: ["shape:arrow"] }, "human");
+  session.sendApp({ type: "tldraw:presence", cursor: { x: 42.64, y: -17.86 }, selectedIds: ["shape:arrow"] });
   await pointed;
   const context = async () => {
     const data = (await bridge["sourceContext"]()).split("\n")[1];
@@ -100,7 +99,7 @@ test("live and stateless tldraw edits broadcast cursors and human presence reach
   assert.deepEqual(modelState.shapes[0].end, { x: 80, y: 40 });
 
   const left = nextEvent(session, "tldraw:presence");
-  session.send({ type: "tldraw:presence", cursor: null, selectedIds: ["shape:arrow"] }, "human");
+  session.sendApp({ type: "tldraw:presence", cursor: null, selectedIds: ["shape:arrow"] });
   await left;
   const afterLeave = await context();
   assert.deepEqual(afterLeave.cursors, []);
@@ -121,22 +120,22 @@ test("live and stateless tldraw edits broadcast cursors and human presence reach
   });
 
   const hidden = nextEvent(session, "tldraw:presence");
-  session.send({ type: "tldraw:cursor", cursor: null }, "model");
+  session.sendApp({ type: "tldraw:cursor", cursor: null });
   assert.deepEqual(await hidden, {
     type: "tldraw:presence", actor: "agent", connectionId: session.connectionId, cursor: null, selectedIds: [],
   });
 
   const execCursor = nextEvent(session, "tldraw:presence");
-  session.send({ type: "tldraw:exec", actions: [{ op: "update", shapeId: "arrow", x: 55 }] }, "model");
+  session.sendApp({ type: "tldraw:exec", actions: [{ op: "update", shapeId: "arrow", x: 55 }] });
   assert.deepEqual(await execCursor, {
     type: "tldraw:presence", actor: "agent", connectionId: session.connectionId,
     cursor: { x: 55, y: 20 }, selectedIds: [],
   });
 
   await session.close();
-  const observer = await openWebSocketConnection(client, SOURCE_ID);
+  const observer = await connectSource(client, descriptor);
   const snapshot = nextEvent(observer, "tldraw:snapshot");
-  observer.send({ type: "tldraw:sync" });
+  observer.sendApp({ type: "tldraw:sync" });
   assert.deepEqual((await snapshot).presence, [{
     actor: "agent", connectionId: "agent", cursor: { x: 130, y: 220 }, selectedIds: [],
   }]);

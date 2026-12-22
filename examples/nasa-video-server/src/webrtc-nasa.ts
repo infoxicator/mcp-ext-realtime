@@ -1,16 +1,10 @@
 import { randomUUID } from "node:crypto";
-import {
-  resolveServerWebRtcConfig,
-  sanitizeSdpForRemoteTurn,
-  waitForWeriftIceGathering,
-  type WebRTCOpenContext,
-  type WebRTCOpenResponse,
-} from "@mcp-realtime/ext-realtime/server";
-import { MediaStreamTrack, RTCPeerConnection, useVP8, type RTCDataChannel } from "werift";
+import type { RealtimeServerConnection } from "@mcp-realtime/ext-realtime/server";
+import { MediaStreamTrack, type RTCPeerConnection } from "werift";
 import { getTelemetry, offlineVideo, resolveFeed, type NasaSource } from "./nasa-feeds.js";
 import { createRtpForwarder, streamVideo } from "./nasa-video.js";
 import {
-  clientMessageSchema, CONTROL_LABEL, DEFAULT_FEED, feedIdSchema, feedTitles,
+  clientMessageSchema, DEFAULT_FEED, feedIdSchema, feedTitles,
   type FeedId, type SceneState,
 } from "./protocol.js";
 
@@ -21,12 +15,8 @@ const subject: Record<FeedId, string> = {
   "custom-live": "Custom feed",
 };
 
-export async function openNasa(
-  context: WebRTCOpenContext,
-  closeSession: () => Promise<void>,
-): Promise<WebRTCOpenResponse> {
-  const initialFeed = feedIdSchema.parse(context.params.feedId ?? DEFAULT_FEED);
-  const label = context.dataChannelLabel ?? CONTROL_LABEL;
+export async function openNasa(connection: RealtimeServerConnection, peer: RTCPeerConnection) {
+  const initialFeed = feedIdSchema.parse(connection.params.feedId ?? DEFAULT_FEED);
 
   const scene: SceneState = {
     type: "scene:state",
@@ -44,62 +34,23 @@ export async function openNasa(
     timestamp: Date.now(),
   };
 
-  const webrtcConfig = await resolveServerWebRtcConfig();
-  const peer = new RTCPeerConnection({
-    codecs: { video: [useVP8()] },
-    iceServers: webrtcConfig.iceServers,
-    iceTransportPolicy: webrtcConfig.iceTransportPolicy,
-    icePortRange: webrtcConfig.icePortRange,
-    iceAdditionalHostAddresses: webrtcConfig.iceAdditionalHostAddresses,
-    forceTurnTCP: webrtcConfig.forceTurnTCP,
-    bundlePolicy: "max-bundle",
-  });
   const track = new MediaStreamTrack({ kind: "video" });
-  const transceiver = peer.addTransceiver(track, { direction: "sendonly" });
+  peer.addTransceiver(track, { direction: "sendonly" });
   const forwardRtp = createRtpForwarder(track);
-  let control: RTCDataChannel | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
-  let handshakeTimeout: ReturnType<typeof setTimeout> | undefined;
   let playback: { controller: AbortController; done: Promise<void>; feedId: FeedId } | undefined;
-  let closing: Promise<void> | undefined;
-  let closed = false;
+  const { signal: closed } = connection;
 
-  const closePeer = async () => {
-    try {
-      if (control?.readyState === "open") {
-        // Give the SCTP stream reset a chance to reach the host before dropping DTLS.
-        const acknowledged = control.stateChange.watch((state) => state === "closed", 350).catch(() => {});
-        control.close();
-        await acknowledged;
-      }
-    } finally {
-      await peer.close();
-    }
+  const stop = async () => {
+    clearInterval(heartbeat);
+    playback?.controller.abort();
+    track.stop();
+    await playback?.done;
   };
 
-  const close = () => {
-    if (!closed) {
-      closed = true;
-      clearInterval(heartbeat);
-      clearTimeout(handshakeTimeout);
-      playback?.controller.abort();
-      track.stop();
-      closing = Promise.allSettled([closePeer(), playback?.done]).then((results) => {
-        for (const result of results) {
-          if (result.status === "rejected") console.error("[nasa-video-server] Session cleanup:", result.reason);
-        }
-      });
-    }
-    return closing ?? Promise.resolve();
-  };
-
-  const end = () => {
-    if (closed) return;
-    void close().then(closeSession).catch((error) => console.error("[nasa-video-server] Source cleanup:", error));
-  };
+  const end = () => void connection.end("source_ended");
 
   const broadcast = () => {
-    if (closed || control?.readyState !== "open") return;
     const { iss } = scene;
     scene.objects = scene.source === "fallback" ? [] : [
       subject[scene.cameraId === "custom-live" && scene.source === "nasa-cdn-video" ? DEFAULT_FEED : scene.cameraId],
@@ -108,12 +59,12 @@ export async function openNasa(
       scene.objects.push(`ISS Orbit ${Math.round(iss.altitudeKm)} km`, iss.visibility === "daylight" ? "Daylight" : "Eclipsed");
     }
     scene.timestamp = Date.now();
-    control.send(JSON.stringify(scene));
+    connection.sendApp(scene);
   };
 
   const refreshTelemetry = async (force = false) => {
     const telemetry = await getTelemetry(force);
-    if (closed) return;
+    if (closed.aborted) return;
     const changed = scene.iss !== telemetry.iss || scene.crew !== telemetry.crew;
     Object.assign(scene, telemetry);
     if (changed) broadcast();
@@ -145,7 +96,7 @@ export async function openNasa(
   };
 
   const selectFeed = (feedId: FeedId) => {
-    if (closed || (playback?.feedId === feedId && scene.source !== "fallback")) return;
+    if (closed.aborted || (playback?.feedId === feedId && scene.source !== "fallback")) return;
     const previous = playback;
     previous?.controller.abort();
     const controller = new AbortController();
@@ -159,11 +110,8 @@ export async function openNasa(
     playback = { controller, done, feedId };
   };
 
-  const handleMessage = (raw: string | Buffer) => {
-    if (closed || raw.length > 4096) return;
-    let body: unknown;
-    try { body = JSON.parse(raw.toString()); } catch { return; }
-    const result = clientMessageSchema.safeParse(body);
+  const receive = (payload: unknown) => {
+    const result = clientMessageSchema.safeParse(payload);
     if (!result.success) return;
 
     const command = result.data;
@@ -195,71 +143,17 @@ export async function openNasa(
     broadcast();
   };
 
-  peer.onDataChannel.subscribe((dataChannel) => {
-    if (closed || dataChannel.label !== label || control) {
-      dataChannel.close();
-      return;
-    }
-    control = dataChannel;
-    const start = () => {
-      if (closed || heartbeat) return;
-      clearTimeout(handshakeTimeout);
-      selectFeed(initialFeed);
+  const start = () => {
+    selectFeed(initialFeed);
+    broadcast();
+    void refreshTelemetry();
+    heartbeat = setInterval(() => {
       broadcast();
       void refreshTelemetry();
-      heartbeat = setInterval(() => {
-        broadcast();
-        void refreshTelemetry();
-      }, 2000);
-    };
-    dataChannel.onMessage.subscribe(handleMessage);
-    dataChannel.stateChange.subscribe((state) => {
-      if (state === "open") start();
-      if (state === "closed") end();
-    });
-    if (dataChannel.readyState === "open") start();
-  });
-
-  peer.connectionStateChange.subscribe((state) => {
-    if (state === "failed" || state === "disconnected" || state === "closed") end();
-  });
-  // werift reports a peer that vanished (closed tab, crashed client) only as an ICE state change.
-  peer.iceConnectionStateChange.subscribe((state) => {
-    if (state === "failed" || state === "disconnected" || state === "closed") end();
-  });
+    }, 2000);
+  };
 
   // Populate the first scene before the client can issue an immediate bookmark.
-  const initialTelemetry = getTelemetry().then((telemetry) => {
-    if (!closed) Object.assign(scene, telemetry);
-  });
-
-  try {
-    const hasTurn = webrtcConfig.iceServers.some((s) => s.urls.startsWith("turn:"));
-    const offerSdp = sanitizeSdpForRemoteTurn(context.offerSdp, hasTurn);
-    await peer.setRemoteDescription({ type: "offer", sdp: offerSdp });
-    if (!transceiver.codecs.some((codec) => codec.mimeType.toLowerCase() === "video/vp8") || !peer.sctpTransport) {
-      throw new Error("The WebRTC offer must include VP8 video and a DataChannel.");
-    }
-    await peer.setLocalDescription(await peer.createAnswer());
-    if (webrtcConfig.iceServers.length > 0) {
-      await waitForWeriftIceGathering(peer, 1500);
-    }
-    const rawAnswerSdp = peer.localDescription?.sdp;
-    const answerSdp = rawAnswerSdp ? sanitizeSdpForRemoteTurn(rawAnswerSdp, hasTurn) : undefined;
-    await initialTelemetry;
-    if (closed || !answerSdp || transceiver.currentDirection !== "sendonly") {
-      throw new Error("The WebRTC offer must accept outgoing NASA video.");
-    }
-    handshakeTimeout = setTimeout(end, 15_000);
-    return {
-      answerSdp,
-      iceServers: webrtcConfig.clientIceServers,
-      dataChannelLabel: label,
-      meta: { id: initialFeed, name: feedTitles[initialFeed], customConfigured: !!process.env.NASA_STREAM_URL },
-      onClose: close,
-    };
-  } catch (error) {
-    await close();
-    throw error;
-  }
+  Object.assign(scene, await getTelemetry());
+  return { start, receive, stop };
 }

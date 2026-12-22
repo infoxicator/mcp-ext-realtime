@@ -20,6 +20,7 @@
     "host": "pnpm --filter @mcp-realtime/realtime-host dev",
     "cli": "pnpm --filter @mcp-realtime/headless-cli start --",
     "disco": "pnpm --filter @mcp-realtime/disco-synth-server dev",
+    "test:ext": "pnpm --filter @mcp-realtime/ext-realtime test",
     "test:disco": "pnpm --filter @mcp-realtime/disco-synth-server test",
     "smoke:disco": "pnpm --filter @mcp-realtime/disco-synth-server smoke",
     "live-doc": "pnpm --filter @mcp-realtime/live-doc-server dev",

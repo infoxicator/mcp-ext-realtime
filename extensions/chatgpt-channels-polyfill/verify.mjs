@@ -6,19 +6,22 @@
  *  1. manifest.json MV3 validity & referenced files/icons exist
  *  2. JS syntax (`node --check`) on every script in the extension
  *  3. Unit checks on `mcp-http.js` SSE/JSON parsing & URL normalization
- *  4. Real stateless HTTP `initialize` -> `notifications/initialized` -> `realtime/list`
- *     round-trip against `examples/security-cam-server` on temporary port 13111
+ *  4. Real stateless HTTP `initialize` -> `notifications/initialized` -> `realtime/list` ->
+ *     `realtime/open` -> `realtime/close` round-trip against `examples/security-cam-server` on temporary port 13111
  */
 
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   REALTIME_EXTENSION_ID,
+  closeMcpChannel,
   discoverMcpChannels,
   normalizeMcpServerUrl,
+  openMcpWebRTCChannel,
   parseSseJsonRpcMessages,
 } from "./mcp-http.js";
 
@@ -111,7 +114,7 @@ logStep("3. Testing mcp-http.js SSE parser & URL normalization");
 
 const sseSample = [
   "event: message",
-  'data: {"jsonrpc":"2.0","id":1,"result":{"channels":[{"id":"security-cam-feed","transports":["webrtc"]}]}}',
+  'data: {"jsonrpc":"2.0","id":1,"result":{"sources":[{"id":"security-cam-feed","profiles":["webrtc"]}]}}',
   "",
   "event: ping",
   ": keepalive",
@@ -121,7 +124,7 @@ const sseSample = [
 const parsedSse = parseSseJsonRpcMessages(sseSample);
 assert.equal(parsedSse.length, 1);
 assert.equal(parsedSse[0].id, 1);
-assert.equal(parsedSse[0].result.channels[0].id, "security-cam-feed");
+assert.equal(parsedSse[0].result.sources[0].id, "security-cam-feed");
 
 assert.equal(normalizeMcpServerUrl("  http://localhost:3101/mcp  "), "http://localhost:3101/mcp");
 assert.throws(() => normalizeMcpServerUrl("ftp://localhost:3101/mcp"));
@@ -187,20 +190,35 @@ try {
     discovery.channelsExtension,
     `Server must advertise ${REALTIME_EXTENSION_ID} capability`,
   );
-  assert.ok(
-    discovery.channelsExtension.transports?.includes("webrtc"),
-    "Server channels capability must include webrtc",
-  );
 
   const camChannel = discovery.channels.find((c) => c.id === "security-cam-feed");
   assert.ok(camChannel, 'realtime/list must include "security-cam-feed"');
-  assert.ok(camChannel.transports.includes("webrtc"), "security-cam-feed must support webrtc");
-  assert.ok(camChannel.media.includes("video"), "security-cam-feed must include video media");
-  assert.equal(camChannel.defaultParams?.cameraId, "front-driveway");
+  assert.ok(camChannel.profiles.includes("webrtc"), "security-cam-feed must support webrtc");
+  assert.ok(camChannel.media?.some(({ kind }) => kind === "video"), "security-cam-feed must include video media");
 
   console.log(
-    `  OK: Discovered ${discovery.serverInfo.name} v${discovery.serverInfo.version} (${discovery.protocolVersion}) with channel "${camChannel.id}" [${camChannel.transports.join(", ")}].`,
+    `  OK: Discovered ${discovery.serverInfo.name} v${discovery.serverInfo.version} (${discovery.protocolVersion}) with channel "${camChannel.id}" [${camChannel.profiles.join(", ")}].`,
   );
+  const { RTCPeerConnection, useVP8 } = createRequire(path.join(repoRoot, "examples", "security-cam-server", "package.json"))("werift");
+  const peer = new RTCPeerConnection({ codecs: { video: [useVP8()] }, bundlePolicy: "max-bundle" });
+  try {
+    peer.addTransceiver("video", { direction: "recvonly" });
+    const scene = new Promise((resolve, reject) => {
+      setTimeout(() => reject(new Error("No scene arrived on the data channel.")), 10000).unref();
+      peer.createDataChannel("mcp-realtime").onMessage.subscribe((data) => resolve(JSON.parse(String(data))));
+    });
+    await peer.setLocalDescription(await peer.createOffer());
+    const serverUrl = `http://127.0.0.1:${TEST_PORT}/mcp`;
+    const opened = await openMcpWebRTCChannel(serverUrl, { channelId: camChannel.id, offerSdp: peer.localDescription.sdp });
+    await peer.setRemoteDescription({ type: "answer", sdp: opened.answer });
+    const message = await scene;
+    assert.equal(message.kind, "app");
+    assert.equal(message.payload.type, "scene:state");
+    await closeMcpChannel(serverUrl, opened.connectionId);
+    console.log(`  OK: Opened ${opened.connectionId}, received a scene and closed it.`);
+  } finally {
+    await peer.close();
+  }
 } catch (err) {
   console.error("\n[verify] Live server logs:\n" + serverLogs);
   throw err;

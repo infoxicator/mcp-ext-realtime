@@ -3,7 +3,7 @@
  *
  * Proves that the exact same MCP servers (security-cam-server, collab-canvas-server, live-ops-server)
  * work identically in a zero-UI headless environment (CLI / voice device / automation daemon)
- * across BOTH WebSocket (JSON + binary frames) and WebRTC (VP8 RTP video + DataChannel)
+ * across BOTH WebSocket (JSON + binary frames) and WebRTC (RTP media + DataChannel)
  * without loading any iframe or MCP App bundle.
  *
  * Usage:
@@ -13,16 +13,12 @@
  */
 
 import {
-  closeConnection,
-  createRealtimeClientExtension,
-  listSources,
-  openSource,
-  openWebSocketConnection,
+  connectSource, createRealtimeClientExtension, listSources, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
-import { REALTIME_EXTENSION_ID, type RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
+import { REALTIME_EXTENSION_ID, type RealtimeProfile, type RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import readline from "node:readline";
-import { RTCPeerConnection, useVP8 } from "werift";
+import { RTCPeerConnection, useOPUS, useVP8 } from "werift";
 import WebSocket from "ws";
 
 function parseArgs(argv: string[]) {
@@ -33,7 +29,7 @@ function parseArgs(argv: string[]) {
   return {
     url: get("--url") ?? "http://localhost:3103/mcp",
     sourceId: get("--source"),
-    transport: get("--transport") as "websocket" | "webrtc" | undefined,
+    profile: get("--profile") as RealtimeProfile | undefined,
     durationSec: Number(get("--duration") ?? "0"),
     sendJson: get("--send"),
     listOnly: argv.includes("--list"),
@@ -41,236 +37,91 @@ function parseArgs(argv: string[]) {
   };
 }
 
-function summarizeSchemaOps(schema?: Record<string, unknown>): string[] {
-  if (!schema || typeof schema !== "object") return [];
-  const ops = new Set<string>();
-  const walk = (node: unknown) => {
-    if (!node || typeof node !== "object") return;
-    const obj = node as Record<string, unknown>;
-    const props = obj.properties as Record<string, Record<string, unknown>> | undefined;
-    if (typeof props?.type?.const === "string") ops.add(props.type.const);
-    for (const k of ["anyOf", "oneOf"]) {
-      if (Array.isArray(obj[k])) {
-        for (const item of obj[k] as unknown[]) walk(item);
-      }
-    }
-  };
-  walk(schema);
-  return Array.from(ops);
+/** `werift` as the browser API that the realtime client expects. */
+function createPeer(config: RTCConfiguration, onRtp: (kind: string, bytes: number) => void) {
+  const iceServers = (config.iceServers ?? []).flatMap(({ urls, username, credential }) => [urls].flat()
+    .filter((url) => !url.startsWith("turns:"))
+    .map((url) => ({ urls: url.split("?")[0], username, credential })));
+  const peer = new RTCPeerConnection({
+    codecs: { audio: [useOPUS()], video: [useVP8()] }, iceServers, bundlePolicy: "max-bundle",
+  });
+  peer.onTrack.subscribe((track) => {
+    console.log(`[headless-cli] Remote track attached (kind=${track.kind})`);
+    track.onReceiveRtp.subscribe((rtp) => onRtp(track.kind, rtp.payload.byteLength));
+  });
+  return peer as unknown as globalThis.RTCPeerConnection;
 }
 
-async function runHeadlessWebRTC(
-  client: Client,
-  target: RealtimeSource,
-  args: ReturnType<typeof parseArgs>,
-): Promise<void> {
-  console.log(`[headless-cli] Opening host-owned WebRTC connection (werift): ${target.id}...`);
-
-  const iceServers = (target.iceServers ?? []).flatMap((entry) => {
-    const urls = Array.isArray(entry.urls) ? entry.urls : [entry.urls];
-    return urls
-      .filter((rawUrl) => !rawUrl.startsWith("turns:"))
-      .map((rawUrl) => rawUrl.split("?")[0])
-      .filter((url) => url.startsWith("stun:") || url.startsWith("turn:"))
-      .map((url) => ({
-        urls: url,
-        ...(entry.username ? { username: entry.username } : {}),
-        ...(entry.credential ? { credential: entry.credential } : {}),
-      }));
-  });
-  const hasTurn = iceServers.some((s) => s.urls.startsWith("turn:"));
-
-  const pc = new RTCPeerConnection({
-    codecs: { video: [useVP8()] },
-    iceServers,
-    forceTurnTCP: false,
-    bundlePolicy: "max-bundle",
+async function run(client: Client, source: RealtimeSource, args: ReturnType<typeof parseArgs>): Promise<void> {
+  if (args.terminal && source.id !== "ops-pty") throw new Error("--terminal requires --source ops-pty.");
+  const rtp = { video: { packets: 0, bytes: 0 }, audio: { packets: 0, bytes: 0 } };
+  const connection = await connectSource(client, source, {
+    profile: args.profile,
+    WebSocket: WebSocket as never,
+    createPeer: (config) => createPeer(config, (kind, bytes) => {
+      const total = rtp[kind as keyof typeof rtp];
+      total.packets += 1;
+      total.bytes += bytes;
+    }),
   });
 
-  let rtpPackets = 0;
-  let rtpBytes = 0;
-
-  if (target.media.includes("video")) {
-    const transceiver = pc.addTransceiver("video", { direction: "recvonly" });
-    transceiver.onTrack.subscribe((track) => {
-      console.log(`[headless-cli] [webrtc-video] Remote track attached (kind=${track.kind})`);
-      track.onReceiveRtp.subscribe((rtp) => {
-        rtpPackets += 1;
-        rtpBytes += rtp.payload.byteLength;
-      });
-    });
-  }
-
-  const label = "mcp-control";
-  const dc = pc.createDataChannel(label, { ordered: true });
-  const offer = await pc.createOffer();
-  await pc.setLocalDescription(offer);
-  if (iceServers.length > 0 && pc.iceGatheringState !== "complete") {
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 1500);
-      const sub = pc.iceGatheringStateChange.subscribe((state) => {
-        if (state === "complete") {
-          clearTimeout(timer);
-          sub.unSubscribe();
-          resolve();
-        }
-      });
-    });
-  }
-
-  const rawOfferSdp = pc.localDescription!.sdp;
-  const offerSdp = hasTurn && /\styp (?:srflx|relay)\b/.test(rawOfferSdp)
-    ? rawOfferSdp.split(/\r?\n/).filter((l) => !/^a=candidate:.*\styp host\b/.test(l)).join("\r\n")
-    : rawOfferSdp;
-
-  const opened = await openSource(client, {
-    sourceId: target.id,
-    transport: "webrtc",
-    params: target.defaultParams,
-    offerSdp,
-    dataChannelLabel: label,
-  });
-
-  if (opened.transport !== "webrtc") {
-    pc.close();
-    throw new Error(`Expected webrtc open result, got ${opened.transport}`);
-  }
-
-  const answerSdp = hasTurn && /\styp (?:srflx|relay)\b/.test(opened.answerSdp)
-    ? opened.answerSdp.split(/\r?\n/).filter((l) => !/^a=candidate:.*\styp host\b/.test(l)).join("\r\n")
-    : opened.answerSdp;
-  await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
-  console.log(`[headless-cli] WebRTC negotiated! connectionId=${opened.connectionId}`);
-
-  const statsTimer = setInterval(() => {
-    console.log(
-      `[headless-cli] [webrtc-video] VP8 RTP packets=${rtpPackets}, bytes=${rtpBytes}, state=${pc.connectionState}`,
-    );
-  }, 1000);
-
-  let sentInitial = false;
-  const maybeSendInitial = () => {
-    if (sentInitial || !args.sendJson || dc.readyState !== "open") return;
-    sentInitial = true;
-    console.log(`[headless-cli] → (DataChannel)`, args.sendJson);
-    dc.send(args.sendJson);
-  };
-
-  dc.stateChange.subscribe((state) => {
-    console.log(`[headless-cli] DataChannel "${label}" state=${state}`);
-    if (state === "open") maybeSendInitial();
-  });
-
-  dc.onMessage.subscribe((msg) => {
-    const text = typeof msg === "string" ? msg : msg.toString("utf8");
-    console.log(`[${new Date().toISOString()}] ← (DataChannel)`, text);
-  });
-
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  rl.on("line", (line) => {
-    const trimmed = line.trim();
-    if (!trimmed || dc.readyState !== "open") return;
-    dc.send(trimmed);
-  });
-
-  await new Promise<void>((resolve) => {
-    let done = false;
-    const shutdown = async () => {
-      if (done) return;
-      done = true;
-      clearInterval(statsTimer);
-      rl.close();
-      console.log(
-        `\n[headless-cli] Closing WebRTC source ${opened.connectionId} (total VP8 RTP packets=${rtpPackets}, bytes=${rtpBytes})...`,
-      );
-      try {
-        dc.close();
-      } catch {}
-      await pc.close().catch(() => {});
-      await closeConnection(client, opened.connectionId).catch(() => {});
-      resolve();
-    };
-
-    process.once("SIGINT", () => void shutdown());
-    process.once("SIGTERM", () => void shutdown());
-    if (args.durationSec > 0) {
-      setTimeout(() => void shutdown(), args.durationSec * 1000);
-    }
-  });
-}
-
-async function runHeadlessWebSocket(
-  client: Client,
-  target: RealtimeSource,
-  args: ReturnType<typeof parseArgs>,
-): Promise<void> {
-  if (args.terminal && target.id !== "ops-pty") throw new Error("--terminal requires --source ops-pty.");
-  console.log(`[headless-cli] Opening host-owned WebSocket connection: ${target.id}...`);
-  const session = await openWebSocketConnection(client, target.id, {
-    params: target.defaultParams,
-    WebSocketCtor: WebSocket as any,
-  });
-
-  console.log(`[headless-cli] Connected! connectionId=${session.connectionId}`);
+  console.log(`[headless-cli] Connected! connectionId=${connection.connectionId}`);
   if (args.terminal) {
     try {
-      await runPtyTerminal(session, args);
+      await runPtyTerminal(connection, args);
     } finally {
-      await session.close();
+      await connection.close();
     }
     return;
   }
   console.log(`[headless-cli] Type JSON + Enter to send on the source, or Ctrl-C to close.\n`);
 
-  session.onData((payload, meta) => {
-    if (meta.isBinary && payload instanceof Uint8Array) {
-      console.log(
-        `[${new Date(meta.timestamp).toISOString()}] ← [binary frame: ${payload.byteLength} bytes]`,
-      );
-      return;
-    }
-    console.log(`[${new Date(meta.timestamp).toISOString()}] ←`, JSON.stringify(payload));
-  });
+  const from = connection.profile === "webrtc" ? "← (DataChannel)" : "←";
+  const log = (...message: unknown[]) => console.log(`[${new Date().toISOString()}]`, ...message);
+  connection.onApp((payload) => log(from, JSON.stringify(payload)));
+  connection.onBinary((bytes) => log(from, `[binary frame: ${bytes.byteLength} bytes]`));
+  connection.onObservation(({ seq, content }) => log(`observation ${seq}`, JSON.stringify(content)));
 
-  if (args.sendJson) {
-    const parsed = JSON.parse(args.sendJson);
-    console.log(`[headless-cli] →`, JSON.stringify(parsed));
-    session.send(parsed);
-  }
+  const send = (payload: unknown) => {
+    log("→", JSON.stringify(payload));
+    connection.sendApp(payload);
+  };
+  if (args.sendJson) send(JSON.parse(args.sendJson));
 
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  rl.on("line", (line) => {
+  const input = readline.createInterface({ input: process.stdin, output: process.stdout });
+  input.on("line", (line) => {
     const trimmed = line.trim();
     if (!trimmed) return;
     try {
-      session.send(JSON.parse(trimmed));
+      send(JSON.parse(trimmed));
     } catch {
-      session.send(target.id === "ops-pty"
+      send(source.id === "ops-pty"
         ? { type: "pty:input", data: line + "\r", actor: "human" }
         : { type: "input", text: trimmed, actor: "cli" });
     }
   });
 
+  const statsTimer = source.media?.length ? setInterval(() => {
+    const { video, audio } = rtp;
+    log(`VP8 RTP packets=${video.packets}, bytes=${video.bytes}; Opus RTP packets=${audio.packets}, bytes=${audio.bytes}`);
+  }, 1000) : undefined;
+
   await new Promise<void>((resolve) => {
-    let done = false;
-    const shutdown = async () => {
-      if (done) return;
-      done = true;
-      rl.close();
-      console.log(`\n[headless-cli] Closing source ${session.connectionId}...`);
-      await session.close();
-      resolve();
-    };
-    process.once("SIGINT", () => void shutdown());
-    process.once("SIGTERM", () => void shutdown());
-    if (args.durationSec > 0) {
-      setTimeout(() => void shutdown(), args.durationSec * 1000);
-    }
+    connection.onStateChange(() => resolve());
+    process.once("SIGINT", () => resolve());
+    process.once("SIGTERM", () => resolve());
+    if (args.durationSec > 0) setTimeout(resolve, args.durationSec * 1000);
   });
+  clearInterval(statsTimer);
+  input.close();
+  console.log(connection.ended
+    ? `\n[headless-cli] The server ended ${connection.connectionId}: ${connection.ended}.`
+    : `\n[headless-cli] Closing ${connection.connectionId}...`);
+  await connection.close();
 }
 
 async function runPtyTerminal(
-  session: Awaited<ReturnType<typeof openWebSocketConnection>>,
+  session: RealtimeConnection,
   args: ReturnType<typeof parseArgs>,
 ): Promise<void> {
   const { stdin, stdout } = process;
@@ -281,7 +132,7 @@ async function runPtyTerminal(
   const start = args.sendJson ? JSON.parse(args.sendJson) : { type: "pty:start", ...dimensions() };
   const wasRaw = stdin.isRaw;
   let running = false;
-  const onMessage = session.onData((payload) => {
+  const onMessage = session.onApp((payload) => {
     const message = payload as { type: string; data?: string; bytes?: string; message?: string; running?: boolean };
     if (message.type === "pty:output") {
       stdout.write(message.bytes === undefined ? message.data ?? "" : Buffer.from(message.bytes, "base64"));
@@ -292,7 +143,7 @@ async function runPtyTerminal(
     }
   });
   const resize = () => {
-    if (running) session.send({ type: "pty:resize", ...dimensions() });
+    if (running) session.sendApp({ type: "pty:resize", ...dimensions() });
   };
   console.log("[headless-cli] Ctrl-C interrupts the foreground job. Ctrl-] disconnects.\n");
 
@@ -317,16 +168,14 @@ async function runPtyTerminal(
       }
       if (running) {
         for (let offset = 0; offset < data.length; offset += 12_288) {
-          session.send({
+          session.sendApp({
             type: "pty:input", encoding: "base64", actor: "human",
             data: data.subarray(offset, offset + 12_288).toString("base64"),
           });
         }
       }
     };
-    const onState = session.onStateChange((state) => {
-      if (state === "closed" || state === "error") close();
-    });
+    const onState = session.onStateChange(close);
     const timer = args.durationSec > 0 ? setTimeout(close, args.durationSec * 1000) : undefined;
     if (stdin.isTTY) stdin.setRawMode(true);
     stdin.on("data", input);
@@ -334,7 +183,7 @@ async function runPtyTerminal(
     stdout.on("resize", resize);
     process.once("SIGTERM", close);
     process.once("SIGINT", close);
-    session.send(start);
+    session.sendApp(start);
   });
 }
 
@@ -368,17 +217,9 @@ async function main() {
 
   const sources = await listSources(client);
   console.log(`[headless-cli] realtime/list (${sources.length}):`);
-  for (const ch of sources) {
-    const clientOps = summarizeSchemaOps(ch.clientMessageSchema);
-    const serverOps = summarizeSchemaOps(ch.serverMessageSchema);
-    console.log(
-      `  - ${ch.id} (${ch.title}) | transports=[${ch.transports.join(",")}] | media=[${ch.media.join(",")}]${ch.appUri ? ` | app=${ch.appUri} (ignored headlessly)` : ""}`,
-    );
-    if (clientOps.length || serverOps.length) {
-      console.log(
-        `      schemas: client=[${clientOps.join(", ")}] | server=[${serverOps.join(", ")}]`,
-      );
-    }
+  for (const { id, title, profiles, media = [], data = [] } of sources) {
+    const tracks = media.map(({ kind, direction }) => `${kind} ${direction}`);
+    console.log(`  - ${id} (${title}) | profiles=[${profiles.join(",")}] | media=[${tracks.join(",")}] | data=[${data.join(",")}]`);
   }
 
   if (args.listOnly || sources.length === 0) {
@@ -386,22 +227,9 @@ async function main() {
     return;
   }
 
-  const target =
-    (args.sourceId ? sources.find((c) => c.id === args.sourceId) : undefined) ??
-    sources[0];
-
-  const chosenTransport =
-    args.transport && target.transports.includes(args.transport)
-      ? args.transport
-      : target.transports.includes("webrtc") && !target.transports.includes("websocket")
-        ? "webrtc"
-        : target.transports[0];
-
-  if (chosenTransport === "webrtc") {
-    await runHeadlessWebRTC(client, target, args);
-  } else {
-    await runHeadlessWebSocket(client, target, args);
-  }
+  const source = args.sourceId ? sources.find(({ id }) => id === args.sourceId) : sources[0];
+  if (!source) throw new Error(`Unknown source "${args.sourceId}".`);
+  await run(client, source, args);
 
   await client.close();
   process.exit(0);

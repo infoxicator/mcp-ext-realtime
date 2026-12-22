@@ -26,8 +26,7 @@ async function start(t: TestContext) {
 test("advertises the source and links the app to the open tool", async (t) => {
   const client = await start(t);
   const source = (await listSources(client)).find(({ id }) => id === SOURCE_ID);
-  assert.deepEqual([source?.transports, source?.direction, source?.media, source?.appUri],
-    [["websocket"], "bidirectional", ["data"], RESOURCE_URI]);
+  assert.deepEqual([source?.profiles, source?.media, source?.data], [["websocket"], undefined, ["app"]]);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), ["disco_apply_patch", "disco_get_state", "open_disco_studio"]);
   assert.equal((tools.find(({ name }) => name === "open_disco_studio")?._meta?.ui as { resourceUri: string }).resourceUri, RESOURCE_URI);

@@ -7,14 +7,12 @@ import { z } from "zod";
 import { getSystemInfo, OpsEngine } from "./src/ops-engine.js";
 import {
   APP_URI,
-  opsClientMessageSchema,
-  opsServerMessageSchema,
   PROCESS_SOURCE,
   PROCESS_SOURCE_ALIAS,
   TELEMETRY_SOURCE,
 } from "./src/ops-protocol.js";
 import {
-  PTY_SOURCE, ptyCommandSchema, ptyInputFields, ptyMessageSchema, ptySignalSchema,
+  PTY_SOURCE, ptyInputFields, ptySignalSchema,
 } from "./src/pty-protocol.js";
 import { PtySessionManager } from "./src/pty-session.js";
 
@@ -23,54 +21,36 @@ export const engine = new OpsEngine();
 export const registry = new RealtimeRegistry();
 export const ptyRequest = new AsyncLocalStorage<boolean>();
 
+const isLocalRequest = () => ptyRequest.getStore() === true;
+
 function requireLocalPtyRequest(): void {
-  if (!ptyRequest.getStore()) throw new Error("The interactive terminal is available to local MCP clients only.");
+  if (!isLocalRequest()) throw new Error("The interactive terminal is available to local MCP clients only.");
 }
 
-export const ptyManager = new PtySessionManager(requireLocalPtyRequest);
+export const ptyManager = new PtySessionManager(isLocalRequest);
 
-registry.registerWebSocketSource({
+registry.registerSource({
   id: PTY_SOURCE,
   title: "Live Interactive Terminal (PTY)",
   description: "Share a real terminal with a human or model. Start a shell or demo, stream keystrokes, resize, and signal foreground jobs.",
-  transports: ["websocket"],
-  direction: "bidirectional",
-  media: ["data"],
-  appUri: APP_URI,
-  clientMessageSchema: z.toJSONSchema(ptyCommandSchema),
-  serverMessageSchema: z.toJSONSchema(ptyMessageSchema),
-  modelHints: {
-    summary: "Send pty:input with raw keystrokes (include a carriage return for Enter). On a runaway-worker alert, send pty:signal with SIGINT. Ask before confirming deployment.",
-    triggerPatterns: ["RUNAWAY FAULT", "[y/N]", "Error:"],
-  },
+  profiles: ["websocket"],
+  data: ["app"], // TODO(realtime-data): publish observations too.
 }, ptyManager.handlers);
 
-registry.registerWebSocketSource({
+registry.registerSource({
   id: TELEMETRY_SOURCE,
   title: "Live Ops Telemetry",
   description: "20 Hz reactor telemetry, host CPU and memory, and full-duplex controls.",
-  transports: ["websocket"],
-  direction: "bidirectional",
-  media: ["data"],
-  appUri: APP_URI,
-  clientMessageSchema: opsClientMessageSchema,
-  serverMessageSchema: opsServerMessageSchema,
-  modelHints: {
-    summary: "Watch for temperature at or above 88°C or process fault output. Send ops:estop or process:interrupt with actor model.",
-    triggerPatterns: ["fault", "OVERHEAT", "CRITICAL", "RUNAWAY"],
-  },
+  profiles: ["websocket"],
+  data: ["app"], // TODO(realtime-data): publish observations too.
 }, engine.handlers);
 
-for (const id of [PROCESS_SOURCE, PROCESS_SOURCE_ALIAS]) registry.registerWebSocketSource({
+for (const id of [PROCESS_SOURCE, PROCESS_SOURCE_ALIAS]) registry.registerSource({
   id,
   title: "Live Ops Processes",
   description: "Start an allowlisted job, stream stdout and stderr, write stdin, and send Ctrl-C.",
-  transports: ["websocket"],
-  direction: "bidirectional",
-  media: ["data"],
-  appUri: APP_URI,
-  clientMessageSchema: opsClientMessageSchema,
-  serverMessageSchema: opsServerMessageSchema,
+  profiles: ["websocket"],
+  data: ["app"], // TODO(realtime-data): publish observations too.
 }, engine.handlers);
 
 export function createServer(): McpServer {
@@ -87,7 +67,7 @@ export function createServer(): McpServer {
     _meta: { ui: { resourceUri: APP_URI } },
   }, async () => {
     const system = getSystemInfo();
-    const sources = registry.listDescriptors().map(({ id }) => id);
+    const sources = [PTY_SOURCE, TELEMETRY_SOURCE, PROCESS_SOURCE, PROCESS_SOURCE_ALIAS];
     return {
       content: [{ type: "text", text: `${system.hostname} · ${system.platform} · ${system.cpuCores} logical CPUs · ${(system.totalMemoryBytes / 2 ** 30).toFixed(1)} GiB RAM. Sources: ${sources.join(", ")}.` }],
       structuredContent: { system, sources, sourceId: PTY_SOURCE },

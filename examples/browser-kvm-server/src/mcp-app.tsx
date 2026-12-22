@@ -44,9 +44,8 @@ function BrowserApp() {
   const [actionError, setActionError] = useState("");
   const [testingCsp, setTestingCsp] = useState(false);
   const { error: appError } = useApp({ appInfo, capabilities: {} });
-  const { attached, state, error, send, runCspExfilTest, lastCspTest } = useRealtimeApp({
-    onData(payload, meta) {
-      if (meta.sender !== "server") return;
+  const { attached, state, ended, sendApp: send, runCspExfilTest, lastCspTest } = useRealtimeApp({
+    onApp(payload) {
       const parsed = serverMessageSchema.safeParse(payload);
       if (!parsed.success) return;
       const message = parsed.data;
@@ -71,6 +70,7 @@ function BrowserApp() {
       }
     },
   });
+  const error = ended && `Connection ended: ${ended}.`;
   const connectionId = attached?.connectionId;
   useEffect(() => {
     if (state === "open") return;
@@ -151,7 +151,7 @@ function BrowserApp() {
     }
   }
 
-  const connection = state === "error" ? "Source error" : state === "closed" ? "Disconnected" :
+  const connection = state === "closed" ? "Disconnected" :
     state === "open" ? "Starting remote browser…" : "Waiting for host…";
   const issue = actionError || (active ? browser.error : "") || error || appError?.message;
   return (

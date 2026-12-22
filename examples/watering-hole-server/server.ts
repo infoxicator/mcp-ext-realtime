@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { listCameras, warmVideo } from "./src/feeds.js";
 import {
-  APP_NAME, APP_URI, cameraIdSchema, cameras, DEFAULT_CAMERA, TIME_ABBR, SOURCE_ID, clientMessageSchema, serverMessageSchema,
+  APP_NAME, APP_URI, cameraIdSchema, cameras, DEFAULT_CAMERA, TIME_ABBR, SOURCE_ID,
 } from "./src/protocol.js";
 import { getTelemetry } from "./src/telemetry.js";
 import { openCamera } from "./src/webrtc-camera.js";
@@ -14,43 +14,31 @@ const name = "watering-hole-server";
 const appHtml = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
 
 export const registry = new RealtimeRegistry();
-let shuttingDown = false;
-
-export function stopOpening() {
-  shuttingDown = true;
-}
 
 export function warmFeeds() {
   warmVideo();
   void getTelemetry();
 }
 
-registry.registerWebRTCSource({
+const sessions = new Map<string, ReturnType<typeof openCamera>>();
+
+registry.registerSource({
   id: SOURCE_ID,
   title: APP_NAME,
   description: "Namibian wildlife video with Etosha weather, lighting, recent regional observations, and sighting controls.",
-  transports: ["webrtc"],
-  direction: "bidirectional",
-  media: ["video", "data"],
-  appUri: APP_URI,
-  defaultParams: { cameraId: DEFAULT_CAMERA },
-  clientMessageSchema: z.toJSONSchema(clientMessageSchema),
-  serverMessageSchema: z.toJSONSchema(serverMessageSchema),
-  modelHints: {
-    frameRateFps: 1,
-    samplePrompt: "Open the watering hole camera. Identify wildlife you can see and log a sighting when confident.",
-  },
+  profiles: ["webrtc"],
+  media: [{ kind: "video", direction: "server-to-host" }],
+  data: ["app"], // TODO(realtime-media): publish observations too.
 }, {
-  onOpen: async (context) => {
-    if (shuttingDown) throw new Error(`${name} is shutting down.`);
-    const response = await openCamera(context, async () => {
-      await registry.closeConnection(context.connectionId);
-    });
-    if (shuttingDown) {
-      await response.onClose?.();
-      throw new Error(`${name} is shutting down.`);
-    }
-    return response;
+  async onPeer(connection, peer) {
+    sessions.set(connection.connectionId, openCamera(connection, peer));
+  },
+  onConnect: ({ connectionId }) => sessions.get(connectionId)?.start(),
+  onApp: ({ connectionId }, payload) => sessions.get(connectionId)?.receive(payload),
+  async onClose({ connectionId }) {
+    const session = sessions.get(connectionId);
+    sessions.delete(connectionId);
+    await session?.stop();
   },
 });
 
@@ -77,7 +65,7 @@ export function createServer() {
   }, async ({ cameraId }) => {
     const telemetry = await getTelemetry();
     const camera = { id: cameraId, ...cameras[cameraId] };
-    const params = { sourceId: SOURCE_ID, transport: "webrtc", params: { cameraId } };
+    const params = { sourceId: SOURCE_ID, profile: "webrtc", params: { cameraId } };
     return {
       content: [{ type: "text", text: `Use realtime/open for ${camera.name} (source ${SOURCE_ID}). ${conditionsSummary(telemetry)}` }],
       structuredContent: { ...params, camera, telemetry, open: { method: "realtime/open", params } },

@@ -88,9 +88,8 @@
     serverUrl: null,
     channelId: null,
     sessionId: null,
-    dataChannelLabel: "mcp-control",
+    dataChannelLabel: "mcp-realtime",
     dataChannelState: "closed",
-    meta: null,
     sceneState: null,
     videoReady: false,
     videoWidth: 0,
@@ -770,10 +769,9 @@
         {
           __mcpRealtime: true,
           type: "realtime/attached",
-          sessionId: state.sessionId,
-          channelId: state.channelId,
-          transport: "webrtc",
-          meta: state.meta ?? undefined,
+          connectionId: state.sessionId,
+          sourceId: state.channelId,
+          profile: "webrtc",
         },
         "*",
       );
@@ -781,15 +779,8 @@
         {
           __mcpRealtime: true,
           type: "realtime/state",
-          sessionId: state.sessionId,
-          state: state.connectionState,
-          stats: {
-            messagesIn: state.messagesIn,
-            messagesOut: state.messagesOut,
-            videoFramesTransferred: iframeFrameSeq,
-            lastMessageAt: state.lastMessageAt ?? undefined,
-          },
-          error: state.error ?? undefined,
+          connectionId: state.sessionId,
+          state: state.connectionState === "open" ? "open" : "closed",
         },
         "*",
       );
@@ -797,11 +788,9 @@
         win.postMessage(
           {
             __mcpRealtime: true,
-            type: "realtime/data",
-            sessionId: state.sessionId,
+            type: "realtime/app",
+            connectionId: state.sessionId,
             payload: state.sceneState,
-            sender: "server",
-            timestamp: Date.now(),
           },
           "*",
         );
@@ -833,7 +822,7 @@
               {
                 __mcpRealtime: true,
                 type: "realtime/video-frame",
-                sessionId: state.sessionId,
+                connectionId: state.sessionId,
                 frame: bitmap,
                 width: bitmap.width,
                 height: bitmap.height,
@@ -938,23 +927,22 @@
 
     dc.onmessage = (ev) => {
       try {
-        const parsed = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
-        const now = Date.now();
         state.messagesIn += 1;
-        state.lastMessageAt = now;
-        if (parsed && typeof parsed === "object" && parsed.type === "scene:state") {
-          state.sceneState = parsed;
+        state.lastMessageAt = Date.now();
+        const message = typeof ev.data === "string" ? JSON.parse(ev.data) : null;
+        if (message?.kind !== "app") return emitStateSoon();
+        const { payload } = message;
+        if (payload && typeof payload === "object" && payload.type === "scene:state") {
+          state.sceneState = payload;
         }
         emitStateSoon();
 
         if (state.sessionId && appIframes.size > 0) {
           postToAppIframes({
             __mcpRealtime: true,
-            type: "realtime/data",
-            sessionId: state.sessionId,
-            payload: parsed,
-            sender: "server",
-            timestamp: now,
+            type: "realtime/app",
+            connectionId: state.sessionId,
+            payload,
           });
         }
       } catch (err) {
@@ -964,7 +952,7 @@
   }
 
   function sendMcpDataChannelPayload(payload) {
-    const serialized = typeof payload === "string" ? payload : JSON.stringify(payload);
+    const serialized = JSON.stringify({ kind: "app", payload });
     if (mcpDc && mcpDc.readyState === "open") {
       mcpDc.send(serialized);
       state.messagesOut += 1;
@@ -1004,7 +992,7 @@
       postToAppIframes({
         __mcpRealtime: true,
         type: "realtime/state",
-        sessionId: previousSessionId,
+        connectionId: previousSessionId,
         state: "closed",
       });
     }
@@ -1053,7 +1041,7 @@
   async function prepareWebRTCOffer({
     serverUrl,
     channelId,
-    dataChannelLabel = "mcp-control",
+    dataChannelLabel = "mcp-realtime",
     iceServers,
     iceGatherTimeoutMs = 1500,
   }) {
@@ -1124,7 +1112,7 @@
             postToAppIframes({
               __mcpRealtime: true,
               type: "realtime/state",
-              sessionId: state.sessionId,
+              connectionId: state.sessionId,
               state: "open",
             });
           }
@@ -1140,9 +1128,8 @@
             postToAppIframes({
               __mcpRealtime: true,
               type: "realtime/state",
-              sessionId: state.sessionId,
-              state: "error",
-              error: state.error,
+              connectionId: state.sessionId,
+              state: "closed",
             });
           }
           break;
@@ -1174,14 +1161,13 @@
     };
   }
 
-  async function applyWebRTCAnswer({ sessionId, channelId, answerSdp, meta }) {
+  async function applyWebRTCAnswer({ sessionId, channelId, answerSdp }) {
     if (!mcpPc) {
       throw new Error("No pending WebRTC PeerConnection to apply answerSdp.");
     }
 
     state.sessionId = sessionId;
     if (channelId) state.channelId = channelId;
-    state.meta = meta ?? null;
     state.attached = true;
 
     await mcpPc.setRemoteDescription({
@@ -1291,7 +1277,7 @@
             channelId: data.channelId ?? "security-cam-feed",
             params: data.params ?? null,
           });
-        } else if (data.type === "realtime/send") {
+        } else if (data.type === "realtime/app") {
           if (data.payload) {
             sendMcpDataChannelPayload(data.payload);
           }
@@ -1317,7 +1303,7 @@
 
       if (
         toolName === "connect_camera_feed" ||
-        (structured && structured.channelId === "security-cam-feed")
+        (structured && structured.sourceId === "security-cam-feed")
       ) {
         attachIframe(event.source);
         postToBridge("IFRAME_SIGNAL", {

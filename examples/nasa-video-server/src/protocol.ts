@@ -3,7 +3,6 @@ import { z } from "zod";
 export const APP_URI = "ui://nasa-video/mcp-app.html";
 export const SOURCE_ID = "nasa-live-video";
 export const DEFAULT_FEED = "iss-earth-orbit";
-export const CONTROL_LABEL = "mcp-control";
 
 export const feedIdSchema = z.enum([
   "iss-earth-orbit", "nasa-artemis-moon", "nasa-solar-dynamics", "custom-live",

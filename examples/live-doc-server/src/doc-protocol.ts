@@ -2,7 +2,6 @@ import { z } from "zod";
 
 export const SOURCE_ID = "live-crdt-doc";
 export const RESOURCE_URI = "ui://live-doc/mcp-app.html";
-export const SAMPLE_PROMPT = "What am I highlighting? Tighten the highlighted text while I keep editing.";
 export const DEFAULT_DOC_ID = "mcp-realtime-sep.md";
 
 export const docId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/)

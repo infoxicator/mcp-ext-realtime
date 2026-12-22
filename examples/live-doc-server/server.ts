@@ -4,7 +4,7 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@model
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
-  SOURCE_ID, RESOURCE_URI, SAMPLE_PROMPT, docClientMessage, docId, docServerMessage, editInput,
+  SOURCE_ID, RESOURCE_URI, docId, editInput,
 } from "./src/doc-protocol.js";
 import { DocRoom } from "./src/doc-room.js";
 
@@ -13,26 +13,16 @@ export const registry = new RealtimeRegistry();
 const room = new DocRoom();
 const appPath = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
 
-registry.registerWebSocketSource({
+registry.registerSource({
   id: SOURCE_ID,
   title: "Live document & code editor",
   description: "Edit shared Yjs documents with live selections and model cursors.",
-  direction: "bidirectional",
-  transports: ["websocket"],
-  media: ["data"],
-  appUri: RESOURCE_URI,
-  clientMessageSchema: z.toJSONSchema(docClientMessage),
-  serverMessageSchema: z.toJSONSchema(docServerMessage),
-  modelHints: {
-    summary: "Use doc_get_state to read the document and exact live human selection. "
-      + "Use doc:replace_selection with selectionConnectionId and expectedText, or use doc:replace_match with unique exact text. "
-      + "Offsets are zero-based UTF-16. Line and column numbers are one-based. Edits automatically move the Agent cursor.",
-    samplePrompt: SAMPLE_PROMPT,
-  },
+  profiles: ["websocket"],
+  data: ["app"], // TODO(realtime-data): publish observations too.
 }, {
-  onConnect: (ctx) => room.connect(ctx.connectionId, ctx.send),
-  onMessage: (ctx, payload) => room.receive(ctx.connectionId, payload),
-  onClose: (ctx) => room.disconnect(ctx.connectionId),
+  onConnect: (connection) => room.connect(connection.connectionId, (event) => connection.sendApp(event)),
+  onApp: ({ connectionId }, payload) => room.receive(connectionId, payload),
+  onClose: ({ connectionId }) => room.disconnect(connectionId),
 });
 
 function result(data: Record<string, unknown>, text = JSON.stringify(data)) {
@@ -55,7 +45,7 @@ export function createServer(): McpServer {
     annotations: { readOnlyHint: true },
     _meta: { ui: { resourceUri: RESOURCE_URI } },
   }, async () => result(
-    { sourceId: SOURCE_ID, transport: "websocket", appUri: RESOURCE_URI },
+    { sourceId: SOURCE_ID, profile: "websocket", appUri: RESOURCE_URI },
     "Open live-crdt-doc over WebSocket with realtime/open.",
   ));
 
