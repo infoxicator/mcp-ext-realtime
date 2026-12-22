@@ -40,13 +40,17 @@ export class Window {
   inFlight = 0;
   private limit: number;
   private least = Infinity;
+  private recent: number[] = [];
   constructor(private readonly most: number) { this.limit = most; }
   get open(): boolean { return this.inFlight < Math.floor(this.limit); }
   sent(): void { this.inFlight += 1; }
   answered(tookMs: number): void {
     this.inFlight = Math.max(0, this.inFlight - 1);
     this.least = Math.min(this.least, tookMs);
-    this.limit = tookMs > this.least + 150 ? Math.max(1, this.limit * 0.7) : Math.min(this.most, this.limit + 0.25);
+    // The median, because one lost packet delays one answer, but a slow link delays them all.
+    this.recent = [...this.recent, tookMs].slice(-7);
+    const usual = [...this.recent].sort((a, b) => a - b)[Math.floor(this.recent.length / 2)]!;
+    this.limit = usual > this.least + 150 ? Math.max(1, this.limit * 0.7) : Math.min(this.most, this.limit + 0.25);
   }
   failed(): void { this.inFlight = Math.max(0, this.inFlight - 1); }
 }

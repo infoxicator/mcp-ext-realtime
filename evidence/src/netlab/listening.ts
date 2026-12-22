@@ -9,10 +9,12 @@ import { Window } from "./adapt.js";
 import { clock, ticks, until } from "./clock.js";
 import type { HostTask, Job, ServerTask, TaskDefinition } from "./job.js";
 import { LiveSocket } from "./socket.js";
-import { align, FRAME, Opus, PcmRecogniser, rtcEar, rtcVoice, speech } from "./sound.js";
+import { align, FRAME, Opus, PcmRecogniser, rtcEar, rtcVoice, soundStats, speech } from "./sound.js";
 
 const SECONDS = 30;
 const PACKET_MS = 20;
+/** The microphone is on, but quiet, before the user speaks. */
+const LEAD_MS = 2400;
 
 /** Puts numbered packets back in order and recognises them. Used by every option without WebRTC. */
 class Listener {
@@ -41,15 +43,12 @@ function serve(job: Job): ServerTask {
   let concealed: Record<string, unknown> = {};
   let stats: (() => Promise<any[]>) | undefined;
   const sockets = new Set<WebSocket>();
-  if (job.arm === "realtime") setTimeout(() => {
-    void stats?.().then((all) => {
-      const inbound = all.find((entry) => entry.type === "inbound-rtp" && entry.kind === "audio") ?? {};
-      concealed = {
-        packetsLost: inbound.packetsLost, fecPacketsReceived: inbound.fecPacketsReceived, concealedMs: 1000 * (inbound.concealedSamples / inbound.totalSamplesReceived) * inbound.totalSamplesDuration,
-        concealmentEvents: inbound.concealmentEvents, jitterBufferMs: 1000 * inbound.jitterBufferDelay / inbound.jitterBufferEmittedCount,
-      };
-    }, () => {});
-  }, job.endAt - 400 - clock());
+  if (job.arm === "realtime") void (async () => {
+    await until(job.startAt);
+    const before = await stats?.() ?? [];
+    await until(job.startAt + SECONDS * 1000);
+    concealed = soundStats(before, await stats?.() ?? []);
+  })().catch(() => {});
   return {
     source: {
       source: { id: "speech", title: "Speech", profiles: ["webrtc"], media: [{ kind: "audio", direction: "host-to-server" }], data: ["app"] },
@@ -110,7 +109,10 @@ const host: HostTask = async (job, url) => {
 
   if (job.arm === "realtime") {
     // Sound exists only after it has been spoken, so each 10 ms goes out 10 ms late.
-    const voice = rtcVoice(job.startAt + 10, speakUntil + 500, (index) => pcm.subarray(index * 160, (index + 1) * 160));
+    const voice = rtcVoice(job.startAt + 10 - LEAD_MS, job.endAt, (index) => {
+      const at = (index - LEAD_MS / 10) * 160;
+      return at >= 0 && at < pcm.length ? pcm.subarray(at, at + 160) : undefined;
+    });
     const link = await openRealtime(url, "audio", { tracks: [voice.track], onMessage: ({ word }) => heard.push({ word, at: clock() }) });
     connectedAt = clock();
     stop = async () => { extra = { reconnects: link.reconnects() }; await link.close(); };
@@ -126,11 +128,11 @@ const host: HostTask = async (job, url) => {
         head.writeUInt32BE(heard.length, 4);
         socket.send(Buffer.concat([head, packets[index]!]));
       };
-      const socket = new LiveSocket(url.replace("http", "ws").replace("/mcp", "/app"), 400 + 3 * rtt, (data) => {
+      const socket = new LiveSocket(url.replace("http", "ws").replace("/mcp", "/app"), 1000 + 2 * rtt, (data) => {
         const message = JSON.parse(data.toString()) as { next: number; from: number; words: number[] };
         confirmed = Math.max(confirmed, message.next);
         hear(message.from, message.words);
-      }, () => { connectedAt = Math.min(connectedAt, clock()); for (let index = confirmed; index < packets.length; index += 1) send(index); }, job.startAt);
+      }, () => { connectedAt = Math.min(connectedAt, clock()); for (let index = confirmed; index < packets.length; index += 1) send(index); }, job.startAt, speakUntil);
       // A packet is complete once its last sample has been spoken.
       void ticks(job.startAt + PACKET_MS, PACKET_MS, speakUntil + 1, (index) => { record(index); send(index); });
       stop = () => { extra = { replaced: socket.replaced }; socket.close(); opus.close(); };

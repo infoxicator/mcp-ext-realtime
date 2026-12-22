@@ -8,7 +8,7 @@ export const GOP = 10;
 export const SECONDS = 32;
 export const FRAMES = SECONDS * FPS;
 /** kbit/s. Every version has a keyframe at the same places, so a host can switch between them. */
-export const LADDER = [80, 150, 300, 600, 1000];
+export const LADDER = [80, 150, 250, 450, 700, 1000];
 const LOOP = 100;
 const SIZE = (WIDTH * HEIGHT * 3) / 2;
 const CACHE = "/lab/.cache/netlab/";
@@ -73,7 +73,7 @@ const run = (args: string[], input?: () => AsyncGenerator<Uint8Array>) => new Pr
 /** Encodes everything once, before any test. */
 export async function prepare(): Promise<void> {
   mkdirSync(CACHE, { recursive: true });
-  if (existsSync(`${CACHE}ready-${FRAMES}`)) return;
+  if (existsSync(`${CACHE}ready-${FRAMES}-${LADDER.join("-")}`)) return;
   await run(["-stream_loop", "-1", "-i", FOOTAGE, "-an", "-vf", `fps=${FPS},scale=${WIDTH}:${HEIGHT},format=yuv420p`, "-frames:v", String(LOOP), "-f", "rawvideo", `${CACHE}loop.tmp`]);
   renameSync(`${CACHE}loop.tmp`, `${CACHE}loop.yuv`);
   const raw = ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", `${WIDTH}x${HEIGHT}`, "-r", String(FPS), "-i", "pipe:0"];
@@ -97,15 +97,36 @@ export async function prepare(): Promise<void> {
   if (images.length !== FRAMES) throw new Error(`Expected ${FRAMES} images, got ${images.length}`);
   writeFileSync(`${CACHE}jpegs.json`, JSON.stringify(images));
   for (const kbit of LADDER) if (encoded(kbit).length !== FRAMES) throw new Error(`The ${kbit} kbit/s video is incomplete`);
-  writeFileSync(`${CACHE}ready-${FRAMES}`, "");
+  writeFileSync(`${CACHE}ready-${FRAMES}-${LADDER.join("-")}`, "");
 }
 
 /** Decodes VP8 to luma, for scoring after the run. */
 export async function decodeVp8(ivf: Buffer): Promise<Buffer[]> {
-  const child = spawn("ffmpeg", ["-v", "error", "-f", "ivf", "-i", "pipe:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"], { stdio: ["pipe", "pipe", "inherit"] });
+  // Not "gray": converting to that also stretches the brightness range, which would look like a loss of quality.
+  const child = spawn("ffmpeg", ["-v", "error", "-f", "ivf", "-i", "pipe:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"], { stdio: ["pipe", "pipe", "inherit"] });
   child.stdin.on("error", () => {});
   child.stdin.end(ivf);
   const frames: Buffer[] = [];
-  for await (const frame of chunksOf(child.stdout, WIDTH * HEIGHT)) frames.push(frame);
+  for await (const frame of chunksOf(child.stdout, SIZE)) frames.push(frame.subarray(0, WIDTH * HEIGHT));
   return frames;
+}
+
+/** A VP8 encoder for pictures that do not exist yet. Gives each one back, in order, as soon as it is encoded. */
+export function liveEncoder(kbit: number, fps: number, onFrame: (data: Buffer) => void): { encode: (raw: Uint8ClampedArray) => void; close: () => void } {
+  const child = spawn("ffmpeg", ["-v", "error", "-fflags", "nobuffer", "-probesize", "32", "-analyzeduration", "0", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", `${WIDTH}x${HEIGHT}`, "-r", String(fps), "-i", "pipe:0",
+    "-fps_mode", "passthrough", "-c:v", "libvpx", "-threads", "1", "-deadline", "realtime", "-cpu-used", "8", "-lag-in-frames", "0", "-b:v", `${kbit}k`, "-maxrate", `${kbit}k`, "-bufsize", `${Math.round(kbit / 2)}k`,
+    "-g", "9999", "-auto-alt-ref", "0", "-flush_packets", "1", "-f", "ivf", "pipe:1"], { stdio: ["pipe", "pipe", "ignore"] });
+  child.stdin.on("error", () => {});
+  let held = Buffer.alloc(0);
+  let header = true;
+  child.stdout.on("data", (chunk: Buffer) => {
+    held = Buffer.concat([held, chunk]);
+    if (header) { if (held.length < 32) return; held = held.subarray(32); header = false; }
+    while (held.length >= 12 && held.length >= 12 + held.readUInt32LE(0)) {
+      const size = held.readUInt32LE(0);
+      onFrame(Buffer.from(held.subarray(12, 12 + size)));
+      held = held.subarray(12 + size);
+    }
+  });
+  return { encode: (raw) => { child.stdin.write(Buffer.from(raw)); }, close: () => { child.kill("SIGKILL"); } };
 }

@@ -11,7 +11,7 @@ import { Window } from "./adapt.js";
 import { clock, ticks, until } from "./clock.js";
 import type { HostTask, Job, ServerTask, TaskDefinition } from "./job.js";
 import { LiveSocket } from "./socket.js";
-import { FRAME, level, Opus, RATE, rtcEar, rtcVoice } from "./sound.js";
+import { FRAME, level, Opus, RATE, rtcEar, rtcVoice, soundStats } from "./sound.js";
 
 const REPLY_MS = 3000;
 /** Quiet that ends the user's turn, and speech that counts as an interruption. The same for every option. */
@@ -220,17 +220,16 @@ const host: HostTask = async (job, url) => {
   };
 
   if (job.arm === "realtime") {
-    const voice = rtcVoice(job.startAt - 500, job.endAt, () => microphone(clock() - 10, RATE / 100));
+    const voice = rtcVoice(job.startAt - 2400, job.endAt, () => microphone(clock() - 10, RATE / 100));
     let close = () => {};
     const link = await openRealtime(url, "audio", { tracks: [voice.track], onTrack: (track) => {
       close();
       close = rtcEar(track, (samples, _rate, at) => hear(level(samples) > LOUD, at));
     } });
     connectedAt = clock();
+    const before = until(job.startAt).then(() => link.stats());
     stop = async () => {
-      const inbound = (await link.stats()).find((entry) => entry.type === "inbound-rtp" && entry.kind === "audio") ?? {};
-      extra = { reconnects: link.reconnects(), concealedMs: 1000 * inbound.totalSamplesDuration * inbound.concealedSamples / inbound.totalSamplesReceived,
-        jitterBufferMs: 1000 * inbound.jitterBufferDelay / inbound.jitterBufferEmittedCount };
+      extra = { reconnects: link.reconnects(), ...soundStats(await before, await link.stats()) };
       close();
       await link.close();
     };
@@ -241,7 +240,7 @@ const host: HostTask = async (job, url) => {
     if (job.arm === "websocket") {
       let confirmed = 0;
       const send = (index: number) => { const head = Buffer.alloc(4); head.writeUInt32BE(index); socket.send(Buffer.concat([head, packets[index]!])); };
-      const socket = new LiveSocket(url.replace("http", "ws").replace("/mcp", "/app"), 500 + 3 * rtt, (data, isBinary) => {
+      const socket = new LiveSocket(url.replace("http", "ws").replace("/mcp", "/app"), 1000 + 2 * rtt, (data, isBinary) => {
         if (isBinary) return player.add(data.readUInt32BE(0), data.readUInt32BE(4), [data.subarray(8)]);
         const message = JSON.parse(data.toString()) as { stopped?: number; heard?: number };
         if (message.stopped) player.stop(message.stopped);

@@ -14,14 +14,15 @@ import { LiveSocket } from "./socket.js";
 const FRAME_MS = 1000 / FPS;
 /** The first seconds are not scored: every option starts low and finds the speed of the link. */
 const WARM_UP_MS = 7000;
-const START_LEVEL = 2;
+const START_LEVEL = 3;
 /** When this far behind live, stop waiting and go to the newest keyframe. */
 const GIVE_UP_MS = 1000;
 
 let versions: Buffer[][] = [];
 let images: Buffer[] = [];
 let job: Job;
-const newest = () => Math.min(FRAMES - 1, Math.floor((clock() - job.startAt) / FRAME_MS));
+/** Timers can fire a moment early, and must not find the frame they were set for missing. */
+const newest = () => Math.min(FRAMES - 1, Math.floor((clock() - job.startAt + 2) / FRAME_MS));
 
 function serve(next: Job): ServerTask {
   job = next;
@@ -32,7 +33,7 @@ function serve(next: Job): ServerTask {
       source: { id: "camera", title: "Camera", profiles: ["webrtc"], media: [{ kind: "video", direction: "server-to-host" }] },
       onPeer: ({ addTrack }) => {
         const camera = new RTCVideoSource();
-        addTrack(camera.createTrack(), LADDER.at(-1)); // The same highest rate as every other option.
+        addTrack(camera.createTrack(), next.arm === "realtime-uncapped" ? undefined : LADDER.at(-1)); // The same highest rate as every other option.
         let open = true;
         const first = Math.max(0, newest() + 1);
         void ticks(job.startAt + first * FRAME_MS, FRAME_MS, job.endAt, (k) => {
@@ -83,6 +84,7 @@ function pushVideo(socket: WebSocket): void {
 
 const definition = {
   arms: ["snapshot-tool", "video-tool", "websocket", "realtime"],
+  extraArms: ["realtime-uncapped"],
   seconds: 30,
   serve,
   register: (server) => {
@@ -116,7 +118,7 @@ const host: HostTask = async (current, url) => {
   let connectedAt = Infinity;
   /** Reading and scoring an image takes a few ms, so it is not counted in its own arrival time. */
 
-  if (current.arm === "realtime") {
+  if (current.arm.startsWith("realtime")) {
     const link = await openRealtime(url, "video", { onTrack: (track) => {
       const sink = new RTCVideoSink(track);
       sink.onframe = ({ frame }: any) => {
@@ -270,7 +272,7 @@ export function scoreVideo(shown: Shown[], current: Job) {
   const gaps = scored.slice(1).map((item, index) => item.at - scored[index]!.at);
   const qualities = scored.map((item) => item.quality).filter((value) => !Number.isNaN(value));
   return {
-    delays: scored.map(({ frame, at }) => at - captured(frame)), delayMs: spread(scored.map(({ frame, at }) => at - captured(frame))),
+    delays: scored.map(({ frame, at }) => at - captured(frame)), timeline: live.filter((_, i) => i % 5 === 0).map(({ frame, at }) => [Math.round(at - startAt), Math.round(at - captured(frame))]), delayMs: spread(scored.map(({ frame, at }) => at - captured(frame))),
     framesLostPercent: 100 * (1 - seen.size / due), behindLiveMs: spread(age.map(({ ms }) => ms)), longestFreezeMs: Math.max(0, ...gaps),
     qualityDb: qualities.length ? qualities.reduce((sum, value) => sum + value, 0) / qualities.length : null,
     ...recovery(age, condition, startAt),

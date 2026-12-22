@@ -125,3 +125,15 @@ export function align(said: Word[], heard: Array<{ word: number; at: number }>, 
   }
   return { delays, missing: said.length - delays.length, wrong: heard.length - delays.length };
 }
+
+/** What the receiver made up between two readings of its statistics. Before and after there is nothing to receive. */
+export function soundStats(before: any[], after: any[]): Record<string, number> {
+  const inbound = (all: any[]) => all.find((entry) => entry.type === "inbound-rtp" && entry.kind === "audio") ?? {};
+  const [a, b] = [inbound(before), inbound(after)];
+  const change = (key: string) => (b[key] ?? 0) - (a[key] ?? 0);
+  return {
+    packetsLost: change("packetsLost"), concealmentEvents: change("concealmentEvents"),
+    concealedMs: 1000 * change("concealedSamples") * change("totalSamplesDuration") / Math.max(1, change("totalSamplesReceived")),
+    jitterBufferMs: 1000 * change("jitterBufferDelay") / Math.max(1, change("jitterBufferEmittedCount")),
+  };
+}

@@ -29,7 +29,7 @@ const mounts = ["-v", `${root}src:/lab/src:ro`, "-v", `${root}.cache:/lab/.cache
   "-v", `${root}../packages/ext-realtime/dist:/lab/node_modules/@mcp-realtime/ext-realtime/dist:ro`,
   "-v", `${root}../packages/ext-realtime/package.json:/lab/node_modules/@mcp-realtime/ext-realtime/package.json:ro`];
 const plan = JSON.parse((await docker(["run", "--rm", ...mounts, IMAGE, "npx", "tsx", "src/netlab/plan.ts"])).stdout.trim().split("\n").at(-1)!) as
-  Record<string, { arms: string[]; seconds: number; conditions: Condition[] }>;
+  Record<string, { arms: string[]; extraArms: string[]; seconds: number; conditions: Condition[] }>;
 
 const chosen = args.length ? args : Object.keys(plan);
 for (const name of chosen) if (!plan[name]) throw new Error(`Unknown task: ${name}. Choose from ${Object.keys(plan).join(", ")}.`);
@@ -79,10 +79,12 @@ async function pair(index: number, jobs: Job[], onRow: (row: Row) => void): Prom
 const results = `${root}results/`;
 const git = (...command: string[]) => execFileSync("git", command, { encoding: "utf8", cwd: root }).trim();
 for (const task of chosen) {
-  const { arms, conditions } = plan[task]!;
+  const { arms: usual, extraArms, conditions } = plan[task]!;
+  const arms = onlyArm ? [...usual, ...extraArms].filter((arm) => arm === onlyArm) : usual;
+  if (!arms.length) throw new Error(`${task} has no option called ${onlyArm}`);
   const jobs: Job[] = [];
   for (let seed = 1; seed <= runs; seed += 1) for (const condition of conditions) for (const arm of arms) {
-    if ((!onlyArm || arm === onlyArm) && (!onlyCondition || condition.name.includes(onlyCondition))) jobs.push({ task, arm, condition, seed });
+    if (!onlyCondition || condition.name.includes(onlyCondition)) jobs.push({ task, arm, condition, seed });
   }
   const rows: Row[] = [];
   const before = cpu();

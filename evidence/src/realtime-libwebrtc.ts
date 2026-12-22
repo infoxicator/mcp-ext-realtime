@@ -40,9 +40,9 @@ export async function answerPeer(offer: string, onPeer: OnPeer, wrap: (payload: 
   const peer = new RTCPeerConnection({ bundlePolicy: "max-bundle" });
   let channel: any;
   const stream = new MediaStream();
-  const limits = new Map<any, number>();
+  let limit: number | undefined;
   const handlers = onPeer({
-    addTrack: (track, maxKbit) => { const sender = peer.addTrack(track, stream); if (maxKbit) limits.set(sender, maxKbit); },
+    addTrack: (track, maxKbit) => { peer.addTrack(track, stream); limit = maxKbit; },
     onTrack: (listener) => { peer.ontrack = ({ track }: any) => listener(track); },
     send: (payload) => { if (channel?.readyState === "open") channel.send(JSON.stringify(wrap(payload))); },
     stats: async () => { const all: any[] = []; (await peer.getStats()).forEach((entry: any) => all.push(entry)); return all; },
@@ -55,13 +55,10 @@ export async function answerPeer(offer: string, onPeer: OnPeer, wrap: (payload: 
     opened.onmessage = ({ data }: any) => handlers.onMessage?.(JSON.parse(data).payload);
     opened.onclose = close;
   };
-  await peer.setRemoteDescription({ type: "offer", sdp: offer });
+  // This build of libwebrtc cannot set a highest bitrate on a sender, but it follows one in the description.
+  const sdp = limit ? offer.replace(/(m=video[^]*?c=[^\r]*\r\n)/, `$1b=AS:${limit}\r\n`) : offer;
+  await peer.setRemoteDescription({ type: "offer", sdp });
   await peer.setLocalDescription(await peer.createAnswer());
-  for (const [sender, kbit] of limits) {
-    const parameters = sender.getParameters();
-    for (const encoding of parameters.encodings) encoding.maxBitrate = kbit * 1000;
-    await sender.setParameters(parameters);
-  }
   await gathered(peer);
   return { answer: peer.localDescription.sdp, close };
 }

@@ -13,12 +13,12 @@ export class LiveSocket {
   replaced = 0;
 
   constructor(private readonly url: string, private readonly quietMs: number, private readonly onMessage: (data: Buffer, isBinary: boolean) => void,
-    private readonly onOpen: () => void = () => {}, quietFrom = 0) {
-    // Before the media starts there is nothing to hear.
+    private readonly onOpen: () => void = () => {}, quietFrom = 0, quietTo = Infinity) {
+    // Outside the media there is nothing to hear.
     this.lastHeard = clock();
     this.dial();
     this.timer = setInterval(() => {
-      if (clock() - Math.max(this.lastHeard, quietFrom) < this.quietMs) return;
+      if (clock() - Math.max(this.lastHeard, quietFrom) < this.quietMs || clock() > quietTo) return;
       this.lastHeard = clock();
       this.dial();
     }, 50);

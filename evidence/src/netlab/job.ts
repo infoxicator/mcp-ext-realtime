@@ -29,6 +29,8 @@ export type HostTask = (job: Job, url: string) => Promise<Record<string, unknown
 /** A task's tools are registered once, and act on whichever job is running. */
 export interface TaskDefinition {
   arms: string[];
+  /** Options for checking the test itself. They run only when named with `--arm`. */
+  extraArms?: string[];
   /** Media time, in seconds. */
   seconds: number;
   register: (server: McpServer) => void;

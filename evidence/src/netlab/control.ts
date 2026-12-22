@@ -3,13 +3,13 @@ import sharp from "sharp";
 import { z } from "zod";
 import type { WebSocket } from "ws";
 import { callTool, connect } from "../lib/mcp.js";
-import { HEIGHT, WIDTH } from "../lib/video.js";
+import { HEIGHT, toIvf, WIDTH } from "../lib/video.js";
 import { spread } from "../lib/util.js";
 import { answerPeer, openAppPeer, openRealtime, RTCVideoSink, RTCVideoSource, type HostLink, type OnPeer } from "../realtime-libwebrtc.js";
 import { Window } from "./adapt.js";
 import { clock, ticks, until } from "./clock.js";
 import type { HostTask, Job, ServerTask, TaskDefinition } from "./job.js";
-import { drawNumber, readNumber } from "./picture.js";
+import { decodeVp8, drawNumber, liveEncoder, readNumber } from "./picture.js";
 import { LiveSocket } from "./socket.js";
 
 const FPS = 30;
@@ -24,7 +24,6 @@ class Page {
   private raw = this.draw();
   private jpeg?: Promise<Buffer>;
   shown = 0;
-  private readonly waiting = new Set<() => void>();
   onDraw: Array<() => void> = [];
 
   apply(input: Input): void { if (input.seq > this.input.seq) this.input = input; }
@@ -44,17 +43,39 @@ class Page {
   }
   redraw(): void {
     if (this.shown !== this.input.seq) { this.shown = this.input.seq; this.raw = this.draw(); this.jpeg = undefined; }
-    for (const wake of this.waiting) wake();
-    this.waiting.clear();
     for (const listener of this.onDraw) listener();
   }
   get pixels(): Uint8ClampedArray { return this.raw; }
   image(): Promise<Buffer> {
     return this.jpeg ??= sharp(Buffer.from(this.raw.buffer, 0, WIDTH * HEIGHT), { raw: { width: WIDTH, height: HEIGHT, channels: 1 } }).jpeg({ quality: 75 }).toBuffer();
   }
-  async drawn(seq: number): Promise<void> { while (this.shown < seq) await new Promise<void>((resolve) => this.waiting.add(resolve)); }
 }
 
+/** The page as VP8, one frame for each change. TCP loses nothing, so only the first is a keyframe. */
+class PageVideo {
+  readonly frames: Buffer[] = [];
+  onFrame: (data: Buffer) => void = () => {};
+  private readonly waiting = new Set<() => void>();
+  private last = -1;
+  private readonly encoder;
+  constructor(shown: Page, job: Job) {
+    // Told the speed of the link, which a real server would have to find out. That favours these options.
+    this.encoder = liveEncoder(Math.min(1000, 0.7 * (job.condition.rateKbit ?? Infinity)), FPS, (data) => {
+      this.frames.push(data);
+      this.onFrame(data);
+      for (const wake of this.waiting) wake();
+      this.waiting.clear();
+    });
+    shown.onDraw.push(() => { if (shown.shown !== this.last) { this.last = shown.shown; this.encoder.encode(shown.pixels); } });
+  }
+  async frame(index: number): Promise<Buffer> {
+    while (this.frames.length <= index) await new Promise<void>((resolve) => this.waiting.add(resolve));
+    return this.frames[index]!;
+  }
+  close(): void { this.encoder.close(); }
+}
+
+let video: PageVideo | undefined;
 let page = new Page();
 let closePeer = () => {};
 
@@ -69,35 +90,18 @@ const onPeer: OnPeer = ({ addTrack }) => {
 
 function serve(job: Job): ServerTask {
   const mine = page = new Page();
+  if (job.arm === "tool-video") video = new PageVideo(mine, job);
   void ticks(clock(), 1000 / FPS, job.endAt, () => mine.redraw());
   return {
     source: { source: { id: "browser", title: "Shared browser", profiles: ["webrtc"], media: [{ kind: "video", direction: "server-to-host" }], data: ["app"] }, onPeer },
     onSocket: (socket: WebSocket) => {
       socket.on("error", () => {});
-      const window = new Window(3 + Math.ceil(job.condition.rttMs / 33));
-      const sent = new Map<number, number>();
-      let last = -1;
-      let sending = false;
-      const draw = async () => {
-        if (sending || mine.shown === last || !window.open || socket.readyState !== socket.OPEN) return;
-        sending = true;
-        const seq = last = mine.shown;
-        const image = await mine.image();
-        sending = false;
-        window.sent();
-        sent.set(seq, clock());
-        socket.send(image);
-      };
-      mine.onDraw.push(() => void draw());
-      socket.on("message", (data: Buffer) => {
-        const message = JSON.parse(data.toString()) as { got?: number; input?: Input };
-        if (message.input) mine.apply(message.input);
-        if (message.got === undefined) return;
-        window.answered(clock() - (sent.get(message.got) ?? clock()));
-        sent.delete(message.got);
-      });
+      const stream = video ??= new PageVideo(mine, job);
+      stream.onFrame = (data) => { if (socket.readyState === socket.OPEN) socket.send(data); };
+      for (const data of stream.frames) socket.send(data);
+      socket.on("message", (data: Buffer) => mine.apply(JSON.parse(data.toString())));
     },
-    finish: () => { closePeer(); closePeer = () => {}; return {}; },
+    finish: () => { video?.close(); video = undefined; closePeer(); closePeer = () => {}; return {}; },
   };
 }
 
@@ -106,8 +110,8 @@ const register: TaskDefinition["register"] = (server) => {
   const image = async (mine: Page) => ({ content: [{ type: "image" as const, mimeType: "image/jpeg", data: (await mine.image()).toString("base64") }] });
   server.registerTool("page_input", { description: "Moves the pointer or types.", inputSchema: z.object(inputSchema) },
     async (input) => { page.apply(input); return { content: [] }; });
-  server.registerTool("page_input_image", { description: "Moves the pointer or types, and returns the page after it changed.", inputSchema: z.object(inputSchema) },
-    async (input) => { const mine = page; mine.apply(input); await mine.drawn(input.seq); return image(mine); });
+  server.registerTool("page_video", { description: "One frame of the page's VP8 video, waiting until it exists.", inputSchema: z.object({ frame: z.number().int() }) },
+    async ({ frame }) => ({ content: [], structuredContent: { data: (await video!.frame(frame)).toString("base64") } }));
   server.registerTool("page_snapshot", { description: "The page now." }, async () => image(page));
   server.registerTool("app_connect", { description: "For the App only: opens its private connection.", inputSchema: z.object({ offer: z.string() }) },
     async ({ offer }) => {
@@ -120,6 +124,9 @@ const register: TaskDefinition["register"] = (server) => {
 const host: HostTask = async (job, url) => {
   const rtt = job.condition.rttMs;
   const sentAt: number[] = [];
+  /** Encoded frames, read after the run. Decoding one takes about a millisecond. */
+  const received: Array<{ at: number; data: Buffer }> = [];
+  const over = new AbortController();
   const delays: number[] = [];
   const views: number[] = [];
   let top = 0;
@@ -148,20 +155,12 @@ const host: HostTask = async (job, url) => {
     send = (input) => link.send(input);
     stop = () => link.close();
   } else if (job.arm === "app-websocket") {
-    const socket = new LiveSocket(url.replace("http", "ws").replace("/mcp", "/app"), Infinity, (data) => {
-      const at = clock();
-      void sharp(data).raw().toColourspace("b-w").toBuffer().then((luma: Buffer) => {
-        const seq = readNumber(luma, WIDTH, HEIGHT, BITS);
-        see(seq, at);
-        socket.send(JSON.stringify({ got: seq }));
-      });
-    });
+    const socket = new LiveSocket(url.replace("http", "ws").replace("/mcp", "/app"), Infinity, (data) => received.push({ at: clock(), data }));
     while (!socket.ready) await until(clock() + 10);
-    send = (input) => socket.send(JSON.stringify({ input }));
+    send = (input) => socket.send(JSON.stringify(input));
     stop = () => socket.close();
   } else {
     const client = await connect(url);
-    const withImage = job.arm === "tool-image";
     const window = new Window(3 + Math.ceil(rtt / 33));
     let newest: Input | undefined;
     // At most 30 calls a second. Each carries the latest input, so it does not matter if one overtakes another.
@@ -172,13 +171,28 @@ const host: HostTask = async (job, url) => {
       const started = clock();
       calls += 1;
       window.sent();
-      callTool(client, withImage ? "page_input_image" : "page_input", { ...input }).then((result) => {
-        window.answered(clock() - started);
-        if (withImage) void seeJpeg(Buffer.from(result.content[0]!.data!, "base64"));
-      }, () => window.failed());
+      callTool(client, "page_input", { ...input }).then(() => window.answered(clock() - started), () => window.failed());
     };
     void ticks(job.startAt, 1000 / 30, job.endAt, flush);
-    if (!withImage) {
+    if (job.arm === "tool-video") {
+      // As for watching: each frame is asked for before it exists, on several connections at once.
+      const ahead = 3 + Math.ceil(rtt / 33);
+      const early = new Map<number, Buffer>();
+      let due = 0;
+      let asked = 0;
+      const ask = () => {
+        for (; asked < due + ahead && clock() < job.endAt; asked += 1) {
+          const frame = asked;
+          calls += 1;
+          callTool(client, "page_video", { frame }, over.signal).then((result) => {
+            early.set(frame, Buffer.from(result.structuredContent!.data as string, "base64"));
+            for (let data = early.get(due); data; data = early.get(due)) { early.delete(due); received.push({ at: clock(), data }); due += 1; }
+            ask();
+          }, () => {});
+        }
+      };
+      ask();
+    } else {
       const snapshots = new Window(2 + Math.ceil(rtt / 100));
       void ticks(job.startAt, 100, job.endAt, () => {
         if (!snapshots.open) return;
@@ -189,7 +203,7 @@ const host: HostTask = async (job, url) => {
       });
     }
     send = (input) => { newest = input; };
-    stop = () => client.close();
+    stop = () => { over.abort(); return client.close(); };
   }
   const connectMs = clock() - connecting;
 
@@ -207,10 +221,11 @@ const host: HostTask = async (job, url) => {
   });
   await until(job.endAt);
   await stop();
+  if (received.length) (await decodeVp8(toIvf(received.map(({ data }) => data)))).forEach((luma, index) => see(readNumber(luma, WIDTH, HEIGHT, BITS), received[index]!.at));
   const skipped = sentAt.filter((at) => at < from).length;
   const scored = delays.slice(skipped);
   const inside = views.filter((at) => at >= from);
   return { connectMs, ...extra, calls, inputs: sentAt.length - skipped, notSeen: sentAt.length - top, delays: scored, delayMs: spread(scored), viewsPerSecond: inside.length / ((job.endAt - from) / 1000) };
 };
 
-export const control: TaskDefinition = { arms: ["tool-snapshots", "tool-image", "app-websocket", "app-webrtc", "realtime"], seconds: 22, register, serve, host };
+export const control: TaskDefinition = { arms: ["tool-snapshots", "tool-video", "app-websocket", "app-webrtc", "realtime"], seconds: 22, register, serve, host };
