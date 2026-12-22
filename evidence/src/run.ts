@@ -2,12 +2,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { REALTIME_API } from "./realtime-adapter.js";
 import { runAlert, summariseAlert } from "./tasks/alert.js";
 import { runListening, summariseListening } from "./tasks/listening.js";
 import { runLiveState, summariseLiveState } from "./tasks/live-state.js";
 import { runSharedControl, summariseSharedControl } from "./tasks/shared-control.js";
 import { runWatching, summariseWatching } from "./tasks/watching.js";
+import { spread } from "./lib/util.js";
 import { writeReport } from "./report.js";
 
 const tasks = {
@@ -56,14 +58,17 @@ for (const name of chosen as Array<keyof typeof tasks>) {
     runs.push({ load: load(), ...run });
     console.log(`${name}: run ${seed} of ${count} finished in ${Math.round((Date.now() - started) / 1000)} s`);
   }
-  const report = {
+  const rounded = (value: unknown) => JSON.stringify(value, (_key, item) => (typeof item === "number" ? Math.round(item * 100) / 100 : item));
+  writeFileSync(`${results}${name}.json`, `${rounded({
     task: name, date: new Date().toISOString().slice(0, 10), commit: git("rev-parse", "--short", "HEAD"),
     sourceChanged: git("status", "--porcelain", "--", "../src") !== "", realtimeApi: REALTIME_API,
     machine: { platform: process.platform, arch: process.arch, cpu: os.cpus()[0]?.model, node: process.version },
-    summary: task.summarise(runs as never), runs,
-  };
-  const rounded = JSON.stringify(report, (_key, value) => (typeof value === "number" ? Math.round(value * 100) / 100 : value));
-  writeFileSync(`${results}${name}.json`, `${rounded}\n`);
+    conditions: runs.map(({ load, eventLoop }) => ({ load, eventLoop })), summary: task.summarise(runs as never),
+  })}\n`);
+  // Every measurement, for anyone who wants to summarise them differently. The delays computed for a model that
+  // takes turns are ten readers' worth for each arm, so only their spread is kept.
+  const raw = JSON.parse(rounded(runs), (key, item) => (key === "model" ? item.map(({ delays, ...turn }: { delays: number[] }) => ({ ...turn, delayMs: spread(delays) })) : item));
+  writeFileSync(`${results}${name}.runs.json.gz`, gzipSync(JSON.stringify(raw), { level: 9 }));
 }
 writeReport(results);
 console.log(`Results are in ${results}`);
