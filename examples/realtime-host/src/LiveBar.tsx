@@ -8,6 +8,8 @@ interface LiveBarProps {
   /** What the selected model gets unless it is paused. */
   sharedWithModel: string;
   sharing: boolean;
+  /** False while only an App is shown. */
+  modelInUse: boolean;
   hasAudio: boolean;
   soundOn: boolean;
   onSharingChange: (sharing: boolean) => void;
@@ -21,7 +23,7 @@ interface LiveBarProps {
 
 /** Always visible while anything is received or sent, with a way to stop each part. */
 export function LiveBar({
-  state, receiving, sharedWithModel, sharing, hasAudio, soundOn, onSharingChange, onSoundChange, onStopMicrophone, onReopen, onConnect, onClose,
+  state, receiving, sharedWithModel, sharing, modelInUse, hasAudio, soundOn, onSharingChange, onSoundChange, onStopMicrophone, onReopen, onConnect, onClose,
 }: LiveBarProps) {
   if (state.status === "idle") return null;
   const { source, server } = state;
@@ -50,7 +52,7 @@ export function LiveBar({
             )}
           </>
         )}
-        {state.status !== "ended" && (
+        {state.status !== "ended" && modelInUse && (
           <button type="button" className={`button ${sharing ? "secondary" : "model-paused"}`}
             title={sharing ? "The model gets no video, audio, state or tool results from this server until you resume. You still see everything."
               : "The model gets nothing from this server. You still see everything."}

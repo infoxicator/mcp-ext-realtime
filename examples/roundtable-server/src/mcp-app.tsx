@@ -3,7 +3,7 @@ import {
   parseViewMessage, type ConversationState, type Cut, type Participant,
 } from "@mcp-realtime/conversation-profile/view";
 import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
-import { Bot, Hand, Play, Send, ShieldCheck, Square, UserPlus, X } from "lucide-react";
+import { Bot, Hand, Play, Send, ShieldCheck, Square, UserPlus, Volume2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { DEMO_AGENTS, type Brains, type DemoSetup, type RoomInput, type RoomView, type RunSummary, type Spoken, type Way } from "./room-protocol.js";
@@ -11,6 +11,13 @@ import "./styles.css";
 
 /** The scripts answer this. */
 const QUESTION = "Checkout is slow. Please find the cause together.";
+/** What each agent alone knows about. They have to talk to put it together. */
+const KNOWS: Record<typeof DEMO_AGENTS[number], string> = {
+  Logs: "Watches the payment service",
+  Deploys: "Knows what was released, and when",
+  Support: "Reads what customers report",
+};
+const EXAMPLES = ["Card payments are failing. How do we fix them fast?", "Can people still pay with gift cards?", "What should we tell customers?"];
 
 const WAYS: Record<Way, { label: string; hint: (view: RoomView) => string }> = {
   wake: {
@@ -21,22 +28,21 @@ const WAYS: Record<Way, { label: string; hint: (view: RoomView) => string }> = {
   realtime: { label: "Realtime", hint: () => "Agents stay in the conversation. Words and sound travel on one realtime connection." },
 };
 const ANSWERS: Record<Brains, { label: (view?: RoomView) => string; hint: (view: RoomView) => ReactNode }> = {
-  scripts: {
-    label: () => "Scripts",
-    hint: () => <><b>Scripts, not models.</b> Starting asks “{QUESTION}” for you. They react only to a few words in their script, so any other question gets no answer.</>,
+  "voice-models": {
+    label: () => "GPT, Grok and Muse",
+    hint: (view) => view.brains.voiceModels
+      ? <>Three voice models, one for each agent. These are new sessions, not your own assistants. They cost money while connected.</>
+      : <>Needs three keys when the server starts: <code>OPENAI_API_KEY</code>, <code>XAI_API_KEY</code> and <code>MODEL_API_KEY</code>.</>,
   },
   "text-model": {
-    label: (view) => view?.brains.textModel ?? "A text model",
+    label: (view) => view?.brains.textModel ?? "One text model",
     hint: (view) => view.brains.textModel
-      ? <><b>One text model, asked separately for each agent.</b> Each agent knows other facts. Ask them anything. While one speaks, the others are asked whether to interrupt.</>
-      : <>To use a text model, start the server with <code>TEXT_MODEL_URL</code> and <code>TEXT_MODEL</code>.</>,
+      ? <>One model plays all three agents, each with its own facts. Ask it anything.</>
+      : <>Needs <code>TEXT_MODEL_URL</code>, <code>TEXT_MODEL</code> and <code>TEXT_MODEL_KEY</code> when the server starts.</>,
   },
-  "voice-models": {
-    label: () => "GPT, Grok and Muse voice",
-    hint: (view) => <>
-      <b>New sessions with three public voice APIs.</b> They are not your ChatGPT, Grok or Meta AI assistants, and have none of their memory, tools or chats.{" "}
-      {view.brains.voiceModels ? "Each costs money while it is connected." : <>To use them, start the server with <code>OPENAI_API_KEY</code>, <code>XAI_API_KEY</code> and <code>MODEL_API_KEY</code>.</>} Not yet tested with real accounts.
-    </>,
+  scripts: {
+    label: () => "Recorded demo",
+    hint: () => <>No AI. It plays a fixed conversation about a slow checkout, and cannot answer other questions.</>,
   },
 };
 const REASONS: Record<Cut["reason"], string> = {
@@ -55,7 +61,10 @@ function App() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [view, setView] = useState<RoomView>();
   const [problem, setProblem] = useState("");
-  const [chosen, setSetup] = useState<DemoSetup>({ way: "realtime", medium: "text", brains: "scripts" });
+  const [picked, setSetup] = useState<Partial<DemoSetup>>({});
+  /** The best that this server can offer, unless the person picked something. */
+  const best: Brains = view?.brains.voiceModels ? "voice-models" : view?.brains.textModel ? "text-model" : "scripts";
+  const chosen: DemoSetup = { way: "realtime", medium: "sound", brains: best, ...picked };
   /** An App that opens later shows what runs already. */
   const setup: DemoSetup = view?.running ?? chosen;
   const [draft, setDraft] = useState("");
@@ -128,24 +137,34 @@ function App() {
     setAsk(undefined);
     say(ask);
   });
-  const scripted = view?.running?.brains === "scripts";
+  const running = view?.running;
+  const scripted = running?.brains === "scripts";
   const last = turns.at(-1);
-  const question = scripted && last?.done && last.from === state?.you ? last.key : undefined;
+  const question = running && last?.done && last.from === you ? last.key : undefined;
   useEffect(() => {
     setUnanswered(false);
     if (!question) return;
-    const timer = setTimeout(() => setUnanswered(true), 4_000 + (view?.running?.way === "wake" ? view.wakeMs : 0));
+    const timer = setTimeout(() => setUnanswered(true), (scripted ? 4_000 : 20_000) + (running?.way === "wake" ? view!.wakeMs : 0));
     return () => clearTimeout(timer);
   }, [question]);
 
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.parentElement?.scrollTo({ top: end.current.offsetTop }); }, [turns]);
   const speaking = useMemo(() => new Set(state?.speaking.map(({ from }) => from)), [state]);
-  const running = view?.running;
   const live = connection === "open" && state !== undefined;
 
   const available = setup.brains === "scripts" || (setup.brains === "text-model" ? Boolean(view?.brains.textModel) : view?.brains.voiceModels);
   const joining = Boolean(running) && agents.length < DEMO_AGENTS.length;
+  const speaker = state?.speaking.map(({ from }) => people[from]).find((who) => who?.kind === "agent");
+  const youSpeak = you !== undefined && speaking.has(you);
+  const started = Boolean(running) || agents.length > 0 || turns.length > 0;
+  const now = joining ? "The agents are joining…"
+    : youSpeak ? "Listening to you…"
+      : speaker ? `${speaker.name} is speaking. Cut in whenever you like.`
+        : state?.paused ? ""
+          : agents.length === 0 ? "The demo is over."
+            : turns.length === 0 ? "They are listening. Ask them something."
+              : question && !unanswered ? "The agents are thinking…" : "Your turn, if you want it.";
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -158,49 +177,51 @@ function App() {
       <header>
         <div>
           <h1>Agent roundtable</h1>
-          <p>Agents from different hosts talk to each other live. You can stop them or join in at any time.</p>
+          <p>Three agents each know one part of a problem. Ask a question, and they work it out by talking to each other. You can cut in at any time.</p>
         </div>
         <span className={`connection ${live ? "live" : ""}`} role="status"><i />{live ? "Connected" : "Waiting for your host"}</span>
       </header>
 
-      <section className="setup" aria-label="Demo">
-        <Choice label="Who answers" value={setup.brains} disabled={Boolean(running)}
-          options={(Object.keys(ANSWERS) as Brains[]).map((brains) => [brains, ANSWERS[brains].label(view)])}
-          onChange={(brains) => setSetup({ ...setup, brains, ...(brains === "voice-models" && { medium: "sound" as const, way: setup.way === "wake" ? "realtime" as const : setup.way }) })} />
-        <Choice label="Agents use" value={setup.medium} disabled={Boolean(running) || setup.way === "wake" || setup.brains === "voice-models"}
-          options={[["text", "Text"], ["sound", "Voice"]]} onChange={(medium) => setSetup({ ...setup, medium })} />
-        <Choice label="How words travel" value={setup.way} disabled={Boolean(running)}
-          options={(["wake", "events", "realtime"] as const).map((way) => [way, WAYS[way].label])}
-          onChange={(way) => setSetup({ ...setup, way, ...(way === "wake" && { medium: "text" as const, brains: setup.brains === "voice-models" ? "scripts" as const : setup.brains }) })} />
-        {running
-          ? <button onClick={() => send({ type: "roundtable:stop" })}><Square size={15} />End the demo</button>
-          : <button className="primary" disabled={!live || !available} onClick={() => { setAsk(setup.brains === "scripts" ? QUESTION : undefined); send({ type: "roundtable:start", setup: chosen }); }}>
-              <Play size={15} />{setup.brains === "scripts" ? "Start the script" : "Bring in three agents"}
-            </button>}
-        {view && <p className="hint">{ANSWERS[setup.brains].hint(view)}</p>}
-        {view && <p className="hint">{WAYS[setup.way].hint(view)}</p>}
-        {(problem || running?.error) && <p className="problem" role="alert">{problem || running?.error}</p>}
-      </section>
-
-      <div className="columns">
-        <section className="talk" aria-label="Conversation">
-          <ul className="people">
-            {state?.participants.map((participant) => (
-              <li key={participant.id} className={`${colour(participant.id)} ${speaking.has(participant.id) ? "speaking" : ""}`}>
-                <span className="face">{participant.kind === "agent" ? <Bot size={20} /> : participant.name.slice(0, 1)}</span>
-                <span><b>{participant.name}</b><small>{speaking.has(participant.id) ? "speaking" : participant.kind === "agent" ? "agent" : "person"}</small></span>
-                {participant.kind === "agent" && (
-                  <button className="quiet" aria-label={`Remove ${participant.name}`} title="Remove" onClick={() => send({ type: "roundtable:remove", id: participant.id })}><X size={14} /></button>
-                )}
-              </li>
-            ))}
+      {!running && (
+        <section className="start" aria-label="Start">
+          <ul className="cast">
+            {DEMO_AGENTS.map((name, i) => <li key={name} className={colour(i + 2)}><span className="face"><Bot size={20} /></span><span><b>{name}</b><small>{KNOWS[name]}</small></span></li>)}
           </ul>
+          <Choice label="Who plays the agents?" value={setup.brains}
+            options={(Object.keys(ANSWERS) as Brains[]).map((brains) => [brains, ANSWERS[brains].label(view)])}
+            onChange={(brains) => setSetup({ ...picked, brains, ...(brains === "voice-models" && { medium: "sound" as const, way: setup.way === "wake" ? "realtime" as const : setup.way }) })} />
+          {view && <p className="hint">{ANSWERS[setup.brains].hint(view)}</p>}
+          <div className="go">
+            <button className="primary" disabled={!live || !available} onClick={() => { setTurns([]); setAsk(setup.brains === "scripts" ? QUESTION : undefined); send({ type: "roundtable:start", setup }); }}>
+              <Play size={16} />{setup.brains === "scripts" ? "Play the demo" : "Start talking"}
+            </button>
+            <label><input type="checkbox" checked={setup.medium === "sound"} disabled={setup.way === "wake" || setup.brains === "voice-models"}
+              onChange={({ target }) => setSetup({ ...picked, medium: target.checked ? "sound" : "text" })} /><Volume2 size={15} />They speak aloud</label>
+          </div>
+        </section>
+      )}
+      {(problem || running?.error) && <p className="problem" role="alert">{problem || running?.error}</p>}
+
+      {started && (
+        <section className="talk" aria-label="Conversation">
+          <div className="top">
+            <ul className="people">
+              {state?.participants.map((participant) => (
+                <li key={participant.id} className={`${colour(participant.id)} ${speaking.has(participant.id) ? "speaking" : ""}`}>
+                  <span className="face">{participant.kind === "agent" ? <Bot size={18} /> : participant.name.slice(0, 1)}</span>
+                  <b>{participant.name}</b>
+                  {participant.kind === "agent" && !running && (
+                    <button className="quiet" aria-label={`Remove ${participant.name}`} title="Remove" onClick={() => send({ type: "roundtable:remove", id: participant.id })}><X size={14} /></button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {running && <button onClick={() => send({ type: "roundtable:stop" })}><Square size={14} />End</button>}
+          </div>
+          <p className="now" role="status">{now}</p>
           <div className="turns" aria-live="polite">
-            {turns.length === 0 && (
-              <p className="empty">{joining ? "The agents are joining…" : running && !scripted ? "They are listening. Ask them anything, typed or aloud." : "Nobody has spoken yet."}</p>
-            )}
             {turns.map((turn) => (
-              <article key={turn.key} className={`${colour(turn.from)} ${turn.done ? "" : "open"} ${turn.from === state?.you ? "mine" : ""}`}>
+              <article key={turn.key} className={`${colour(turn.from)} ${turn.done ? "" : "open"} ${turn.from === you ? "mine" : ""}`}>
                 <b>{people[turn.from]?.name ?? "Someone"}</b>
                 <p>
                   {turn.text || (turn.done && !turn.cut ? "(spoke, not written down)" : "")}
@@ -209,7 +230,12 @@ function App() {
                 </p>
               </article>
             ))}
-            {unanswered && question && <p className="empty">No answer. The scripts have no line for this. Choose a model under “Who answers” to ask your own questions.</p>}
+            {unanswered && question && <p className="empty">{scripted ? "The recorded demo has no answer to that. End it and pick a model to ask your own questions." : "Nobody answered. They may have nothing to add, so try another question."}</p>}
+            {running && !scripted && !joining && turns.length === 0 && (
+              <div className="examples">
+                {EXAMPLES.map((example) => <button key={example} onClick={() => say(example)}>{example}</button>)}
+              </div>
+            )}
             <div ref={end} />
           </div>
           {state?.paused && (
@@ -218,39 +244,43 @@ function App() {
               <button onClick={() => sendApp({ type: "conversation/pause", paused: false })}>Let them go on</button>
             </div>
           )}
-          <form onSubmit={submit}>
-            <button type="button" className="stop" disabled={!live || state.paused === "person"} onClick={() => sendApp({ type: "conversation/pause", paused: true })}><Hand size={15} />Stop agents</button>
-            <input aria-label="Say something" placeholder="Say something. It interrupts whoever speaks." value={draft} onChange={(event) => setDraft(event.target.value)} />
-            <button type="submit" disabled={!live || !draft.trim()}><Send size={15} />Say</button>
-          </form>
-          {view && (
-            <p className="hint">
-              <b>To speak,</b> turn on the microphone in your host. {view.hearing.words
-                ? "Your words are written down on this computer, so agents that only read can follow."
-                : `Your words are not written down here: ${view.hearing.problem} Only voice models can understand you, so type to the others.`}
-            </p>
-          )}
+          {agents.length > 0 && <>
+            <form onSubmit={submit}>
+              <input aria-label="Say something" placeholder="Type here, or just talk" value={draft} onChange={(event) => setDraft(event.target.value)} />
+              <button type="submit" className="primary" disabled={!live || !draft.trim()}><Send size={15} />Say</button>
+              <button type="button" className="stop" disabled={!live || state.paused === "person"} onClick={() => sendApp({ type: "conversation/pause", paused: true })}><Hand size={15} />Stop agents</button>
+            </form>
+            {view && <p className="hint">To talk, press “Send microphone” at the top of your host. {!view.hearing.words && `Only voice models will understand you: ${view.hearing.problem}`}</p>}
+          </>}
         </section>
+      )}
 
-        <aside>
+      <details className="advanced">
+        <summary>Advanced: compare connections, rules, invite your own agent</summary>
+        <div className="columns">
+          <section>
+            <h2>How the agents are connected</h2>
+            <Choice label="Change it before you start" value={setup.way} disabled={Boolean(running)}
+              options={(["wake", "events", "realtime"] as const).map((way) => [way, WAYS[way].label])}
+              onChange={(way) => setSetup({ ...picked, way, ...(way === "wake" ? { medium: "text" as const, brains: setup.brains === "voice-models" ? "scripts" as const : setup.brains } : { medium: "sound" as const }) })} />
+            {view && <p className="hint">{WAYS[setup.way].hint(view)}</p>}
+          </section>
           <section>
             <h2>Rules</h2>
             {state && <>
               <label><input type="checkbox" checked={state.rules.oneAtATime} onChange={({ target }) => send({ type: "roundtable:rules", oneAtATime: target.checked })} />One speaker at a time</label>
               <label><input type="checkbox" checked={state.rules.interruptions === "anyone"} onChange={({ target }) => send({ type: "roundtable:rules", interruptions: target.checked ? "anyone" : "people" })} />Agents may interrupt each other</label>
-              <p className="budget"><meter min={0} max={state.rules.agentTurns} value={state.agentTurnsLeft} />{state.agentTurnsLeft} of {state.rules.agentTurns} turns left without you</p>
+              <p className="hint">They stop after {state.rules.agentTurns} turns without you. {state.agentTurnsLeft} left.</p>
             </>}
           </section>
           <Invite invitations={view?.invitations ?? []} disabled={!live} onInvite={(name) => send({ type: "roundtable:invite", name })} />
-        </aside>
-      </div>
-
-      {Boolean(view?.runs.length) && <Runs runs={view!.runs} />}
-
-      <footer>
-        <button onClick={() => void runCspExfilTest()}><ShieldCheck size={15} />Test CSP (connect-src 'none')</button>
-        {lastCspTest && <span role="status">{lastCspTest.blocked ? "Blocked: this App cannot open connections of its own." : lastCspTest.detail}</span>}
-      </footer>
+        </div>
+        {Boolean(view?.runs.length) && <Runs runs={view!.runs} />}
+        <footer>
+          <button onClick={() => void runCspExfilTest()}><ShieldCheck size={15} />Test CSP (connect-src 'none')</button>
+          {lastCspTest && <span role="status">{lastCspTest.blocked ? "Blocked: this App cannot open connections of its own." : lastCspTest.detail}</span>}
+        </footer>
+      </details>
     </main>
   );
 }

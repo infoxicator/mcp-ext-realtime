@@ -43,8 +43,8 @@ export class ScriptedBrain implements Brain {
 
   constructor(script: Script, private readonly sound: boolean) { this.script = ScriptSchema.parse(script); }
 
-  async start(seat: Seat) {
-    this.seat = seat;
+  async start(seat: Seat) { this.seat = seat; }
+  async prepare() {
     if (this.sound) {
       await Promise.all(this.script.lines.map(async (line) => {
         this.voices.set(line, await speak(line.say, this.script.voice).catch(() => beeps(line.say, this.script.pitch)));

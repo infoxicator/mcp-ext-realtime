@@ -18,6 +18,7 @@ export class WakingBrain implements Brain {
     this.label = `${brain.label}, woken by each message (${wakeMs / 1000} s simulated)`;
   }
 
+  async prepare() { await this.brain.prepare?.(); }
   async start(seat: Seat) {
     this.seat = seat;
     const self = this;

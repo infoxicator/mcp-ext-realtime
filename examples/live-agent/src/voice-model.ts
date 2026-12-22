@@ -2,7 +2,6 @@ import {
   CONVERSATION_RULES, EARLY_RULES, ENDS, SOUND_RATE, attributed, described, type Cut, type SoundFrame, type TurnEnd,
 } from "@mcp-realtime/conversation-profile";
 import WebSocket from "ws";
-import type { Seat } from "./brain.js";
 import { LiveBrain, type LiveOptions, type Turn } from "./live-brain.js";
 import { Ear, Player } from "./sound.js";
 
@@ -147,8 +146,7 @@ export class VoiceModelBrain extends LiveBrain {
     }, api.silence);
   }
 
-  override async start(seat: Seat) {
-    await super.start(seat);
+  async prepare() {
     const { api, key } = this.options;
     const model = this.options.model ?? api.model;
     const base = this.options.url ?? api.url;

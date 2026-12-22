@@ -1,5 +1,4 @@
 import { CONVERSATION_RULES, EARLY_RULES, SOUND_RATE, attributed, type Cut, type TurnEnd } from "@mcp-realtime/conversation-profile";
-import type { Seat } from "./brain.js";
 import { LiveBrain, type LiveOptions, type Turn } from "./live-brain.js";
 import { Player } from "./sound.js";
 
@@ -114,9 +113,8 @@ export class TextModelBrain extends LiveBrain {
     if (heard) this.history.push({ role: "assistant", content: `${heard} [you were stopped here: ${reason}]` });
   }
 
-  override async start(seat: Seat) {
+  async prepare() {
     if (this.options.speak) await this.options.speak("Ready.").then((pcm) => { if (pcm.length < SOUND_RATE / 20) throw new Error("The voice makes no sound."); });
-    await super.start(seat);
   }
   override stop(): void { super.stop(); this.request?.abort(); this.player.clear(); }
 }

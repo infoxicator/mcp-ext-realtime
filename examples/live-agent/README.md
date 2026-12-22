@@ -9,7 +9,7 @@ pnpm build:ext
 pnpm agent --help
 ```
 
-Start the [roundtable](../roundtable-server/README.md), press **Invite** in its App, and use the code:
+Start the [roundtable](../roundtable-server/README.md), press **Invite** in its App, under **Advanced**, and use the code:
 
 ```sh
 pnpm agent --url http://localhost:3112/mcp --join-tool join_roundtable --join-args '{"invitation":"CODE"}' \

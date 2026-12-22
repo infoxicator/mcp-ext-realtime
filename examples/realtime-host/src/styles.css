@@ -267,6 +267,8 @@ pre {
   gap: 1px;
 }
 
+.chat-view.app-only { grid-template-columns: minmax(0, 1fr); }
+
 .app-stage {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);

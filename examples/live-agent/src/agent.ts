@@ -20,7 +20,18 @@ export interface AgentOptions {
 
 /** Puts an agent in a conversation. It knows the agreement for conversations, and nothing about the server. */
 export async function startAgent(options: AgentOptions) {
-  const { url, token, join, over, brain, log = () => {} } = options;
+  try {
+    await options.brain.prepare?.();
+    return await join(options);
+  } catch (error) {
+    // A session with a model may be open, and cost money.
+    options.brain.stop();
+    throw error;
+  }
+}
+
+async function join(options: AgentOptions) {
+  const { url, token, join: where, over, brain, log = () => {} } = options;
   const events = new EventsClientExtension();
   const client = new Client({ name: "live-agent", version: "0.1.0" }, {
     versionNegotiation: { mode: "auto" }, extensions: [createRealtimeClientExtension(), events],
@@ -29,13 +40,13 @@ export async function startAgent(options: AgentOptions) {
 
   const open = await findConversation();
   async function findConversation(): Promise<OpenLink> {
-    let reference = "source" in join ? { sourceId: join.source, params: join.params } : undefined;
-    if ("tool" in join) {
-      const result = await client.callTool({ name: join.tool, arguments: join.args ?? {} });
-      if (result.isError) throw new Error(`${join.tool}: ${JSON.stringify(result.content)}`);
+    let reference = "source" in where ? { sourceId: where.source, params: where.params } : undefined;
+    if ("tool" in where) {
+      const result = await client.callTool({ name: where.tool, arguments: where.args ?? {} });
+      if (result.isError) throw new Error(`${where.tool}: ${JSON.stringify(result.content)}`);
       if (over === "events") {
         const byEvents = byEventsReference(result);
-        if (!byEvents) throw new Error(`${join.tool} does not say how to take part with tools and Events.`);
+        if (!byEvents) throw new Error(`${where.tool} does not say how to take part with tools and Events.`);
         return overEvents(client, events, byEvents);
       }
       reference = getRealtimeReference(result) as typeof reference;

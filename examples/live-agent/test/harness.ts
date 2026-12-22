@@ -30,6 +30,7 @@ export async function talk(t: TestContext, options: ConversationOptions = {}) {
       onStopped: (...args) => pass(() => brain.onStopped?.(...args)), onState: (...args) => pass(() => brain.onState?.(...args)),
       onSound: (...args) => pass(() => brain.onSound?.(...args)),
     });
+    await brain.prepare?.();
     await brain.start(member);
     ready = true;
     early.forEach((work) => work());

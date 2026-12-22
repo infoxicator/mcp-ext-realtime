@@ -91,6 +91,8 @@ export function App() {
   const feedsOpen = openPopover === "feeds";
   const modelPickerOpen = openPopover === "model";
   const [stageCollapsed, setStageCollapsed] = useState(false);
+  /** Opened from a link to one App. The chat is out of the way until the person wants it. */
+  const [appOnly, setAppOnly] = useState(() => new URLSearchParams(location.search).has("open"));
   const [inspectorError, setInspectorError] = useState<string | null>(null);
   const [toolResult, setToolResult] = useState<ToolResult | null>(null);
   const feedsButtonRef = useRef<HTMLButtonElement>(null);
@@ -111,7 +113,7 @@ export function App() {
   const [consent, setConsent] = useState<{ request: ConsentRequest; answer: (agreed: boolean) => void } | null>(null);
   const [observation, setObservation] = useState<{ from: ModelState; content: ObservationContent[] } | null>(null);
   const [appDataFrom, setAppDataFrom] = useState<RealtimeConnection | null>(null);
-  const [sharing, setSharing] = useState(true);
+  const [sharing, setSharing] = useState(!appOnly);
   const [soundOn, setSoundOn] = useState(true);
   const [sourceStats, setSourceStats] = useState({ messagesIn: 0, messagesOut: 0 });
   const [activeApp, setActiveApp] = useState<ActiveApp | null>(null);
@@ -177,6 +179,9 @@ export function App() {
     setModelFeed((prev) => [...prev, { id: crypto.randomUUID(), timestamp: Date.now(), role: "system", provider: "mock-astra", text }]);
   }, []);
 
+  // Without the chat, no model runs here, so none gets anything until the person shows the chat and allows it.
+  const appOnlyRef = useRef(appOnly);
+  appOnlyRef.current = appOnly;
   const modelBridgeRef = useRef<LiveModelBridge | null>(null);
   const sourcesRef = useRef<SourceController | null>(null);
   if (!sourcesRef.current) {
@@ -190,7 +195,7 @@ export function App() {
         signal.addEventListener("abort", onAbort, { once: true });
         setConsent({ request, answer: (agreed) => {
           finish();
-          if (agreed && request.kind === "connect") setSharing(true);
+          if (agreed && request.kind === "connect") setSharing(!appOnlyRef.current);
           resolve(agreed);
         } });
       }),
@@ -546,6 +551,19 @@ export function App() {
     [appendWireLog, handleToolResult],
   );
 
+  // `?open=<tool>` shows the App of one tool. A link can come from anywhere, so this runs only tools that change nothing.
+  const linkOpened = useRef(false);
+  useEffect(() => {
+    const name = new URLSearchParams(location.search).get("open");
+    if (!name || linkOpened.current || !servers.length) return;
+    linkOpened.current = true;
+    const found = servers.flatMap((server) => server.tools.map((tool) => ({ server, tool })))
+      .find(({ tool }) => tool.name === name && tool.annotations?.readOnlyHint && findUiUriForTool(tool));
+    if (found) return void handleCallTool(found.server, name);
+    setAppOnly(false);
+    showNotice(new Error(`No connected server has an App to open with “${name}”.`));
+  }, [servers, handleCallTool, showNotice]);
+
   const handlePromptSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = promptInput.trim();
@@ -736,16 +754,16 @@ export function App() {
         </div>
       </header>
 
-      <LiveBar state={live} receiving={receiving} sharedWithModel={sharedWithModel} sharing={sharing}
+      <LiveBar state={live} receiving={receiving} sharedWithModel={sharedWithModel} sharing={sharing} modelInUse={!appOnly}
         hasAudio={Boolean(activeAudioStream)} soundOn={soundOn}
         onSharingChange={setSharing} onSoundChange={setSoundOn}
         onStopMicrophone={() => sourcesRef.current?.stopMicrophone()} onReopen={handleReopen} onClose={handleDisconnect}
         onConnect={() => { if (live.status === "open") void openSource(live.server, live.source).catch(showNotice); }} />
       {activeAudioStream && <audio ref={bindAudio} autoPlay muted={!soundOn} />}
-      {consent && <ConsentDialog key={consent.request.kind} request={consent.request} onAnswer={consent.answer} />}
+      {consent && <ConsentDialog key={consent.request.kind} request={consent.request} modelInUse={!appOnly} onAnswer={consent.answer} />}
 
       <main className="host-main">
-        <section id="chat-view" aria-label="Chat" className={`chat-view ${stageVisible ? "split-view" : ""} ${view === "compare" ? "compare-layout" : ""}`} hidden={view === "mcp-client"}>
+        <section id="chat-view" aria-label="Chat" className={`chat-view ${appOnly && stageAvailable ? "app-only" : stageVisible ? "split-view" : ""} ${view === "compare" ? "compare-layout" : ""}`} hidden={view === "mcp-client"}>
           {/* Keep the same iframe node attached across view and stage visibility changes. */}
           <section id="app-stage" className="app-stage" aria-label="App stage" hidden={!stageVisible}>
             <div className="stage-toolbar">
@@ -758,6 +776,7 @@ export function App() {
                   <code>{connectPolicy}</code>
                 </details>
               )}
+              {appOnly && <button type="button" className="button quiet" onClick={() => setAppOnly(false)}>Show chat</button>}
               <button type="button" className="button icon-button quiet" aria-label="Close app and source" title="Close app and source" onClick={handleCloseStage}>
                 <X size={15} aria-hidden="true" />
               </button>
@@ -780,7 +799,7 @@ export function App() {
             </div>
           </section>
 
-          <section className="chat-column" aria-label="Conversation" hidden={view !== "chat"}>
+          <section className="chat-column" aria-label="Conversation" hidden={view !== "chat" || (appOnly && stageAvailable)}>
             {stageAvailable && (
               <div className="chat-toolbar">
                 <button type="button" className="button quiet stage-toggle" aria-controls="app-stage"

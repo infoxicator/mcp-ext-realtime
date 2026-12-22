@@ -4,6 +4,8 @@ import type { Member, MemberEvents } from "@mcp-realtime/conversation-profile";
 export interface Brain extends MemberEvents {
   /** What answers here. Shown in the log, so that nobody takes a script for a model. */
   readonly label: string;
+  /** What takes a while, such as connecting to a model. The agent joins only after it, so that nobody waits for an answer. */
+  prepare?(): Promise<void>;
   start(seat: Seat): Promise<void>;
   stop(): void;
 }

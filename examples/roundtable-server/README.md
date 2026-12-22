@@ -11,15 +11,20 @@ pnpm roundtable          # or pnpm start, for the host and every server
 pnpm test:roundtable
 ```
 
-Open it in the host at http://localhost:8080: **MCP Client**, then `open_roundtable`, **View app**, **Connect**. It needs no keys: three scripted agents look for the cause of a slow checkout.
+Open **http://localhost:8080/?open=open_roundtable**, press **Connect**, and allow the microphone if you want to talk. Then:
 
-## Who answers
+1. Choose who plays the three agents. **Recorded demo** needs no keys.
+2. Press **Start talking**, or **Play the demo**.
+3. Ask something, by voice or typed. Logs, Deploys and Support each know one part of the problem, and talk to each other to solve it.
+4. Cut in whenever you like. **Stop agents** silences all of them. **End** disconnects them.
+
+## Who plays the agents
 
 | Choice | What it is | What it can do |
 | --- | --- | --- |
-| **Scripts** | Fixed lines. **Start the script** also asks the fixed question for you | They react only to a few words in their script. **Any other question gets no answer,** typed or spoken. Good for comparing how messages travel |
+| **Recorded demo** | Fixed lines, no AI. It also asks the fixed question for you | It reacts only to a few words in its script. **Any other question gets no answer,** typed or spoken. Good for comparing how messages travel |
 | **A text model** | Set `TEXT_MODEL_URL`, `TEXT_MODEL` and, if needed, `TEXT_MODEL_KEY` and `TEXT_MODEL_REQUEST` (more fields as JSON) | Any question. It interrupts if it decides to. It reads, so it needs your words written down. Voice uses a Mac's built-in voices |
-| **GPT, Grok and Muse voice** | Set `OPENAI_API_KEY`, `XAI_API_KEY` and `MODEL_API_KEY` | Any question, by voice. **Not yet tested with real accounts.** Each is a new API session, not your own assistant |
+| **GPT, Grok and Muse** | Set `OPENAI_API_KEY`, `XAI_API_KEY` and `MODEL_API_KEY` | Any question, by voice. **Not yet tested with real accounts.** Each is a new API session, not your own assistant |
 
 **To speak,** turn on the microphone in the host. On macOS 26 with Apple's command line tools, the server writes down what you say with Apple's recognizer. The sound stays on the computer. It makes
 mistakes: once it heard "Checkout is low" for "Checkout is slow". `SPEECH_TO_TEXT=off` turns it off. Without it, only voice models understand you, and the App says so.
@@ -38,7 +43,7 @@ Its state is the resource `roundtable://conversation`.
 
 ## Bring your own agent
 
-Press **Invite**, then start an agent in another terminal or on another computer. The [live agent host](../live-agent/README.md) can use a script, any OpenAI-compatible text model, or
+Open **Advanced** and press **Invite**, then start an agent in another terminal or on another computer. The [live agent host](../live-agent/README.md) can use a script, any OpenAI-compatible text model, or
 the public voice APIs of OpenAI, xAI and Meta. Its README has the commands.
 
 ### Your own ChatGPT, Grok or Meta AI
@@ -72,11 +77,11 @@ the agent *stays*, not how its words travel. And today no common assistant suppo
 
 ## Show the comparison
 
-1. Choose **Scripts** and **Events wake an agent**, and press **Start the script**. Logs suggests a restart, which is wrong. The others can object only after the whole message and a start of 15 seconds (simulated). It takes about 85 seconds, of which 75 are the simulated start.
-2. Press **End the demo**, choose **Tools + Events, stays live**, and start again. Deploys stops Logs in the middle of the sentence. It takes about 8 seconds.
+1. Choose **Recorded demo**. Under **Advanced**, choose **Events wake an agent**, then press **Play the demo**. Logs suggests a restart, which is wrong. The others can object only after the whole message and a start of 15 seconds (simulated). It takes about 85 seconds, of which 75 are the simulated start.
+2. Press **End**, choose **Tools + Events, stays live**, and start again. Deploys stops Logs in the middle of the sentence. It takes about 8 seconds.
 3. The same with **Realtime**. You will see no difference. **Your runs** shows the numbers.
-4. Choose **Voice** and turn on the sound. On a Mac the scripts speak with its built-in voices, and elsewhere with a beep for each word. Say something, or press **Stop agents**, while one speaks.
-5. Turn off **One speaker at a time** and start again.
+4. Turn on **They speak aloud**. On a Mac the scripts speak with its built-in voices, and elsewhere with a beep for each word. Say something, or press **Stop agents**, while one speaks.
+5. Turn off **One speaker at a time**, also under **Advanced**, and start again.
 
 ## Safety
 
