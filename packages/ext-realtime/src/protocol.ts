@@ -226,4 +226,10 @@ export const DEFAULT_DEMO_SERVERS = [
     port: 3110,
     url: "http://localhost:3110/mcp",
   },
+  {
+    id: "live-audio-server",
+    title: "Live Audio, Both Directions (WebRTC)",
+    port: 3111,
+    url: "http://localhost:3111/mcp",
+  },
 ] as const;
