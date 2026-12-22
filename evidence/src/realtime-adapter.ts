@@ -52,8 +52,17 @@ export interface AudioSource {
   listen: (send: (text: string) => void) => (opus: Buffer) => void;
 }
 
-function sender(connection: RealtimeServerConnection, send: Send = "observation") {
-  return (text: string) => (send === "app" ? connection.sendApp(text) : connection.publishObservation([{ type: "text", text }]));
+/**
+ * Live state as the package wants it: described when asked, with a call when it changes. The package also offers it as a
+ * subscribed resource. No test here uses that: the subscriptions we compare with are our own, so they do not depend on it.
+ */
+function liveState(registry: RealtimeRegistry, id: string) {
+  let latest: string | undefined;
+  return {
+    source: { stateResource: `realtime-state://${id}` },
+    describeState: () => (latest === undefined ? [] : [{ type: "text" as const, text: latest }]),
+    change: (text: string) => { latest = text; registry.stateChanged(id); },
+  };
 }
 
 /** Gives the text of observations, or of a source that sends its state as application data. */
@@ -69,12 +78,19 @@ export async function startRealtimeServer(sources: {
   const stops = new WeakMap<RealtimeServerConnection, () => void>();
   const onClose = (connection: RealtimeServerConnection) => stops.get(connection)?.();
 
+  const stopStates: Array<() => void> = [];
+
   for (const source of sources.state ?? []) {
-    registry.registerSource({ id: source.id, title: source.title, profiles: ["websocket"], data: ["observations", "app"] }, {
-      onConnect: (connection) => { stops.set(connection, source.observe(sender(connection, source.send))); },
+    const state = source.send === "app" ? undefined : liveState(registry, source.id);
+    registry.registerSource({
+      id: source.id, title: source.title, profiles: ["websocket"], data: state ? ["observations", "app"] : ["app"], ...state?.source,
+    }, {
+      ...(state && { describeState: state.describeState }),
+      onConnect: (connection) => { if (!state) stops.set(connection, source.observe((text) => connection.sendApp(text))); },
       onApp: (_connection, payload) => source.onInput?.(payload),
       onClose,
     });
+    if (state) stopStates.push(source.observe(state.change));
   }
 
   for (const source of sources.video ?? []) {
@@ -97,12 +113,14 @@ export async function startRealtimeServer(sources: {
   }
 
   for (const source of sources.audio ?? []) {
+    const state = source.send === "app" ? undefined : liveState(registry, source.id);
     registry.registerSource({
-      id: source.id, title: source.title, profiles: ["webrtc"], data: ["observations", "app"],
+      id: source.id, title: source.title, profiles: ["webrtc"], data: state ? ["observations", "app"] : ["app"], ...state?.source,
       media: [{ kind: "audio", direction: "host-to-server" }],
     }, {
+      ...(state && { describeState: state.describeState }),
       onPeer: (connection, peer) => {
-        const hear = source.listen(sender(connection, source.send));
+        const hear = source.listen(state ? state.change : (text) => connection.sendApp(text));
         peer.onTrack.subscribe((track) => track.onReceiveRtp.subscribe((rtp) => hear(rtp.payload)));
       },
     });
@@ -119,7 +137,7 @@ export async function startRealtimeServer(sources: {
   }).finally(() => { console.log = log; });
   return {
     port: (running.httpServer.address() as AddressInfo).port,
-    close: async () => { running.httpServer.closeAllConnections(); await running.close(); },
+    close: async () => { for (const stop of stopStates) stop(); running.httpServer.closeAllConnections(); await running.close(); },
   };
 }
 
