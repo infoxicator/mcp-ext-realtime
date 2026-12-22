@@ -19,7 +19,10 @@ Because the NASA, Tokyo Traffic, and Watering Hole servers stream live VP8 video
 | `WEBRTC_FORCE_TURN_TCP` | Set `1` on platforms that block outbound UDP (requires a TURN-over-TCP/TLS server in `WEBRTC_ICE_SERVERS`). |
 | `MCP_LEGACY_MODE` | `stateless` (default) or `reject` (strict `2026-07-28` stateless only). |
 | `MCP_BEARER_TOKEN` | Optional static Bearer token required on `/mcp`. |
+| `VIDEO_FEED_YOUTUBE` | Set `0` to skip looking up live streams on YouTube and show recorded footage. |
 | `NASA_STREAM_URL` / `TOKYO_STREAM_URL` / `WATERING_HOLE_STREAM_URL` | Optional direct HLS/RTSP live stream URL override (otherwise `yt-dlp` resolves YouTube Live automatically). |
+
+Without authentication, everyone who connects is the same caller and shares the notes they save.
 
 ## Option 1: Any VPS / Docker Host (Fastest Direct WebRTC)
 

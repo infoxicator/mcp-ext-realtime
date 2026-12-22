@@ -5,7 +5,7 @@ Build the killer **WebRTC Remote Security Cam MCP Server + Sandboxed MCP App** f
 ## Read First
 - `docs/DEMO_CONTRACT.md`
 - `packages/ext-realtime/src/server.ts`, `packages/ext-realtime/src/protocol.ts`, `packages/ext-realtime/src/react.ts`
-- `examples/realtime-host/src/model-bridge.ts` (match exact DataChannel events: `scene:state`, `ptz:move`, `camera:spotlight`, `camera:flag`)
+- `examples/realtime-host/src/model-bridge.ts` (match exact DataChannel events: `scene:state`, `ptz:move`, `camera:spotlight`)
 
 ## Isolation Rules
 - **Only create/edit files inside `examples/security-cam-server/`**.
@@ -15,18 +15,19 @@ Build the killer **WebRTC Remote Security Cam MCP Server + Sandboxed MCP App** f
 1. Use official `McpServer` (`@modelcontextprotocol/server`) with `{ extensions: [registry.createServerExtension()] }`, `registerAppTool` / `registerAppResource` (`@modelcontextprotocol/ext-apps/server`), and `startRealtimeMcpServer({ name: "security-cam-server", port: Number(process.env.PORT ?? 3101), ... })`.
 2. Tools:
    - `list_cameras`: returns available camera feeds (`front-driveway`, `back-patio`).
-   - `connect_camera_feed`: bound to `_meta.ui.resourceUri = "ui://security-cam/mcp-app.html"`, returns camera descriptor + hint to open WebRTC source `security-cam-feed`.
-3. Source `security-cam-feed`:
-   - `profiles: ["webrtc"]`, `media: [{ kind: "video", direction: "server-to-host" }]`, `data: ["app"]`.
+   - `connect_camera_feed`: bound to `_meta.ui.resourceUri = "ui://security-cam/mcp-app.html"`, returns the camera's state and a realtime reference to its source.
+   - `move_camera`, `set_camera_spotlight`, `flag_camera_event`: the model's actions. The result says whether each took effect.
+   - `get_camera_snapshot`: one picture, for hosts without the extension.
+3. One source for each camera, `security-cam-front-driveway` and `security-cam-back-patio`:
+   - `profiles: ["webrtc"]`, `media: [{ kind: "video", direction: "server-to-host" }]`, `data: ["observations", "app"]`, and a `stateResource` with the same state as the observations.
    - Real WebRTC via `werift` (`RTCPeerConnection`) + `ffmpeg` streaming VP8 RTP packets over a local ephemeral UDP port into `werift`'s video track.
    - Default `SOURCE=sim`: crisp 640x360 @ 20-24fps dynamic synthetic security-cam video via `ffmpeg` (check filter availability or use `testsrc2` / `color` + moving overlay safely so it never crashes if `drawtext`/freetype is unavailable).
    - Optional `SOURCE=webcam` (macOS `avfoundation`), `SOURCE=screen`, and `SOURCE=rtsp://...`.
    - WebRTC DataChannel (`mcp-realtime`):
      - Periodically (~1s) and on state changes, broadcast `{ type: "scene:state", cameraId, cameraName, source, ptz: { pan, tilt, zoom }, spotlight, anomaly, objects, timestamp }`.
-     - Handle inbound commands from both Human iframe and Model Bridge:
+     - Handle the user's input. An `actor` in it is ignored:
        - `ptz:move` (`direction`: `left | right | up | down | zoom_in | zoom_out | reset`)
        - `camera:spotlight` (`enabled: boolean`)
-       - `camera:flag` (`actor`, `reason`)
        - `scene:inject_event` (`event`: `"person_at_door" | "delivery_van" | "package_left" | "motion_alert" | "clear"`)
    - Cleanly terminate `ffmpeg` child processes, UDP sockets, and `RTCPeerConnection` on `onClose` or process shutdown.
 

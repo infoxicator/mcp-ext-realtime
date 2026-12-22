@@ -18,20 +18,31 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 ```text
 .
 ├── packages/
-│   └── ext-realtime/            # Experimental `io.modelcontextprotocol/realtime` SDK (server, client, app-bridge, react)
+│   ├── ext-realtime/            # Experimental `io.modelcontextprotocol/realtime` SDK (server, client, app-bridge, react)
+│   ├── video-feed/              # Shared by the three public video servers
+│   └── testing/                 # A host without a UI, for the media servers' tests
 ├── examples/
 │   ├── run-all.ts               # One-command dev runner for realtime-host + all implemented demo servers
 │   ├── realtime-host/           # Dual-origin Host Playground (:8080 host + :8081 connect-src 'none' sandbox)
 │   ├── headless-cli/            # Zero-UI CLI proving UI-independent source usage
-│   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — "Connect to my security cam feed and tell me what you see"
+│   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — a camera that a person and a model both aim
 │   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Human-Agent live whiteboard (no updateModelContext round-trip)
 │   ├── live-ops-server/         # Demo 3 (:3103, WebSocket) — Live PTY, telemetry and allowlisted jobs
-│   ├── browser-kvm-server/      # Live remote browser (:3108, WebRTC) — VP8 video with human/agent control
+│   ├── nasa-video-server/       # NASA archive footage and the ISS position (:3104, WebRTC)
+│   ├── tokyo-traffic-server/    # Tokyo street cameras, one live, two recorded (:3105, WebRTC)
+│   ├── watering-hole-server/    # Wildlife cameras, one live, two recorded (:3106, WebRTC)
+│   ├── browser-kvm-server/      # Main example (:3108, WebRTC) — a browser that a person and a model share
+│   ├── live-audio-server/       # Live audio (:3111, WebRTC) — a motor to listen to, and the user's microphone
 │   ├── disco-synth-server/      # Disco Studio (:3109, WebSocket) — Voice-driven synth jam on a server-owned musical clock
 │   └── live-doc-server/         # Live document and code co-editor (:3110, WebSocket)
 └── docs/
     └── DEMO_CONTRACT.md         # Shared contract for all 3 demo servers
 ```
+
+Each media server has a README with how to try it, and the case for and against using a live connection:
+[shared browser](examples/browser-kvm-server/README.md), [security camera](examples/security-cam-server/README.md),
+[live audio](examples/live-audio-server/README.md), [Tokyo traffic](examples/tokyo-traffic-server/README.md),
+[watering hole](examples/watering-hole-server/README.md) and [NASA video](examples/nasa-video-server/README.md).
 
 The extension is described in [proposals/realtime/proposal.md](proposals/realtime/proposal.md), and what the code implements in [proposals/realtime/contract.md](proposals/realtime/contract.md). `pnpm test:ext` checks the package against it.
 
@@ -60,8 +71,11 @@ Run just the demo with `pnpm build:ext && pnpm live-doc`. After building the ext
 
 ### Headless CLI Check (WebSocket + WebRTC)
 ```bash
-# Demo 1 (WebRTC VP8 video + DataChannel PTZ/flag commands, zero browser UI):
-pnpm cli --url http://localhost:3101/mcp --send '{"type":"ptz:move","direction":"left","actor":"model"}' --duration 4
+# Demo 1 (WebRTC VP8 video, and the user's input on the data channel, zero browser UI):
+pnpm cli --url http://localhost:3101/mcp --source security-cam-front-driveway --send '{"type":"ptz:move","direction":"left"}' --duration 4
+
+# Live audio (Opus from the server):
+pnpm cli --url http://localhost:3111/mcp --source motor-sound --duration 4
 
 # Demo 2 (WebSocket shared whiteboard room — pure server, agent ops from client/host):
 pnpm cli --url http://localhost:3102/mcp --source collab-canvas --send '{"type":"cursor:move","actor":"agent","x":420,"y":180}' --duration 3
@@ -93,13 +107,11 @@ The server owns the transport, four-bar progression, stems, effects and transiti
 - `disco_get_state` and `disco_apply_patch` read and change the same groove without opening a source.
 - `pnpm test:disco` runs the unit and integration tests. `pnpm smoke:disco` drives a real server process over WebSocket on port 13109 (run `pnpm build:demos` first).
 
-### Live Remote Browser
+### Shared Browser
 
-`pnpm start` includes the browser server on port 3108. In the host, select **Live Remote Browser** and open the `browser-kvm` source. The session starts on an offline room-booking page. With Chrome or Chromium installed, the URL bar also accepts public HTTP and HTTPS pages. FFmpeg with libvpx encodes video at 12 fps. If Chrome is absent, the offline renderer still supports the local booking form.
-
-The feed shows one tab, so links and scripts that open a new tab continue in the same view. If the host tab closes or a client crashes, the server ends that session's Chrome and FFmpeg within about 10 seconds.
-
-The toolbar sets Human, Shared, or Agent control. Clicking inside the viewport while the agent is in control hands input back to the human. The model can view the feed throughout the handoff and can request control over the data channel.
+A person and a model use one browser. The model acts through tools, the person can take over and hand back, and the model learns what changed.
+The [README](examples/browser-kvm-server/README.md) has the sign-in story to try. The feed shows one tab, so links that open a new tab continue in
+the same view.
 
 ```bash
 pnpm cli --url http://localhost:3108/mcp --source browser-kvm
@@ -107,4 +119,6 @@ pnpm --filter @mcp-realtime/browser-kvm-server test
 pnpm --filter @mcp-realtime/browser-kvm-server test:smoke
 ```
 
-The CLI accepts one JSON command per line, for example `{"type":"browser:type","target":"Name","text":"Ada","actor":"agent"}` or `{"type":"browser:click","x":0.16,"y":0.47}`. `target` is the visible name of a control. Typing fails with a list of fields when nothing is focused. The smoke test uses port 13108 and requires Chrome or Chromium, FFmpeg, and a Unix-like host. Set `BROWSER_KVM_CHROME` or `BROWSER_KVM_FFMPEG` to choose an executable explicitly. The MCP server binds to loopback by default. For a remote deployment, set `BROWSER_KVM_HOST=0.0.0.0` and use the shared server's `MCP_BEARER_TOKEN` to restrict access.
+The CLI stands in for the user, and accepts one JSON command per line, for example `{"type":"browser:type","target":"Name","text":"Ada"}` or
+`{"type":"browser:click","x":0.16,"y":0.47}`. `target` is the visible name of a control. The smoke test uses port 13108 and requires Chrome or
+Chromium, FFmpeg, and a Unix-like host.
