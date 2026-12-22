@@ -78,9 +78,9 @@ the agent *stays*, not how its words travel. And today no common assistant suppo
 ## Show the comparison
 
 1. Choose **Recorded demo**. Under **Advanced**, choose **Events wake an agent**, then press **Play the demo**. Logs suggests a restart, which is wrong. The others can object only after the whole message and a start of 15 seconds (simulated). It takes about 85 seconds, of which 75 are the simulated start.
-2. Press **End**, choose **Tools + Events, stays live**, and start again. Deploys stops Logs in the middle of the sentence. It takes about 8 seconds.
+2. Press **End**, choose **Tools + Events, stays live**, turn off **They speak aloud**, and start again. Deploys stops Logs in the middle of the sentence. It takes about 8 seconds.
 3. The same with **Realtime**. You will see no difference. **Your runs** shows the numbers.
-4. Turn on **They speak aloud**. On a Mac the scripts speak with its built-in voices, and elsewhere with a beep for each word. Say something, or press **Stop agents**, while one speaks.
+4. Turn on **They speak aloud** again. It takes about 38 seconds, because speech is slower. On a Mac the scripts speak with its built-in voices, and elsewhere with a beep for each word. Say something, or press **Stop agents**, while one speaks.
 5. Turn off **One speaker at a time**, also under **Advanced**, and start again.
 
 ## Safety
