@@ -308,7 +308,8 @@ export class RealtimeRegistry {
     connection.connected();
   }
 
-  private callerId(authInfo: AuthInfo | undefined): string {
+  /** The caller of a request, for tools that act on the same state as a connection. */
+  callerId(authInfo: AuthInfo | undefined): string {
     const id = this.identifyCaller ? this.identifyCaller(authInfo) : authInfo ? undefined : "anonymous";
     if (!id) throw new Error("Cannot tell which account sent this request. Check the registry's identifyCaller.");
     return id;
