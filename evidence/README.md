@@ -7,12 +7,18 @@ It is meant to support a discussion, not to settle it. Each task says what we me
 we are, what it does not show, and which result would change our mind. **One author wrote every option, so please add
 your own** ([how](#add-your-own-option)). The questions are in [discussion.md](../proposals/realtime/discussion.md).
 
+**These tests measure delivery: how fast, how reliably and at what cost.** They do not show what a model does better or worse with a
+live source, and they cover only one kind of live data without media: a short text description of the current state, at most about twice a second.
+They say little about terminal output, drawing, editing, raw telemetry or a shared clock. An earlier version of the proposal used them to
+limit its scope to audio and video, which [went too far](../proposals/realtime/decisions.md#why-we-widened-the-scope-again). The
+[next experiments](../proposals/realtime/proposal.md#what-to-try-next) should measure outcomes.
+
 ## At a glance
 
 | Task | What we found | What it suggests | Confidence |
 | --- | --- | --- | --- |
 | [1. Watching](#1-watching) | At the same image rate, tools and realtime miss the same things. | Pictures at the rate live models take today do not need a live connection. | High for pictures. Low for what continuous video adds. |
-| [2. Shared control](#2-shared-control) | An Event or an App was as fast as realtime. A subscription took one more round trip. | Following state is not a reason for realtime. | High |
+| [2. Shared control](#2-shared-control) | An Event or an App was as fast as realtime. A subscription took one more round trip. | Following the current state is not a reason for realtime. Taking part was not tested. | High for state |
 | [2b. Live state, no media](#2b-live-state-with-no-app-and-no-media) | 124 ms by subscription, 41 ms by observation, at an 80 ms round trip. | The difference is too small to justify observations by itself. | High for the numbers. Medium for whether they matter. |
 | [3. Listening](#3-listening) | 250 ms chunks to a tool: 195 ms. Realtime: about 60 ms. | Text while the user speaks does not need realtime. | High on a good network |
 | [4. Alerts](#4-threshold-alert) | Events recovered an alert raised during an outage, 5 of 5. Realtime with the current state, 0 of 5. | Use Events. | High |
@@ -33,8 +39,8 @@ the most even timing. No tool version had an interface that a host could use wit
 ## What this says about the discussion questions
 
 **1. How should a model follow live state?** Any of the three works. Speed is not a strong reason to choose, because the most a
-subscription cost was one more round trip and one request for each update. What could decide it is not measured here: whether
-state must stay in step with media, and what hosts support today.
+subscription cost was one more round trip and one request for each update. What could decide it is not measured here: how
+state relates in time to what the model sees, and what hosts support today. Sharing a connection does not settle the first.
 
 **2. WebRTC only, or WebSocket too?** An earlier version of the page recommended WebRTC only, unless audio over a WebSocket proved good enough. **In these tests it did.** Its median was
 the lowest in every audio condition but two, both with loss, and it lost no words. WebRTC's advantage is video with loss or on a slow link, and more even timing with heavy loss.
@@ -156,13 +162,13 @@ it was reconnecting.
 
 **Confidence:** high for the numbers, which were stable over five runs. Medium for "too small to matter", which is a judgement.
 
-**What it does not show.** Whether state and video on separate paths get out of step in a way that matters, or whether hosts support subscriptions today.
+**What it does not show.** Whether state and video get out of step in a way that matters, on one connection or two, or whether hosts support subscriptions today.
 On a poor network, only the first round's fixed delay was tested.
 
 | Option | For | Against |
 | --- | --- | --- |
 | Subscription | Already in MCP. Any host can read it. Also serves hosts without the extension. | One more round trip, and more data. A second path beside media. |
-| Observation | One connection to manage and to stop. The least data. In step with media on the same connection. | A new message type to specify, secure and support. The state is still needed elsewhere for other hosts. |
+| Observation | One connection to manage and to stop. The least data. | A new message type to specify, secure and support. The state is still needed elsewhere for other hosts. |
 | Event with state | As fast as an observation. Recovers what was missed. | No agreed payload. Experimental. |
 
 **What would change this:** a live model that acts wrongly on state one round trip older, or a survey showing that few hosts will support subscriptions.
@@ -426,7 +432,7 @@ would. It may use only what the server advertises and what the design defines. R
 | Subscribed picture resource | nothing | **2 of 2** | not possible | not possible | The media type and a subscription were enough. |
 | `realtime/list` and `realtime/open` | an extension with three methods | 2 of 2 | **2 of 2** | **2 of 2** | |
 | Tool with agreed fields for the offer and answer | one `_meta` field, agreed input and output | 2 of 2 | **2 of 2** | **2 of 2** | A host that does not know the fields shows these tools to the model. |
-| Fixed live address on a resource (WebSocket) | one `_meta` field, an agreed frame format | 2 of 2 | **2 of 2** | **2 of 2** | A stranger with a copy of the address, and no MCP access, got the video too. |
+| Fixed live address on a resource (WebSocket, no authentication) | one `_meta` field, an agreed frame format | 2 of 2 | **2 of 2** | **2 of 2** | A stranger with a copy of the address, and no MCP access, got the video too. |
 | Fresh address from reading a resource (WHIP/WHEP) | one `_meta` field | 2 of 2 | **2 of 2** | **2 of 2** | The address worked once. A second use got HTTP 404. |
 
 **What it suggests.** The gap for audio and continuous video is a missing agreement, more than a missing ability. Any of the last four fills it. For pictures
@@ -443,7 +449,8 @@ source, and not consent, relays, expiry or several instances.
 | --- | --- | --- |
 | `realtime/open` | One place for consent, access and a deadline. The model never sees it. Video, audio both ways and messages on one connection. | Three new methods for each SDK and host to support. |
 | Tool with agreed fields | No new method. Uses the approval and authorization that tools have. | In effect a method with another name. Old hosts offer it to the model. Hiding it needs something like the Apps extension's `visibility`. |
-| Fixed address | The least to add. Fine on a local, trusted network. | The address is the credential. No per-person access, deadline or way to end it. |
+| Fixed address, no authentication | The least to add. Fine on a local, trusted network. | The address is the credential. No per-person access, deadline or way to end it. |
+| Fixed HTTPS address with authentication. **Not tested** | No new MCP method. Can check a token and answer a WebRTC offer, as WHIP does. | Which token to send, consent, a deadline and ending still have to be defined. |
 | Fresh address from a resource | No new method. The read is authorized by MCP. Works with existing WHIP and WHEP servers and libraries. Listing, naming and subscriptions come from resources. | Reading now creates something, which reads normally do not, and caches must not keep it. WHIP and WHEP each carry media one way, so a conversation needs two connections, and neither defines a channel for a person's input or messages. A deadline still has to be defined. |
 
 **The simplest thing that would work** may be one `_meta` field on a resource, with the kind and direction of its media, and a fresh address in the result of reading it.

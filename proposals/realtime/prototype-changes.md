@@ -8,6 +8,9 @@ The old version is commit `8ce7010`. To look at a removed file, run `git show 8c
 These are the author's choices for a prototype. Where the working group has a real choice, such as the two ways to
 follow live state, both options are still here and working.
 
+The code has not changed since the [scope was widened again](decisions.md#why-we-widened-the-scope-again), so it does not yet test the new
+questions.
+
 ## Across the repository
 
 | What it was | Why it existed | Why it went | Replaced by |
@@ -33,7 +36,7 @@ follow live state, both options are still here and working.
 | Mock scripts for each demo | Demos without an API key | One server at a time | A mock that calls the tool you name. It does not understand free text |
 | "Stop" and "Share" buttons | Stopped sharing media and state | Easy to miss, and tools still showed the content | Pause and Resume, which cover both |
 | State number in the model's context | Showed the order of states | It differed between the two ways to follow state | Nothing |
-| CLI `--terminal`, shortcuts and default address | Terminal demo from a shell | One server only | JSON lines. There is no interactive terminal |
+| CLI `--terminal`, shortcuts and default address | Terminal demo from a shell | One server only | JSON lines. There is no interactive terminal. **We now think this went too far:** see [decisions](decisions.md#what-we-concluded-too-early) |
 
 Two behaviours changed. The model can no longer open a source that no tool result refers to; the user opens it under
 Feeds. And the host waits up to 1 second, not 750 ms, for new state after a tool call.
@@ -53,7 +56,7 @@ were rewritten.
 | Terminal: its own `Host` and `Origin` check | Blocked other websites | The MCP SDK refuses the same requests | The SDK's check, with a test |
 | Terminal: output as plain text | Showed the model what was printed | It differed from what the user saw | The terminal's screen |
 | `open_ops_console`: system summary in the result | Convenience | Another tool returns it | `get_system_info` |
-| Temperature alert as live state | One way to report everything | Events recover an alert missed while disconnected | An MCP Event |
+| Temperature alert as live state | One way to report everything | Events can recover an alert missed while disconnected | An MCP Event |
 | `docs/DEMO_2_COLLAB_CANVAS.md`, `docs/DEMO_3_LIVE_OPS.md` | Build instructions | The work was finished | Each server's README |
 
 ## Video and audio servers

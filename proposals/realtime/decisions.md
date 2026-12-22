@@ -9,7 +9,8 @@ choices are in [discussion.md](discussion.md).
 - **Current design:** [proposal.md](proposal.md) and [contract.md](contract.md)
 - **Earlier documents:** [brief](history/01-realtime-brief.md),
   [problem statement](history/02-problem-statement.md),
-  [audio and video only draft](history/03-audio-video-only-draft.md)
+  [audio and video only draft](history/03-audio-video-only-draft.md),
+  [narrowed proposal](history/04-narrowed-proposal.md) and its [questions](history/05-narrowed-questions.md)
 - **Earlier prototype:** commit `8ce7010`, the last one that used `channels`
 - **What was removed or replaced in the code:** [prototype-changes.md](prototype-changes.md)
 
@@ -21,7 +22,51 @@ choices are in [discussion.md](discussion.md).
 | 2. Brief and problem statement | The same design, renamed `realtime` and presented as open questions. | It took few positions, and several claims were stronger than the evidence. |
 | 3. Audio and video only | Live data left for later, because only media worked without custom host code. | Too narrow. The aim is to cover everything that current MCP cannot, including a person and a model sharing something live. |
 | 4. Audio, video and live state | Observations tell the model what it needs to know. The model acts through tools. Every use case has to beat the simpler MCP option. | We measured it. In our tests, live state without media did not beat resource subscriptions or Events. |
-| 5. Current: options for the group | Both ways to deliver live state, and both connection types, stay in the prototype. The proposal gives the evidence and a recommendation, and the group decides. | |
+| 5. Options for the group, with a narrow scope | Both ways to deliver live state, and both connection types, stay in the prototype. The proposal gives evidence and a recommendation, but suggests `realtime` only for audio and video. | It drew conclusions that the tests did not support, and closed questions that should be explored. See [below](#why-we-widened-the-scope-again). |
+| 6. Current: a broad question and a small first step | People, apps and models taking part in something live, whatever they exchange. One common lifecycle, with separate profiles decided by experiments. | |
+
+## Why we widened the scope again
+
+On 22 December 2026 the proposal was reviewed by a second AI model, which had not worked on it. It
+agreed with withdrawing the exaggerated claims, and with using tools for actions that have consequences. Its main criticism was that we had
+**overcorrected: the evidence supported narrower claims, not a narrower goal.** The author agreed. We were giving up too early on ideas that
+nobody had tried, when the purpose of this work is to experiment and discuss.
+
+We checked its factual points against the specifications before changing anything.
+
+### What was wrong with our reasoning
+
+1. **We asked only whether today's features can do each task.** They often can. MCP Apps shows why that is not enough: servers could already
+   return HTML, and what was missing was a form that every host understood.
+2. **We tested live data in the form that resources already suit.** Our state was 548 characters of text, sent at most about twice a second, with
+   older versions dropped. We then applied the result to terminals, drawing, telemetry and shared editing, which we had not tested.
+3. **We measured delivery, not behaviour.** Nothing we ran shows what a model does better or worse with a live source.
+
+### What we concluded too early
+
+| We said | Why we said it | Why it was too early | Now |
+| --- | --- | --- | --- |
+| Use `realtime` only for continuous audio or video, or a person sharing control of it | Subscriptions and Events delivered live state quickly enough | Only small, replaceable text state was tested | [Question 11](discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile) is open, starting with a terminal |
+| Shared documents and whiteboards are weak examples | Pi Roam's agent reads them only when asked | That is one way for an agent to take part. Roam itself is built on live connections, ordered changes and presence | A collaborative canvas is a main use again. Ordinary document reading still needs only tools |
+| Traffic other than state is private to the server and its App | Schemas for each server did not help a model | It leaves a host unable to take part in an unfamiliar terminal or browser | Profiles, to be tested |
+| The command-line terminal could go | It worked with one server only | It was also our only example of live data with no media and no App. The right fix is a shared profile, not removal | First data experiment. Not rebuilt yet |
+| State on the same connection as media stays in step with it | They share a connection | WebRTC delivers media and data by different mechanisms | [Question 10](discussion.md#10-how-should-a-host-relate-media-state-and-actions-in-time) |
+| A fixed address cannot negotiate WebRTC, and anyone with a copy can use it | The one we tested was a WebSocket with no authentication | An HTTPS address can check a token and answer an offer. [WHIP](https://www.rfc-editor.org/rfc/rfc9725.html) does | A new option in [question 3](discussion.md#3-do-we-need-new-methods-or-only-an-agreed-address), not yet tested |
+| A signal from the server is enough to protect private moments | It is automatic and simple | Private pictures may already be sent or buffered when it arrives | A confirmed handover, in [question 8](discussion.md#8-how-should-private-moments-be-handled) |
+| Handover is a matter for each server | Rules differ between apps | Announcing who has control may still be common to browsers, terminals and desktops | [Question 9](discussion.md#9-should-mcp-define-a-common-way-to-hand-over-control) |
+| The model never acts over the connection | Early messages gave no result, and the model was misled | True for edits. Pointers, temporary marks and sketches were never tried | Tools for actions with consequences. Light actions are open |
+| Passing live traffic to an App belongs to the Apps extension | It keeps the two independent | It could leave the most useful experience depending on private code again | A companion profile, developed with the Apps extension |
+| Compare designs by typical delay | It is easy to measure | A conversation wants fresh sound and a transcript wants all of it. Median delay shows neither | The next experiments measure outcomes |
+
+### What we did not change
+
+- **Events for alerts, and resources for current state,** are still the first choice. The review agreed. It also noted that replay is
+  optional for Events, so our recovery result shows what a server can offer, not a guarantee.
+- **Speed is not the case for `realtime`.** Those results stand.
+- **Merging, presence and roles** stay with applications.
+- **The claims below stay withdrawn.** A wider question is not a reason to bring them back.
+- **Events are a serious option for ordered changes too.** In one of our tests they delivered every change as quickly as a live
+  connection. The review did not raise this, and every data experiment should include it.
 
 ## Design changes
 
@@ -54,14 +99,14 @@ choices are in [discussion.md](discussion.md).
 | Without an App, the only alternative for live state is repeated tool calls | A resource subscription followed by a read is stronger. |
 | Snapshots miss what happens between them | A tool can return recent history. At the same image rate, realtime missed exactly the same events. |
 | Results come back only after the user stops speaking | Not when audio is sent to a tool in short chunks. |
-| Fast-changing state needs a live connection | A subscription cost one extra round trip, and an Event carrying the state was as fast. |
-| An address cannot negotiate WebRTC | A fixed one cannot. An address that is created by reading a resource, and works once, can. |
-| WebRTC only is enough for a first version (question 2) | We recommended this until we measured it. A WebSocket carried a microphone faster and lost nothing. WebRTC was better for video on slow and lossy links. |
+| Current state that changes quickly needs a live connection | For short text, a subscription cost one extra round trip, and an Event carrying the state was as fast. Other kinds of data were not tested. |
+| An address cannot negotiate WebRTC | It can. One created by reading a resource did so in our tests, and a fixed HTTPS address with authentication can too. |
+| WebRTC alone is enough for a first version (question 2) | We recommended this until we measured it. A WebSocket carried a microphone faster and lost nothing. WebRTC was better for video on slow and lossy links. |
 | Transcription and conversation need a live connection | Tools did both at about the same speed. What is missing is a standard way for a host to know how. |
 | A live connection makes remote control faster | An App with its own connection was as fast or faster. The difference is that realtime needs no App, and the host can see and stop it. |
 | The gap is a missing ability | It is mostly a missing agreement. Tools can carry live audio, but no host can tell that they should. |
-| A live connection suits alerts | It lost an alert raised while disconnected in 5 of 5 runs. Events recovered it every time. |
-| Shared documents and whiteboards are main examples | [Pi Roam](research/pi-roam.md) runs them without telling the agent about each change. They can often work with tools, subscriptions and an App. |
+| A live connection suits alerts | It lost an alert raised while disconnected in 5 of 5 runs. Events recovered it every time, on a server that offers replay. |
+| A model always needs live updates to work on a shared document or whiteboard | [Pi Roam](research/pi-roam.md) runs them without telling the agent about each change. Whether following each change enables something better is still open. |
 
 ## Considered and not recommended
 
@@ -69,8 +114,9 @@ The group may see these differently. Those marked with a question number are ope
 
 | Idea | Why we do not recommend it |
 | --- | --- |
-| A fixed URL such as `camera://host:9999` with no open request (question 3) | It cannot carry the WebRTC exchange or short-lived access. A URI may still be a good way to name a source. |
-| A fresh address from reading a resource (question 3) | It works, and adds no method. It carries media one way and no input, so a shared browser needs more. It is the strongest alternative if the first version only covers one-way media. |
+| A fixed address with no authentication, such as `camera://host:9999` (question 3) | Anyone with a copy can use it. It may suit a trusted local network, and a URI may still be a good way to name a source. |
+| A fresh address from reading a resource (question 3) | It works, and adds no method. As WHIP and WHEP define it, it carries media one way and no input. It is a strong alternative if the first version only covers one-way media. |
+| A fixed HTTPS address with authentication (question 3) | Not rejected. It is the strongest alternative to an explicit open, and we have not tested it. |
 | `realtime/refresh` | Opening again is simpler. We would add it only if the gap proves to be a problem. |
 | Separate extensions for media and data | A shared browser needs both, and the two would define the same steps twice. |
 | Presence, roles or merge rules in the protocol | The server holds the shared state, and each app needs different rules. |

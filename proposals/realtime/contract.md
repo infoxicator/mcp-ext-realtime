@@ -6,6 +6,10 @@ of them and say which in the commit.
 
 "MUST" and "MUST NOT" apply to the prototype only. This is not a SEP.
 
+It covers the common lifecycle, media, and state for a model. It does not cover profiles for terminals, remote input or timed
+data, a common way to hand over control, shared time, or who may receive each stream. The proposal wants to explore those, so the
+limits here, such as treating `app` messages as private, are choices of this prototype and not conclusions.
+
 ## Names
 
 | Old | New |
@@ -37,7 +41,7 @@ interface RealtimeSource {
 ```
 
 `stateResource` and `observations` are two ways to give the model the same state. The group has not chosen
-between them ([question 1](discussion.md#1-how-should-a-model-follow-live-state)), so the prototype supports
+between them ([question 1](discussion.md#1-how-should-a-model-follow-the-current-state)), so the prototype supports
 both. A source with live state MUST have a `stateResource`, and SHOULD also send observations so that the two
 can be compared. Both MUST come from the same description of the state. The host subscribes to the resource,
 reads it when it changes, and drops a read that a newer one has overtaken.

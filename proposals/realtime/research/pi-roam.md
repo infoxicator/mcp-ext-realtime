@@ -5,6 +5,10 @@ Looked at on 2026-12-22. Pi Roam is a public alpha, launched 2026-12-21. Its sou
 code and docs but did not run it. The proposal and contract were read as uncommitted drafts on the
 same day.
 
+> **Later note, 22 December 2026.** We used this research to call shared documents and whiteboards weak examples. That went too far. It
+> shows that an agent *can* take part by reading on demand, not that following along has no value. See
+> [decisions.md](../decisions.md#why-we-widened-the-scope-again). The text below is unchanged.
+
 ## Conclusion
 
 **A Pi Roam-style shared app can be an MCP server today, and mostly does not need `realtime`.**
