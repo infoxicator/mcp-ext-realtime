@@ -60,7 +60,9 @@ subscriptions, Events, and an MCP App with its own connection to the server.
 | Model knows what a person selected in an App | `ui/update-model-context` | **Yes,** if the host shows Apps. |
 | Model looks at a scene now and then | Repeated snapshots, or a tool that returns recent history | **Yes.** At the same image rate, realtime misses the same things. |
 | Live model watches or listens continuously | None that a host can recognize | **No.** Tools can return pieces, but nothing tells a host that they are a live source. |
-| Server listens to the user | Short audio chunks sent to a tool | **Partly.** Results arrive while the user speaks. No standard tells a host to stream a microphone this way. |
+| Server listens to the user | Short audio chunks sent to a tool | **Partly.** It is as fast. No standard tells a host to stream a microphone this way. |
+| User talks with a server | Audio chunks to a tool, and Events for the reply | **Partly.** It is as fast. Again, no standard tells a host how. |
+| Person controls remote video | App with its own connection | **Yes, if the host shows Apps.** It is as fast or faster. |
 | Model follows live state with no App | Resource subscription, then a read, or an Event | **Yes,** including fast changes. |
 | Host controls what an App streams | None. The App's connection is private to it. | **No.** The host cannot show, pause, record or stop it. |
 
@@ -68,6 +70,10 @@ The rows that are not "Yes" are the main case for the extension. In those rows, 
 **agreement**, not an ability. When we gave a general host servers it had never seen, it could not use live video or a
 microphone through tools alone, because nothing told it which tool to use or how. It could use both once a design
 defined that, and more than one design worked ([question 3](discussion.md#3-do-we-need-new-methods-or-only-an-agreed-address)).
+
+**Speed is not the case for this extension.** On good networks, today's features were usually as fast. The case is that any
+host could use any live source, with or without a UI, and that the host could show, pause and stop it. WebRTC
+also gives clearer and steadier video on slow or unreliable networks.
 
 For live state, our tests
 suggest that existing features may be enough. We would like the group to check that
@@ -284,8 +290,8 @@ If the group prefers to split the work, media could go first without changing th
 
 ### Why two connection types?
 
-The prototype supports both. WebRTC is built for audio and video, and live models use it. WebSocket is
-simpler for sources with only data. Whether the second is worth its cost is
+The prototype supports both. WebRTC gave better video on slow and unreliable links. WebSocket is simpler,
+and in our tests it was usually faster for audio. Whether the second is worth its cost is
 [question 2](discussion.md#2-webrtc-only-or-websocket-too).
 
 ### Can people on different hosts share a source?
@@ -367,8 +373,10 @@ particular server, and has a view that compares both ways to follow live state s
 | Is it better for live state with no media? | **No.** A subscription cost one more round trip. An Event was as fast. |
 | Is it better for alerts? | **No.** Events also recovered an alert raised while disconnected. |
 | Is it better for video? | **Not shown.** It is faster and uses less data above about three images a second, but we have not shown that a model benefits. |
-| Is it better for listening to a user? | **Faster, not essential.** About 60 ms, against 195 ms for 250 ms chunks sent to a tool. |
-| Does it hold up better on a poor network? | **Not yet measured** |
+| Is it better for listening to a user? | **No.** At an 80 ms round trip, a careful tool took 179 ms, WebRTC 181 ms and a WebSocket 136 ms. |
+| Is it better for a spoken conversation? | **Not faster.** WebRTC was the slowest on a good link, and the steadiest with heavy packet loss. |
+| Is it better for controlling remote video? | **Not faster than an App.** It works without one, and the host can see and stop it. |
+| Does it hold up better on a poor network? | **For video, mostly.** WebRTC was sharper and froze for less time on slow and lossy links, but was slower to recover from an outage. **For a microphone, no.** It lost words in outages, and the best alternatives did not. |
 | Does audio work in both directions? | **Yes** in tests with generated sound. Not tried with a real microphone. |
 | stdio, a full OAuth login, a TURN relay | Not tested |
 | Independent host or server | None yet |
@@ -407,7 +415,7 @@ measured and what we recommend.
 
 ## Next steps
 
-1. Discuss the questions above with the group, and finish testing media on poor networks.
+1. Discuss the questions above with the group, starting with which uses should come first.
 2. Test with a real live model, a real microphone, stdio and a TURN relay.
 3. Find a second, independent host or server and test them together.
 4. Agree on an owner and an experimental repository.

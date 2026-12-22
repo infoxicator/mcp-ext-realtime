@@ -23,7 +23,7 @@ your own** ([how](#add-your-own-option)). The questions are in [discussion.md](.
 | [9. Unknown servers](#9-what-a-host-has-to-be-told) | A host could use an unseen server's microphone or video stream only where a design defines how. For pictures, today's MCP is enough. | The clearest gap is a missing agreement between hosts and servers, not a missing ability. A new method is one way to fill it, not the only one. | High that the agreement is missing. Low on which form is best. |
 
 **Results that count most against realtime:** existing features matched it for state, alerts and pictures. A tool with short
-chunks gives text while the user speaks. And two designs with no new MCP method let a host open live audio and
+chunks gives text while the user speaks. And three designs with no new MCP method let a host open live audio and
 video on a server it had never seen. On poor networks, a plain WebSocket was usually faster than WebRTC, and tools held a
 conversation.
 
@@ -36,7 +36,7 @@ the most even timing. No tool version had an interface that a host could use wit
 subscription cost was one more round trip and one request for each update. What could decide it is not measured here: whether
 state must stay in step with media, and what hosts support today.
 
-**2. WebRTC only, or WebSocket too?** The page says it would choose WebSocket as well if audio over it proves good enough. **In these tests it did.** Its median was
+**2. WebRTC only, or WebSocket too?** An earlier version of the page recommended WebRTC only, unless audio over a WebSocket proved good enough. **In these tests it did.** Its median was
 the lowest in every audio condition but two, both with loss, and it lost no words. WebRTC's advantage is video with loss or on a slow link, and more even timing with heavy loss.
 That suggests WebRTC for video and WebSocket as a reasonable choice for audio alone, but two paths cost more to secure and
 test, and we did not test proxies, relays or browsers.

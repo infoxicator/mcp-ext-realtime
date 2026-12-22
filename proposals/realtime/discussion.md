@@ -10,7 +10,7 @@ there are two serious options, the prototype keeps both working so that people c
 | # | Question | Recommendation | Confidence |
 | --- | --- | --- | --- |
 | 1 | How should a model follow live state? | A subscribed resource | Medium |
-| 2 | WebRTC only, or WebSocket too? | WebRTC only at first | Low |
+| 2 | WebRTC only, or WebSocket too? | WebRTC for video, and WebSocket allowed for audio and data | Low |
 | 3 | Do we need new methods, or only an agreed address? | New methods, if one connection must carry media and input | Low |
 | 4 | How does a host find a source? | A reference in a tool result, plus one way to list | Medium |
 | 5 | Should the model act through tools or over the connection? | Tools | High |
@@ -47,14 +47,28 @@ media, or if hosts are unlikely to support subscriptions.
 
 | Option | For | Against |
 | --- | --- | --- |
-| **A. WebRTC only** | One thing to implement and secure. Live models already use it. Carries audio, video and data. | A heavy dependency for some servers. Needs relays on some networks. |
-| **B. WebRTC and WebSocket** | Simple for servers with only data or audio, and passes through most proxies. | Two paths to test and secure. If question 1 is answered with a resource, few sources need it. |
+| **A. WebRTC only** | One thing to implement and secure. Carries audio, video and data, with rate control built in. Better video on slow or lossy links. | A heavy dependency for some servers. Slower on a good link, and slower to recover from an outage. Needs relays on some networks. |
+| **B. WebRTC for video, and WebSocket allowed for audio and data** | Simple for servers with no video. In our tests, the fastest way to send a microphone, and it lost nothing. | Two paths to test and secure. Needs an agreed audio format. |
+| **C. WebSocket only** | The simplest. Fastest on a good link. | Blurrier video and longer freezes with packet loss. Every server and host has to write its own rate control. |
 
-**What we measured.** Both work in the prototype. We have not compared them on a poor network, or for audio.
+**What we measured.** All at an 80 ms round trip, median / slowest 5%:
 
-**Recommendation:** A for a first version, leaving room to add another. **We would choose B** if audio over
-WebSocket proves good enough for servers that cannot run WebRTC. At least one live model API already works
-that way.
+| Task | WebSocket | WebRTC | Best version with tools |
+| --- | --- | --- | --- |
+| Microphone to text | **136 / 146 ms** | 181 / 198 ms | 179 / 228 ms |
+| Same, 8% packet loss | 226 / **383 ms** | **181** / 681 ms | 204 / 514 ms |
+| First sound of a spoken reply | **429 / 439 ms** | 519 / 556 ms | 468 / 513 ms |
+| Same, 8% packet loss | 474 / 663 ms | 503 / **549 ms** | 478 / 747 ms |
+| Age of the newest picture | **100 / 140 ms** | 273 / 320 ms | 120 / 220 ms |
+| Same, 500 kbit/s link | 120 / 380 ms, blurrier | 260 / **313 ms**, sharper | 160 / 2,553 ms |
+
+In a 2-second outage WebRTC lost 6% of the words, and WebSocket lost none.
+
+**What we have not measured.** Browsers, relays, proxies, loss in bursts, real speech, or a WebRTC setup tuned for low delay.
+The prototype's own contract allows WebSocket only for sources with no media, so the audio results come from test code.
+
+**Recommendation:** B. We first recommended A, and said we would change if audio over WebSocket proved good enough. In
+these tests it did. **We would go back to A** if hosts will not support two paths, or if WebRTC tuned for low delay closes the gap.
 
 ## 3. Do we need new methods, or only an agreed address?
 
@@ -72,9 +86,13 @@ could use both. For pictures, a subscribed resource was enough.
 So the gap is a **missing agreement** between hosts and servers, more than a missing ability. Any of the four can
 fill it, and even C needs a small extension: a way to mark a resource as a live source.
 
-**Recommendation:** A, because our main examples need more than one-way media. A person using a shared browser sends
-input, and a conversation goes both ways. **We would choose C** if a first version only covers watching or listening in one
-direction. It adds the least to MCP and reuses more existing work.
+Speed does not favour any of them. It depends on WebRTC or WebSocket, not on how the connection is opened.
+
+**This depends on which uses come first.** For cameras, screens and transcription, C may be all that is needed. For a shared
+browser with a person's input, or a conversation on one connection, A does more.
+
+**Recommendation:** A, because our main examples are the second kind. **We would choose C** if the group wants to start with
+one-way media. It adds the least to MCP and reuses more existing work.
 
 ## 4. How does a host find a source?
 
@@ -108,12 +126,14 @@ model needs to act many times a second.
 
 | Option | For | Against |
 | --- | --- | --- |
-| **A. Yes** | Needed for transcription, translation and spoken conversation with a server. Adds little to the protocol, because WebRTC works in both directions. | The most sensitive data in the design. Needs clear consent and a visible indicator. |
-| **B. Not yet** | A smaller first version with less privacy risk. | Leaves out transcription and spoken conversation with a server. |
+| **A. Yes** | Gives transcription, translation and spoken conversation a standard form, with one place for consent. Adds little to the protocol. | The most sensitive data in the design. Needs clear consent and a visible indicator. |
+| **B. Not yet** | A smaller first version with less privacy risk. | Hosts and servers still have to agree privately on how to do it with tools. |
 
-**What we measured.** Results reached the user in about 60 ms with a live connection, and in 195 ms with audio
-sent to a tool in 250 ms chunks. So a tool can do this. What is missing is a standard way for a host to know which tool
-wants the microphone, in what format, and that it should ask the user first.
+**What we measured.** Tools can do this. At an 80 ms round trip, text came back in 179 ms with a careful tool and 181 ms over
+WebRTC. Tools, with Events for the reply, also held a spoken conversation, and started to answer 51 ms sooner than WebRTC.
+
+So speed is not the reason. What is missing is a standard way for a host to know which tool wants the microphone, in what format,
+and that it should ask the user first.
 
 **Recommendation:** A, with consent that is separate from opening the source.
 

@@ -56,6 +56,9 @@ choices are in [discussion.md](discussion.md).
 | Results come back only after the user stops speaking | Not when audio is sent to a tool in short chunks. |
 | Fast-changing state needs a live connection | A subscription cost one extra round trip, and an Event carrying the state was as fast. |
 | An address cannot negotiate WebRTC | A fixed one cannot. An address that is created by reading a resource, and works once, can. |
+| WebRTC only is enough for a first version (question 2) | We recommended this until we measured it. A WebSocket carried a microphone faster and lost nothing. WebRTC was better for video on slow and lossy links. |
+| Transcription and conversation need a live connection | Tools did both at about the same speed. What is missing is a standard way for a host to know how. |
+| A live connection makes remote control faster | An App with its own connection was as fast or faster. The difference is that realtime needs no App, and the host can see and stop it. |
 | The gap is a missing ability | It is mostly a missing agreement. Tools can carry live audio, but no host can tell that they should. |
 | A live connection suits alerts | It lost an alert raised while disconnected in 5 of 5 runs. Events recovered it every time. |
 | Shared documents and whiteboards are main examples | [Pi Roam](research/pi-roam.md) runs them without telling the agent about each change. They can often work with tools, subscriptions and an App. |
