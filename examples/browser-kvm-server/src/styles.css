@@ -23,6 +23,9 @@ button:disabled { opacity: .44; cursor: default }
 .control button { padding: 4px 8px; text-transform: capitalize }
 .control button[aria-pressed="true"] { background: #a6e5bb; color: #14271e; font-weight: 650 }
 .engine { color: #a9bebc; font-size: 11px; white-space: nowrap }
+.handoff { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid #a6e5bb; border-radius: 8px }
+.handoff button { flex-shrink: 0; padding: 5px 12px; background: #a6e5bb; color: #14271e; font-weight: 650 }
+.handoff button:hover { background: #c2f2d1 }
 .stage { border: 1px solid #37484a; border-radius: 10px; overflow: hidden; background: #091011 }
 .viewport { position: relative; width: 100%; touch-action: none; overflow: hidden }
 .viewport:focus-visible { outline-offset: -3px }

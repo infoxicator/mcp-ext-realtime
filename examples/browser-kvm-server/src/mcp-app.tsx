@@ -50,7 +50,7 @@ function BrowserApp() {
       if (!parsed.success) return;
       const message = parsed.data;
       if (message.type === "browser:state") setBrowser(message);
-      else if (message.actor === "human" && message.action !== "browser:move") {
+      else if (message.action !== "browser:move") {
         setActionError(message.ok ? "" : message.error ?? "Browser action failed.");
       }
     },
@@ -83,11 +83,11 @@ function BrowserApp() {
     if (target) target.getContext("2d")?.clearRect(0, 0, target.width, target.height);
   }, [connectionId, state]);
 
-  const active = state === "open" && !!connectionId && browser?.connectionId === connectionId;
+  const active = state === "open" && !!browser;
   const interactive = active && (browser.engine === "chromium" || browser.engine === "fallback");
   const viewport = browser?.viewport ?? VIEWPORT;
   function command(payload: CommandInput) {
-    send({ ...payload, actor: "human" });
+    send(payload);
   }
 
   function point(clientX: number, clientY: number) {
@@ -104,7 +104,7 @@ function BrowserApp() {
       const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.height : 1;
       const delta = (value: number) => Math.min(4000, Math.max(-4000, value * scale));
       send({
-        type: "browser:scroll", actor: "human", ...point(event.clientX, event.clientY),
+        type: "browser:scroll", ...point(event.clientX, event.clientY),
         deltaX: delta(event.deltaX), deltaY: delta(event.deltaY),
       });
     };
@@ -184,6 +184,10 @@ function BrowserApp() {
           {browser ? `${engineLabels[browser.engine]} · ${browser.fps} fps` : "WebRTC"}
         </span>
       </header>
+      {active && browser.controller === "human" && <div className="handoff" role="status">
+        <span>{browser.request ? <><strong>The agent asks:</strong> {browser.request}</> : "You have control. The agent waits."}</span>
+        <button type="button" onClick={() => command({ type: "browser:set_control", controller: "shared" })}>Hand back</button>
+      </div>}
       <div className="stage">
         <div className="viewport" ref={viewportFocus} tabIndex={interactive ? 0 : -1}
           aria-label="Remote browser viewport. F6 returns to the address bar." role="group"

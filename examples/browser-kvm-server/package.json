@@ -24,6 +24,7 @@
     "zod": "^4.2.0"
   },
   "devDependencies": {
+    "@mcp-realtime/testing": "workspace:*",
     "@types/node": "^22.10.0",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",

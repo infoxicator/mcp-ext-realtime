@@ -46,6 +46,7 @@ export function openFallback(startUrl: string, onFrame: (frame: Buffer) => void)
   let position = 0;
   let focus = -1;
   let name = "";
+  let selected = false;
   let room = 0;
   let status = "";
 
@@ -131,7 +132,7 @@ export function openFallback(startUrl: string, onFrame: (frame: Buffer) => void)
           break;
         }
         case "browser:type":
-          if (focus === 0) name = (name + command.text).slice(0, 80);
+          if (focus === 0) name = ((selected ? "" : name) + command.text).slice(0, 80);
           if (command.submit) submit();
           break;
         case "browser:key":
@@ -141,6 +142,7 @@ export function openFallback(startUrl: string, onFrame: (frame: Buffer) => void)
           if (focus === 1 && command.key === "ArrowDown") room = (room + 1) % rooms.length;
           if (focus === 1 && command.key === "ArrowUp") room = (room + rooms.length - 1) % rooms.length;
           if (command.key === "Enter") submit();
+          selected = focus === 0 && command.key === "a" && (command.modifiers & 6) > 0;
           break;
         case "browser:move":
         case "browser:scroll": return;
@@ -162,7 +164,9 @@ export function openFallback(startUrl: string, onFrame: (frame: Buffer) => void)
       if (!control) throw missingControl(available, name, textOnly);
       return control;
     },
-    async focusedField() { return focus === 0 ? controls[0] : undefined; },
+    async focusedField() { return focus === 0 ? { ...controls[0], secret: false, value: name } : undefined; },
+    async text() { return status; },
+    async settle() {},
     async close() {},
   };
 }

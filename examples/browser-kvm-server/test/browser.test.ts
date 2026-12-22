@@ -5,13 +5,15 @@ import { openFallback } from "../src/fallback.js";
 import {
   clientMessageSchema, receiptSchema, serverMessageSchema, VIEWPORT, viewportPoint, type CommandInput,
 } from "../src/protocol.js";
+import { describeUrl, TypedText } from "../src/typed-text.js";
 import { z } from "zod";
 
 test("browser commands validate and expose their wire defaults in input JSON Schema", () => {
   const click = clientMessageSchema.parse({ type: "browser:click", x: 0.25, y: 0.5 });
-  assert.deepEqual(click, { type: "browser:click", actor: "human", x: 0.25, y: 0.5, count: 1, button: "left" });
+  assert.deepEqual(click, { type: "browser:click", x: 0.25, y: 0.5, count: 1, button: "left" });
   assert.equal(clientMessageSchema.safeParse({ ...click, x: -1 }).success, false);
-  assert.equal(clientMessageSchema.safeParse({ ...click, actor: "model" }).success, false);
+  // Who acted comes from the path and the caller, so a claimed actor is dropped.
+  assert.deepEqual(clientMessageSchema.parse({ ...click, actor: "agent" }), click);
   assert.equal(clientMessageSchema.safeParse({ type: "browser:navigate", url: "file:///tmp/test" }).success, false);
   const schema = z.toJSONSchema(clientMessageSchema, { io: "input" });
   assert.equal(schema.oneOf?.length, 10);
@@ -63,4 +65,18 @@ test("offline renderer redraws a deterministic canvas and accepts a booking", as
   assert.ok(frame.equals(initial));
   await assert.rejects(input({ type: "browser:navigate", url: "https://example.com" }), /only the local playground/);
   await browser.close();
+});
+
+test("typed text is hidden however the page repeats it", () => {
+  const typed = new TypedText();
+  assert.equal(typed.redact("Nothing typed yet"), "Nothing typed yet");
+  for (const text of ["g", "gr", "gra", "grac", "grace@lab.test"]) typed.edit("keys", text, false);
+  typed.finish();
+  assert.equal(typed.redact("Hi Grace, GRACE@LAB.TEST. A great page."), "Hi [typed by the user], [typed by the user]. A great page.");
+  typed.edit("field", "x7", true);
+  assert.equal(typed.redact("Code x7, box x70"), "Code [typed by the user], box x70");
+  // Deleting and retyping keeps what was there before.
+  for (const text of ["x", "", "new secret"]) typed.edit("field", text, true);
+  assert.equal(typed.redact("x7 and new secret"), "[typed by the user] and [typed by the user]");
+  assert.equal(describeUrl("https://a.test/find%20me?q=grace#top"), "https://a.test/find me (query hidden)");
 });

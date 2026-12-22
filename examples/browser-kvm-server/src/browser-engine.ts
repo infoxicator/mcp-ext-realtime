@@ -10,6 +10,8 @@ import { managedProcess } from "./process.js";
 export type BrowserPage = { url: string; title: string; canGoBack: boolean; canGoForward: boolean };
 export type Landmark = { role: string; name: string; x?: number; y?: number };
 export type Control = { role: string; name: string; x: number; y: number };
+/** `value` never leaves the session. It is undefined when the field is inside another frame. */
+export type Field = Control & { secret: boolean; value?: string };
 /** The session resolves control names to viewport points before input reaches an engine. */
 export type RawInput = Exclude<Command, { type: "browser:set_control" }>;
 
@@ -19,10 +21,14 @@ export interface BrowserEngine {
   input(command: RawInput, pointer: Cursor | null): Promise<void>;
   page(): Promise<BrowserPage>;
   landmarks(): Promise<Landmark[]>;
+  /** The visible text, without what fields contain. */
+  text(): Promise<string>;
+  /** Waits for a page that is loading, but not forever. */
+  settle(): Promise<void>;
   /** Finds a visible control by name and scrolls it into view. */
   locate(name: string, textOnly: boolean): Promise<Control>;
   /** The field that would receive typed text. */
-  focusedField(): Promise<Control | undefined>;
+  focusedField(): Promise<Field | undefined>;
   close(): Promise<void>;
 }
 
@@ -138,7 +144,7 @@ const virtualKeys: Record<string, number> = {
 const isWebUrl = (url?: string): url is string => /^https?:/i.test(url ?? "");
 const accessibleRoles = new Set([
   "banner", "main", "navigation", "complementary", "contentinfo", "search", "region", "form", "heading",
-  "link", "button", "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "tab", "switch", "slider", "status",
+  "link", "button", "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "tab", "switch", "slider", "status", "alert",
 ]);
 
 // Native select menus are separate OS widgets that a screencast cannot capture. Base-select menus render in the page.
@@ -193,7 +199,11 @@ const focusedFieldScript = `(() => {
   if (!(input || element.matches("textarea, iframe") || element.isContentEditable) || element.disabled || element.readOnly) return null;
   const box = element.getBoundingClientRect();
   const name = element.getAttribute("aria-label") || element.labels?.[0]?.textContent || element.placeholder || element.title || element.name || "";
-  return { role: "textbox", name: String(name).trim().slice(0, 180), x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const frame = element.matches("iframe");
+  return {
+    role: "textbox", name: String(name).trim().slice(0, 180), x: box.x + box.width / 2, y: box.y + box.height / 2,
+    secret: element.type === "password", value: frame ? undefined : element.isContentEditable ? element.innerText : element.value,
+  };
 })()`;
 
 export async function openChromium(
@@ -401,6 +411,21 @@ export async function openChromium(
           role, name, ...(controlRoles.has(role) ? await center(node).catch(() => undefined) : undefined),
         })));
       },
+      async text() {
+        const { result } = await send<{ result: { value?: string } }>("Runtime.evaluate", {
+          expression: "document.body?.innerText.slice(0, 4000) ?? ''", returnByValue: true,
+        });
+        return result.value ?? "";
+      },
+      async settle() {
+        const deadline = Date.now() + 4_000;
+        do {
+          await delay(200, undefined, { signal });
+          const state = await send<{ result: { value?: string } }>("Runtime.evaluate", { expression: "document.readyState" })
+            .catch(() => undefined);
+          if (state?.result.value === "complete") return;
+        } while (Date.now() < deadline);
+      },
       async locate(name, textOnly) {
         const nodes = await accessibleNodes();
         for (const { role, name: label, node } of matchControls(nodes, name, textOnly)) {
@@ -415,7 +440,7 @@ export async function openChromium(
         throw missingControl(nodes, name, textOnly);
       },
       async focusedField() {
-        const { result } = await send<{ result: { value?: Control | null } }>("Runtime.evaluate", { expression: focusedFieldScript, returnByValue: true });
+        const { result } = await send<{ result: { value?: Field | null } }>("Runtime.evaluate", { expression: focusedFieldScript, returnByValue: true });
         return result.value ?? undefined;
       },
       close,

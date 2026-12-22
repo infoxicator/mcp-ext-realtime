@@ -1,93 +1,163 @@
 import { readFile } from "node:fs/promises";
-import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
-import { McpServer } from "@modelcontextprotocol/server";
+import { RealtimeRegistry, withRealtimeReference } from "@mcp-realtime/ext-realtime/server";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { McpServer, type AuthInfo, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import {
-  APP_URI, SOURCE_ID, PLAYGROUND_PATH, browserUrlSchema,
-} from "./src/protocol.js";
-import type { BrowserSession } from "./src/session.js";
-import { openBrowser } from "./src/webrtc.js";
+import { APP_URI, browserUrlSchema, SOURCE_ID } from "./src/protocol.js";
+import { BrowserSession, type Outcome, type Viewer } from "./src/session.js";
+import { createViewer } from "./src/viewer.js";
 
 export const name = "browser-kvm-server";
-export const registry = new RealtimeRegistry();
-const sessions = new Map<string, BrowserSession>();
 const appHtml = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
-export const port = Number(process.env.PORT ?? 3108);
-const startUrl = `http://127.0.0.1:${port}${PLAYGROUND_PATH}`;
 
-registry.registerSource({
-  id: SOURCE_ID,
-  title: "Live remote browser",
-  description: "Interact with a remote browser over WebRTC video and hand control between a human and an agent.",
-  profiles: ["webrtc"],
-  media: [{ kind: "video", direction: "server-to-host" }],
-  data: ["app"], // TODO(realtime-media): publish observations too.
-}, {
-  async onPeer(connection, peer) {
-    sessions.set(connection.connectionId, openBrowser(connection, peer, startUrl));
-  },
-  onConnect: ({ connectionId }) => sessions.get(connectionId)?.start(),
-  onApp: ({ connectionId }, payload) => sessions.get(connectionId)?.receive(payload),
-  async onClose({ connectionId }) {
-    const session = sessions.get(connectionId);
-    sessions.delete(connectionId);
-    await session?.stop();
-  },
-});
+const toolKeys = ["Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"] as const;
+const target = z.string().min(1).max(180).describe("Visible name of the control, such as \"Name\" or \"Reserve room\".");
 
-function requireSession(id: string) {
-  const session = sessions.get(id);
-  if (!session) throw new Error("Open browser-kvm and provide its active source connectionId.");
-  return session;
-}
+/**
+ * Each caller has one browser, shared by the model's tools and everyone who opens the source with the same
+ * account. It closes after `idleMs` with nobody watching and no tool calls.
+ */
+export function createBrowserServer({ startUrl, idleMs }: { startUrl: () => string; idleMs: number }) {
+  const registry = new RealtimeRegistry();
+  const browsers = new Map<string, BrowserSession>();
+  const viewers = new Map<string, { viewer: Viewer; leave?: () => void }>();
 
-export function createServer() {
-  const server = new McpServer({ name, version: "0.1.0" }, { extensions: [registry.createServerExtension()] });
-  registerAppTool(server, "open_browser_kvm", {
-    title: "Open live remote browser",
-    description: "Open the WebRTC browser feed and its offline room booking playground.",
-    inputSchema: z.object({}),
-    _meta: { ui: { resourceUri: APP_URI } },
-  }, async () => ({
-    content: [{ type: "text", text: `Open the ${SOURCE_ID} WebRTC source. Use its connectionId with browser_get_state and browser_navigate.` }],
-    structuredContent: { sourceId: SOURCE_ID, profile: "webrtc", startUrl },
-  }));
+  const reaper = setInterval(() => {
+    for (const browser of browsers.values()) if (browser.idleFor > idleMs) void browser.stop();
+  }, Math.min(idleMs, 5_000));
+  reaper.unref();
 
-  const connectionId = z.string().min(1).max(128).describe("Active browser-kvm source connectionId returned by realtime/open.");
-  server.registerTool("browser_get_state", {
-    title: "Inspect remote browser",
-    description: "Read live URL, title, controller, recent human and agent pointer activity, and accessibility landmarks. Controls in view include their center in viewport pixels.",
-    inputSchema: z.object({ connectionId }),
-    annotations: { readOnlyHint: true },
-  }, async ({ connectionId }) => {
-    const state = await requireSession(connectionId).inspect();
-    const controls = state.landmarks.map(({ role, name, x, y }) =>
-      `${role}${name ? `: ${name}` : ""}${x === undefined ? "" : ` at ${x}, ${y}`}`);
-    return {
-      content: [{ type: "text", text: [`${state.title || "Remote browser"} (${state.url}), control: ${state.controller}.`, ...controls].join("\n") }],
-      structuredContent: state,
-    };
+  function openBrowser(caller: string) {
+    const existing = browsers.get(caller);
+    if (existing) return existing;
+    const browser = new BrowserSession(startUrl(), () => { if (browsers.get(caller) === browser) browsers.delete(caller); });
+    browsers.set(caller, browser);
+    return browser;
+  }
+
+  registry.registerSource({
+    id: SOURCE_ID,
+    title: "Shared remote browser",
+    description: "A browser that a person and a model use together. The person can take over, for example to sign in, and hand it back.",
+    profiles: ["webrtc"],
+    media: [{ kind: "video", direction: "server-to-host" }],
+    data: ["observations", "app"],
+  }, {
+    onPeer(connection, peer) {
+      viewers.set(connection.connectionId, { viewer: createViewer(connection, peer) });
+    },
+    onConnect({ connectionId, caller }) {
+      const entry = viewers.get(connectionId);
+      if (entry) entry.leave = openBrowser(caller).addViewer(entry.viewer);
+    },
+    onApp({ connectionId, caller }, payload) {
+      const entry = viewers.get(connectionId);
+      return entry && browsers.get(caller)?.receive(entry.viewer, payload);
+    },
+    onClose({ connectionId }) {
+      viewers.get(connectionId)?.leave?.();
+      viewers.delete(connectionId);
+    },
   });
 
-  server.registerTool("browser_navigate", {
-    title: "Navigate remote browser",
-    description: "Navigate an active browser-kvm session to an HTTP or HTTPS URL with agent control.",
-    inputSchema: z.object({ connectionId, url: browserUrlSchema }),
-  }, async ({ connectionId, url }) => {
-    const receipt = await requireSession(connectionId).submit({ type: "browser:navigate", actor: "agent", url });
-    return {
-      isError: !receipt.ok,
-      content: [{ type: "text", text: receipt.error ?? `Navigation accepted for ${url}.` }],
-      structuredContent: receipt,
+  function createServer() {
+    const server = new McpServer({ name, version: "0.1.0" }, { extensions: [registry.createServerExtension()] });
+    type Context = { http?: { authInfo?: AuthInfo } };
+    const reply = ({ ok, text }: Outcome): CallToolResult => ({ isError: !ok, content: [{ type: "text", text }] });
+    /** Runs a tool on the caller's browser, if it is open. */
+    const withBrowser = async (ctx: Context, run: (browser: BrowserSession) => Promise<Outcome>) => {
+      const browser = browsers.get(registry.callerId(ctx.http?.authInfo));
+      return reply(browser ? await run(browser) : { ok: false, text: "No browser is open. Call open_browser_kvm first." });
     };
-  });
 
-  registerAppResource(server, "Live remote browser", APP_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
-    contents: [{
-      uri: APP_URI, mimeType: RESOURCE_MIME_TYPE, text: await readFile(appHtml, "utf8"),
-      _meta: { ui: { csp: { connectDomains: [] } } },
-    }],
-  }));
-  return server;
+    registerAppTool(server, "open_browser_kvm", {
+      title: "Open shared browser",
+      description: "Open the browser that you share with the user, or return to it if it is open. Act with the browser_* tools.",
+      inputSchema: z.object({}),
+      _meta: { ui: { resourceUri: APP_URI } },
+    }, async (_args, ctx) => withRealtimeReference<CallToolResult>(
+      reply({ ok: true, text: await openBrowser(registry.callerId(ctx.http?.authInfo)).inspect() }), { sourceId: SOURCE_ID },
+    ));
+
+    server.registerTool("browser_get_state", {
+      title: "Read the browser",
+      description: "Read the open page, who has control, and what the user did recently. Text the user typed is hidden. "
+        + "While the user has control, only the page's name and address are given.",
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true },
+    }, async (_args, ctx) => withBrowser(ctx, async (browser) => ({ ok: true, text: await browser.inspect() })));
+
+    server.registerTool("browser_navigate", {
+      title: "Open a page",
+      description: "Open an HTTP or HTTPS address in the browser.",
+      inputSchema: z.object({ url: browserUrlSchema }),
+    }, async ({ url }, ctx) => withBrowser(ctx, (browser) => browser.act({ type: "browser:navigate", url }, "The page opened.")));
+
+    server.registerTool("browser_history", {
+      title: "Go back, forward or reload",
+      description: "Go back or forward one page, or reload this one.",
+      inputSchema: z.object({ action: z.enum(["back", "forward", "reload"]) }),
+    }, async ({ action }, ctx) => withBrowser(ctx, (browser) => browser.act({ type: `browser:${action}` }, "Done.")));
+
+    server.registerTool("browser_click", {
+      title: "Click",
+      description: "Click a control by its visible name, or a point from browser_get_state. The result says what the page shows afterwards.",
+      inputSchema: z.object({
+        target: target.optional(), x: z.number().min(0).optional(), y: z.number().min(0).optional(),
+      }).refine(({ target, x, y }) => target !== undefined || x !== undefined && y !== undefined, "Give a target, or both x and y."),
+    }, async ({ target, x, y }, ctx) => withBrowser(ctx, (browser) => target === undefined
+      ? browser.act({ type: "browser:click", x, y, space: "viewport" }, `Clicked at ${x}, ${y}.`)
+      : browser.act({ type: "browser:click", target }, `Clicked “${target}”.`)));
+
+    server.registerTool("browser_type", {
+      title: "Type in a field",
+      description: "Replace what is in a text field, and check that the field took it. Refuses password fields: use browser_ask_user for those.",
+      inputSchema: z.object({ target, text: z.string().max(4096), submit: z.boolean().default(false).describe("Press Enter afterwards.") }),
+    }, async ({ target, text, submit }, ctx) => withBrowser(ctx, (browser) =>
+      browser.act({ type: "browser:type", target, text, submit }, `“${target}” now has your text${submit ? ", and Enter was pressed" : ""}.`)));
+
+    server.registerTool("browser_press_key", {
+      title: "Press a key",
+      description: "Press one navigation or editing key.",
+      inputSchema: z.object({ key: z.enum(toolKeys) }),
+    }, async ({ key }, ctx) => withBrowser(ctx, (browser) => browser.act({ type: "browser:key", key }, `Pressed ${key}.`)));
+
+    server.registerTool("browser_scroll", {
+      title: "Scroll",
+      description: "Scroll the page up or down by most of a screen.",
+      inputSchema: z.object({ direction: z.enum(["up", "down"]) }),
+    }, async ({ direction }, ctx) => withBrowser(ctx, (browser) =>
+      browser.act({ type: "browser:scroll", deltaY: direction === "down" ? 480 : -480 }, `Scrolled ${direction}.`)));
+
+    server.registerTool("browser_ask_user", {
+      title: "Hand the browser to the user",
+      description: "Give the user control and tell them what you need, for example to sign in. You cannot act until they hand it back.",
+      inputSchema: z.object({ reason: z.string().trim().min(1).max(200) }),
+    }, async ({ reason }, ctx) => withBrowser(ctx, (browser) => browser.askUser(reason)));
+
+    server.registerTool("browser_close", {
+      title: "Close the browser",
+      description: "Close the shared browser and forget its pages and sign-ins.",
+      inputSchema: z.object({}),
+    }, async (_args, ctx) => withBrowser(ctx, async (browser) => {
+      await browser.stop();
+      return { ok: true, text: "The browser is closed." };
+    }));
+
+    registerAppResource(server, "Shared remote browser", APP_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
+      contents: [{
+        uri: APP_URI, mimeType: RESOURCE_MIME_TYPE, text: await readFile(appHtml, "utf8"),
+        _meta: { ui: { csp: { connectDomains: [] } } },
+      }],
+    }));
+    return server;
+  }
+
+  return {
+    registry, createServer,
+    async close() {
+      clearInterval(reaper);
+      await Promise.all([...browsers.values()].map((browser) => browser.stop()));
+    },
+  };
 }
