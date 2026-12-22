@@ -9,6 +9,7 @@ import { connectSource, createRealtimeClientExtension, type ConnectSourceOptions
 import type { RealtimeSource } from "../src/protocol.js";
 import {
   RealtimeRegistry, startRealtimeMcpServer, type RealtimeRegistryOptions, type RealtimeServerConnection, type RealtimeSourceHandlers,
+  type StartRealtimeMcpServerOptions,
 } from "../src/server.js";
 
 export const socketSource: RealtimeSource = {
@@ -34,14 +35,14 @@ export async function until<T>(check: () => T, timeout = 5_000): Promise<NonNull
   }
 }
 
-/** Starts an MCP server whose bearer token is the caller's name. */
+/** Starts an MCP server. A bearer token is the account's name, optionally with a suffix: "ada" and "ada/2" are one account. */
 export async function serve(
   t: TestContext,
   source: RealtimeSource,
   handlers: RealtimeSourceHandlers = {},
-  options: RealtimeRegistryOptions & { expiresAt?: () => number } = {},
+  options: RealtimeRegistryOptions & Pick<StartRealtimeMcpServerOptions, "authenticate"> & { expiresAt?: () => number } = {},
 ) {
-  const registry = new RealtimeRegistry({ identifyCaller: (auth) => auth?.clientId ?? "anonymous", ...options });
+  const registry = new RealtimeRegistry({ identifyCaller: (auth) => auth?.extra?.account as string, ...options });
   const opened: RealtimeServerConnection[] = [];
   const closed: RealtimeServerConnection[] = [];
   registry.registerSource(source, {
@@ -63,18 +64,21 @@ export async function serve(
     name: "test", port: 0, host: "127.0.0.1", registry,
     createMcpServer: () => new McpServer({ name: "test", version: "1" }, { extensions: [registry.createServerExtension()] }),
     authenticate: (req): AuthInfo | undefined => {
-      const name = req.get("authorization")?.replace("Bearer ", "");
-      return name ? { token: name, clientId: name, scopes: [], expiresAt: options.expiresAt?.() } : undefined;
+      const token = req.get("authorization")?.replace("Bearer ", "");
+      return token
+        ? { token, clientId: "test-host", scopes: [], expiresAt: options.expiresAt?.(), extra: { account: token.split("/")[0] } }
+        : undefined;
     },
+    ...("authenticate" in options && { authenticate: options.authenticate }),
   });
   t.after(() => running.close());
   const url = `http://127.0.0.1:${(running.httpServer.address() as AddressInfo).port}`;
-  const client = async (caller = "ada") => {
+  const client = async (token = "ada") => {
     const client = new Client({ name: "test", version: "1" }, {
       versionNegotiation: { mode: "auto" }, extensions: [createRealtimeClientExtension()],
     });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
-      requestInit: { headers: { Authorization: `Bearer ${caller}` } },
+      requestInit: { headers: { Authorization: `Bearer ${token}` } },
     }));
     t.after(() => client.close());
     return client;

@@ -46,8 +46,8 @@ same access, with no iframe to run code in.
 
 ### What the best alternative can do
 
-The fair comparison is with everything MCP has today, used well: tools, Events, and an
-MCP App with its own connection to the server.
+The fair comparison is with everything MCP has today, used well: tools, resource
+subscriptions, Events, and an MCP App with its own connection to the server.
 
 | Need | Best option today | Is it enough? |
 | --- | --- | --- |
@@ -58,10 +58,11 @@ MCP App with its own connection to the server.
 | Model knows what a person selected in an App | `ui/update-model-context` | **Yes,** if the host shows Apps. |
 | Model watches or listens | Repeated snapshots from a tool | **No.** It misses what happens between snapshots, and has no audio. |
 | Server listens to the user | Upload recorded audio to a tool | **No.** Results arrive only after the user stops. |
-| Model follows live state with no App | Repeated tool calls | **No.** The model has to know when to look. |
+| Model follows live state with no App | Resource subscription, then a read | **For slow changes, yes.** For fast ones we are still measuring it. |
 | Host controls what an App streams | None. The App's connection is private to it. | **No.** The host cannot show, pause, record or stop it. |
 
-The extension is for the last four rows.
+The extension is for the rows marked "No." Whether it should also carry fast-changing state
+with no media depends on the comparison we are running.
 
 ### When to use something simpler
 
@@ -87,7 +88,7 @@ Otherwise:
 | --- | --- |
 | Tool Streaming (PR #43) | It covers output from one call, with a start and an end. These sources exist before the call and continue after it. PR #43 lists handover to live models as something to consider; this is a proposal for that part. |
 | Events | Each event matters and should arrive. In live state, only the latest view matters and older ones should be dropped. Events also do not carry a person's input back. |
-| Resource subscriptions | They say that a resource changed, and the host then reads it. That works for slow changes, but not for media. |
+| Resource subscriptions | They say that a resource changed, and the host then reads it. This works for slow changes. It does not carry media or a person's input. |
 | Tasks | They report the status and result of work. |
 | MCP Apps | They need a UI, and the host cannot see their private connections. |
 | Pluggable Transports (SEP-2598) | They carry MCP messages. This traffic is not MCP messages. |
@@ -170,8 +171,9 @@ A tool call has a schema, approval and a result. A message on a socket has none 
 Early versions of the prototype sent model actions over the live connection, and the model
 was told an edit or keystroke had worked when the server had rejected or dropped it.
 
-It also makes it clear who did what: tool calls come from the model, and input on the live
-connection comes from the user's side.
+Servers decide who acted from the authorized caller, not from the content of a message. How a
+message arrived does not prove whether a person or a model sent it, because an MCP App can call
+tools too.
 
 ### Responsibilities
 
@@ -267,6 +269,16 @@ WebRTC handles audio and video over poor networks, and is what live models use. 
 enough for sources with only state, and avoids a WebRTC stack in those servers and hosts. A
 server supports whichever its source needs.
 
+### Can people on different hosts share a source?
+
+Yes. The server holds the shared state, and each host opens its own connection with its own
+authorization. One person can use Claude and another ChatGPT with the same browser on the same
+server, if both hosts support the extension.
+
+Who is present, what each person may do and how conflicts are settled are decisions for the
+server. They differ between apps, so they do not belong in the protocol. A shared document or
+whiteboard can often work this way with tools, subscriptions and an App, without `realtime`.
+
 ### How does it work with Tasks and Events?
 
 They stay separate and can refer to the same source. An event can say "motion at the loading
@@ -328,7 +340,7 @@ match this document.
 | Are message schemas enough for a model to follow live state? | **No.** The host needed separate code for each source. Observations are the response to this, and are not yet tested. |
 | Can the server run as several instances? | **Not without routing or shared state.** |
 | Can a live model watch a remote MCP feed? | **Built, not yet covered by a repeatable test.** |
-| Is this better than polling tools, Events and Apps? | **Not yet measured.** We are building a comparison of the same tasks done both ways. |
+| Is this better than tools, resource subscriptions, Events and Apps? | **Not yet measured.** We are building a comparison of the same tasks done both ways. |
 | Audio in either direction, stdio, enforced expiry, OAuth | Not built or not tested |
 | Independent host or server | None yet |
 
@@ -362,7 +374,7 @@ match this document.
 
 ## Next steps
 
-1. Finish the comparison with polling, Events and Apps, and remove any use case that does not
+1. Finish the comparison with tools, resource subscriptions, Events and Apps, and remove any use case that does not
    need this.
 2. Update the prototype to this design and test audio, stdio, expiry and several instances.
 3. Find a second, independent host or server and test them together.

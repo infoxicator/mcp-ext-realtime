@@ -21,6 +21,7 @@ export interface RealtimeServerConnection {
   /**
    * Publish the complete current state for the model. Call it on every relevant change: the first is
    * sent at once, then at most two a second with only the latest, and an unchanged one is not sent.
+   * It goes to this connection alone, so include only what `caller` may see.
    */
   publishObservation(content: ObservationContent[]): void;
   /** Send application data to the user's view. Dropped if the connection is not open. */
@@ -33,7 +34,7 @@ export interface RealtimeServerConnection {
 export interface ConnectionHandlers {
   /** The connection is open. Publish the first observation here. */
   onConnect?: (connection: RealtimeServerConnection) => void | Promise<void>;
-  /** Input from the user's side. Do not trust an `actor` field in it. */
+  /** Input from the user's side. Take who acted from `connection.caller`, never from an `actor` field. */
   onApp?: (connection: RealtimeServerConnection, payload: unknown) => void | Promise<void>;
   onBinary?: (connection: RealtimeServerConnection, bytes: Uint8Array) => void | Promise<void>;
   /** Runs once after `onPeer` or `onConnect`, however the connection closed. */

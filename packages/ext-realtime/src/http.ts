@@ -26,8 +26,9 @@ export interface StartRealtimeMcpServerOptions {
   registry: RealtimeRegistry;
   createMcpServer: () => McpServer;
   /**
-   * Verifies an MCP request. Return its authorization, or undefined to answer 401. The default checks
-   * `MCP_BEARER_TOKEN` when it is set and otherwise accepts every request as the same caller.
+   * Verifies an MCP request. Return its authorization, or undefined to answer 401. The registry then
+   * needs `identifyCaller`. The default checks `MCP_BEARER_TOKEN` when it is set and otherwise accepts
+   * every request; either way there is one caller.
    */
   authenticate?: (req: Request) => AuthInfo | undefined | Promise<AuthInfo | undefined>;
   /** Optional callback to add extra Express routes (e.g. demo debug endpoints). */
@@ -84,6 +85,12 @@ function ticketFrom(request: http.IncomingMessage): string | undefined {
 /** Stateless MCP over HTTP, plus the WebSocket endpoint for the registry's sources. */
 export async function startRealtimeMcpServer(options: StartRealtimeMcpServerOptions): Promise<RunningRealtimeMcpServer> {
   const { name, registry } = options;
+  if (options.authenticate && !registry.identifyCaller) {
+    throw new Error(
+      `[${name}] This server authenticates requests, so its RealtimeRegistry needs identifyCaller: ` +
+      "return an account ID that stays the same when the access token is refreshed.",
+    );
+  }
   const host = options.host ?? "0.0.0.0";
   const wsPath = options.wsPath ?? "/realtime/ws";
   const configuredPublicUrl = resolveConfiguredPublicUrl(options);
@@ -135,6 +142,8 @@ export async function startRealtimeMcpServer(options: StartRealtimeMcpServerOpti
 
   const bearerToken = process.env.MCP_BEARER_TOKEN?.trim();
   const authenticate = options.authenticate ?? (bearerToken ? (req: Request) => checkBearerToken(req, bearerToken) : undefined);
+  // The token stands for one account, also after it is replaced.
+  if (bearerToken && !options.authenticate) registry.identifyCaller ??= () => "bearer";
 
   app.all("/mcp", async (req: Request, res: Response) => {
     const auth = await authenticate?.(req);

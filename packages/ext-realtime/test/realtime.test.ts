@@ -122,6 +122,41 @@ for (const source of profiles) {
       await assert.rejects(closeConnection(ada, connection.connectionId), refusedClose);
     });
 
+    test("one account is one caller on every connection and after a token refresh", async (t) => {
+      const server = await serve(t, source);
+      const [first, second, eve] = await Promise.all(["ada/1", "ada/2", "eve"].map((token) => server.client(token)));
+      const connections = [await connect(first, source), await connect(second, source)];
+      await until(() => server.opened.length === 2);
+      assert.deepEqual(server.opened.map(({ caller }) => caller), ["ada", "ada"]);
+
+      const refreshed = await server.client("ada/3");
+      for (const { connectionId } of connections) {
+        await assert.rejects(closeConnection(eve, connectionId), refusedClose);
+        await closeConnection(refreshed, connectionId);
+      }
+      await until(() => connections.every(({ state }) => state === "closed"));
+    });
+
+    test("two callers on one source can receive different observations", async (t) => {
+      const server = await serve(t, source, {
+        onConnect: (connection) => connection.publishObservation(text(`For ${connection.caller}`)),
+      });
+      const callers = ["ada", "eve"];
+      const connections = await Promise.all(callers.map(async (caller) => connect(await server.client(caller), source)));
+      const seen = connections.map((connection) => {
+        const all: unknown[] = [];
+        connection.onObservation(({ seq, content }) => all.push([seq, content]));
+        return all;
+      });
+      await until(() => connections.every(({ observation }) => observation));
+      server.opened.find(({ caller }) => caller === "ada")!.publishObservation(text("Only ada"));
+      await until(() => connections[0].observation?.seq === 2);
+      // Longer than the coalescing interval, so a leaked observation would have arrived.
+      await delay(600);
+      assert.deepEqual(connections.map(({ observation }) => observation?.content), [text("Only ada"), text("For eve")]);
+      assert.ok(!JSON.stringify(seen[0]).includes("eve") && !JSON.stringify(seen[1]).includes("ada"));
+    });
+
     test("closes from another instance that shares the store", async (t) => {
       const directory = await mkdtemp(path.join(tmpdir(), "realtime-store-"));
       t.after(() => rm(directory, { recursive: true, force: true }));
@@ -156,6 +191,26 @@ for (const source of profiles) {
     });
   });
 }
+
+test("a server that authenticates requests does not start without identifyCaller", async (t) => {
+  await assert.rejects(serve(t, socketSource, {}, { identifyCaller: undefined }), /needs identifyCaller/);
+});
+
+test("without its own authentication, a server has one fixed caller", async (t) => {
+  const before = process.env.MCP_BEARER_TOKEN;
+  t.after(() => {
+    if (before === undefined) delete process.env.MCP_BEARER_TOKEN;
+    else process.env.MCP_BEARER_TOKEN = before;
+  });
+  for (const [token, caller] of [["one", "bearer"], ["two", "bearer"], ["", "anonymous"]]) {
+    process.env.MCP_BEARER_TOKEN = token;
+    const server = await serve(t, socketSource, {}, { authenticate: undefined, identifyCaller: undefined });
+    await connect(await server.client(token || "any"), socketSource);
+    await until(() => server.opened.length === 1);
+    assert.equal(server.opened[0].caller, caller);
+    if (token) await assert.rejects(server.client("wrong"));
+  }
+});
 
 test("a ticket works once, on time, and only as a subprotocol", async (t) => {
   const server = await serve(t, socketSource);

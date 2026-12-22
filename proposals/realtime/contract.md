@@ -102,6 +102,10 @@ Rules for observations:
   cursor event.
 - Keep them small. Send at most about two a second; coalesce the rest on the server.
 - Text and image content only.
+- An observation is for one connection. It MUST contain only what that caller may see, and can differ
+  between callers.
+- Older observations are dropped. If the model must know about a change, such as who made it, keep it in
+  the state for a while ("Last changes: ..."), or use an Event if it must not be missed.
 
 Rules for hosts:
 
@@ -114,12 +118,16 @@ Rules for hosts:
 
 - The model acts only through ordinary MCP tools. A tool result reports whether the action took
   effect, not whether it was sent.
-- `app` messages from the host are the user's input. Servers MUST NOT trust an `actor` field in a
-  payload; the path tells them who acted.
+- `app` messages from the host are input from the user's side. Servers MUST take who acted from the
+  authorized caller, never from an `actor` field in a payload. The path is only a hint about whether the
+  person or the model acted, because an App can also call tools. Servers MUST NOT use it to grant access.
 - Every source has a tool that returns its current state, for hosts without this extension.
 
 ## Authorization and lifetime
 
+- The caller is the account that authorized the request, as the server identifies it. It MUST stay the
+  same when the access token is refreshed. Several connections, also from different hosts, can belong to
+  one caller.
 - The server checks the caller's access to the source on `realtime/open`. `realtime/list` leaves out
   sources the caller may not open. Opening one returns the same error as an unknown source.
 - Tickets are single-use, expire within 30 seconds, and are bound to the caller, source and

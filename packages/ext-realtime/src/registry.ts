@@ -39,14 +39,11 @@ export interface RealtimeRegistryOptions {
   /** At most 30 seconds, which is the default. */
   ticketTtlMs?: number;
   /**
-   * Names the caller of a request. The default is a hash of the access token, or "anonymous" without
-   * one. Set it to a stable user ID when the token changes during a user's session.
+   * Names the account that authorized a request, for example its user ID. It must stay the same when the
+   * access token is refreshed, so don't derive it from the token. Required when the server authenticates
+   * requests. Without authentication, everyone is the same "anonymous" caller.
    */
   identifyCaller?: (authInfo: AuthInfo | undefined) => string;
-}
-
-function defaultCaller(authInfo: AuthInfo | undefined): string {
-  return authInfo ? crypto.createHash("sha256").update(authInfo.token).digest("hex") : "anonymous";
 }
 
 export class RealtimeRegistry {
@@ -54,13 +51,14 @@ export class RealtimeRegistry {
   private readonly connections = new Set<ServerConnection>();
   private readonly store: RealtimeStore;
   private readonly ticketTtlMs: number;
-  private readonly identifyCaller: (authInfo: AuthInfo | undefined) => string;
+  /** From the options. The HTTP server sets it when `MCP_BEARER_TOKEN` is the only account. */
+  identifyCaller?: RealtimeRegistryOptions["identifyCaller"];
   private stopping = false;
 
   constructor(options: RealtimeRegistryOptions = {}) {
     this.store = options.store ?? new MemoryRealtimeStore();
     this.ticketTtlMs = Math.min(options.ticketTtlMs ?? MAX_TICKET_TTL_MS, MAX_TICKET_TTL_MS);
-    this.identifyCaller = options.identifyCaller ?? defaultCaller;
+    this.identifyCaller = options.identifyCaller;
   }
 
   registerSource(source: RealtimeSource, handlers: RealtimeSourceHandlers): void {
@@ -199,13 +197,19 @@ export class RealtimeRegistry {
     connection.connected();
   }
 
+  private callerId(authInfo: AuthInfo | undefined): string {
+    const id = this.identifyCaller ? this.identifyCaller(authInfo) : authInfo ? undefined : "anonymous";
+    if (!id) throw new Error("Cannot tell which account sent this request. Check the registry's identifyCaller.");
+    return id;
+  }
+
   /** Serves the `realtime/*` methods. */
   createServerExtension(): ServerExtension {
     return {
       id: REALTIME_EXTENSION_ID,
       setup: (ctx) => {
         const callerOf = (authInfo: AuthInfo | undefined): RealtimeCaller => ({
-          id: this.identifyCaller(authInfo),
+          id: this.callerId(authInfo),
           ...(authInfo?.expiresAt !== undefined && { expiresAt: new Date(authInfo.expiresAt * 1000) }),
         });
         ctx.setRequestHandler(
