@@ -39,6 +39,16 @@ export function ModelFeed({ entries, visible = true, emptyTitle, emptyMessage }:
         </div>
       )}
       {entries.map((item) => {
+        if (item.role === "received") {
+          return (
+            <details key={item.id} className="feed-item received">
+              <summary>{item.text}</summary>
+              {item.content?.map((block, index) => block.type === "text"
+                ? <pre key={index}>{block.text}</pre>
+                : <img key={index} src={`data:${block.mimeType};base64,${block.data}`} alt="Image the model received" />)}
+            </details>
+          );
+        }
         const isMessage = item.role === "user" || item.role === "model";
         return (
           <div key={item.id} className={`feed-item ${item.role}`} role="article" aria-label={item.role === "user" ? "You" : item.role === "model" ? "Assistant" : item.role}

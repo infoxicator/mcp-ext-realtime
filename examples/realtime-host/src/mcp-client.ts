@@ -1,12 +1,9 @@
 import {
-  connectSource,
   createRealtimeClientExtension,
   listSources,
-  type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
 import {
   REALTIME_EXTENSION_ID,
-  type RealtimeProfile,
   type RealtimeSource,
 } from "@mcp-realtime/ext-realtime/protocol";
 import {
@@ -79,7 +76,7 @@ export async function probeAndConnectServer(
       serverName: name,
       method: protocolVersion >= "2026-07-28" ? "server/discover" : "initialize (legacy)",
       direction: "control-http",
-      summary: `Connected stateless MCP ${protocolVersion} (${supportsRealtime ? "io.modelcontextprotocol/realtime advertised" : "no sources extension"})`,
+      summary: `Connected stateless MCP ${protocolVersion} (${supportsRealtime ? "io.modelcontextprotocol/realtime advertised" : "no realtime extension"})`,
       detail: { protocolVersion, capabilities: serverCaps },
     });
 
@@ -157,10 +154,18 @@ export function findUiUriForTool(tool: Tool): string | undefined {
   return getToolUiResourceUri(tool);
 }
 
+/** The App to show for a source opened by hand. A source does not name one, so only if the server has just one. */
+export function onlyAppUri(server: ConnectedServer): string | undefined {
+  const uris = new Set(server.tools.map(findUiUriForTool).filter((uri) => uri !== undefined));
+  return uris.size === 1 ? [...uris][0] : undefined;
+}
+
 export async function invokeServerTool(
   server: ConnectedServer,
   toolName: string,
   args: Record<string, unknown>,
+  /** Who asked for it. The server cannot tell, but the host knows. */
+  caller: "model" | "app" | "user",
   onWireLog: (entry: WireLogEntry) => void,
 ): Promise<CallToolResult> {
   if (!server.client) throw new Error("Server not connected");
@@ -170,41 +175,8 @@ export async function invokeServerTool(
     serverName: server.name,
     method: `tools/call (${toolName})`,
     direction: "control-http",
-    summary: `Invoking tool ${toolName}`,
+    summary: `Called by the ${caller}`,
     detail: args,
   });
   return (await server.client.callTool({ name: toolName, arguments: args })) as CallToolResult;
-}
-
-export async function openHostSource(
-  server: ConnectedServer,
-  descriptor: RealtimeSource,
-  profile: RealtimeProfile,
-  params: Record<string, unknown> | undefined,
-  onWireLog: (entry: WireLogEntry) => void,
-): Promise<RealtimeConnection> {
-  if (!server.client) throw new Error("Server not connected");
-
-  onWireLog({
-    id: crypto.randomUUID(),
-    timestamp: Date.now(),
-    serverName: server.name,
-    method: `realtime/open (${descriptor.id})`,
-    direction: "control-http",
-    summary: `Negotiating host-owned ${profile.toUpperCase()} source via stateless HTTP`,
-    detail: { sourceId: descriptor.id, profile, params },
-  });
-
-  const session = await connectSource(server.client, descriptor, { params, profile });
-
-  onWireLog({
-    id: crypto.randomUUID(),
-    timestamp: Date.now(),
-    serverName: server.name,
-    method: `${profile.toUpperCase()} connected`,
-    direction: profile === "webrtc" ? "realtime-webrtc" : "realtime-ws",
-    summary: `Host owns session ${session.connectionId} (iframe has zero credentials / connect-src 'none')`,
-  });
-
-  return session;
 }

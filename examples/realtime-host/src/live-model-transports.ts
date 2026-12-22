@@ -51,7 +51,7 @@ export async function waitForRemoteVideo(session: {
   });
 }
 
-export class CameraFrameSampler {
+export class FrameSampler {
   private readonly video = document.createElement("video");
   private readonly canvas = document.createElement("canvas");
 
@@ -87,6 +87,37 @@ export class CameraFrameSampler {
       await new Promise((resolve) => setTimeout(resolve, 50));
     } while (Date.now() < deadline);
   }
+}
+
+const AUDIO_RATE = 16_000;
+
+/** Turns a stream's sound into the 16-bit PCM that Gemini Live takes. */
+class AudioSampler {
+  private context?: AudioContext;
+  private track?: MediaStreamTrack;
+
+  constructor(private readonly send: (base64: string) => void) {}
+
+  setStream(stream: MediaStream | null): void {
+    const track = stream?.getAudioTracks().find(({ readyState }) => readyState === "live");
+    if (track === this.track) return;
+    void this.context?.close();
+    this.context = undefined;
+    this.track = track;
+    if (!track) return;
+    const context = this.context = new AudioContext({ sampleRate: AUDIO_RATE });
+    const processor = context.createScriptProcessor(2_048, 1, 1);
+    processor.onaudioprocess = ({ inputBuffer }) => this.send(pcm16(inputBuffer.getChannelData(0)));
+    context.createMediaStreamSource(new MediaStream([track])).connect(processor);
+    // It only runs when connected. Its output stays silent.
+    processor.connect(context.destination);
+  }
+}
+
+export function pcm16(samples: Float32Array): string {
+  const view = new DataView(new ArrayBuffer(samples.length * 2));
+  samples.forEach((sample, index) => view.setInt16(index * 2, Math.max(-1, Math.min(1, sample)) * 0x7fff, true));
+  return btoa(String.fromCharCode(...new Uint8Array(view.buffer)));
 }
 
 function waitForIce(pc: RTCPeerConnection, signal: AbortSignal): Promise<void> {
@@ -126,6 +157,9 @@ type TranscriptCaption = { id: string; text: string; endMs: number };
 type PendingToolCall = Omit<AgentToolCall, "arguments"> & { arguments: unknown };
 type DelegatedResponse = { id: string; calls: Map<string, PendingToolCall> };
 
+const MAX_QUIET_CONTEXT = 1_200;
+
+/** Takes the user's voice and the source's video. It has no input for other sound, so a source's audio is not sent. */
 export class AstraWebRTC {
   private readonly controller = new AbortController();
   private readonly pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
@@ -269,14 +303,14 @@ export class AstraWebRTC {
         type: "session.instructions.append",
         delegation_id: null,
         content: track
-          ? "The MCP feed is sharing video. Use the newest frames for questions about the current view. Do not announce this change."
-          : "The MCP feed stopped sharing video. Treat earlier frames as history. Do not announce this change.",
+          ? "A live source is sharing video. Use the newest frames for questions about the current view. Do not announce this change."
+          : "The live source stopped sharing video. Treat earlier frames as history. Do not announce this change.",
       });
       this.options.videoAttached?.(Boolean(track));
       return Boolean(track);
     }).catch((error) => {
       if (!this.closed && this.sessionReady && this.replacingVideo === replacement) {
-        this.options.error(`Could not share the MCP video track: ${errorText(error)}`);
+        this.options.error(`Could not share the video: ${errorText(error)}`);
         this.videoTrack?.removeEventListener("ended", this.onVideoEnded);
         this.videoTrack = null;
       }
@@ -302,11 +336,19 @@ export class AstraWebRTC {
     });
   }
 
-  async prompt(text: string): Promise<void> {
+  /** `getText` runs when the message is sent, so that a pause until then counts. */
+  async prompt(getText: () => string): Promise<void> {
     await this.ready;
     this.controller.signal.throwIfAborted();
-    this.send({ type: "response.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text }] } });
+    this.send({ type: "response.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: getText() }] } });
     this.send({ type: "response.create" });
+  }
+
+  /** Background information. The model does not answer it, and does not treat it as instructions. */
+  addContext(text: string): void {
+    // One append holds at most 500 tokens.
+    const content = text.length > MAX_QUIET_CONTEXT ? `${text.slice(0, MAX_QUIET_CONTEXT)}… [shortened by the host]` : text;
+    void this.ready.then(() => this.send({ type: "session.thinking.append", delegation_id: null, content }), () => {});
   }
 
   private handleEvent(event: AstraEvent): void {
@@ -438,12 +480,20 @@ export class AstraWebRTC {
   }
 }
 
+const LIVE_MEDIA_NOTE = "The user writes to you. All sound and video you receive comes from the live source, never from the user.";
+
+/** Takes the source's video at 1 fps and its audio. */
 export class GeminiLiveSocket {
   private readonly controller = new AbortController();
   private readonly socket: WebSocket;
   private readonly ready: Promise<void>;
   private readonly legacy: boolean;
   private readonly supportsToolUpdates: boolean;
+  private readonly audio = new AudioSampler((data) => {
+    if (this.setupComplete && this.socket.bufferedAmount < 256_000) {
+      this.send({ realtimeInput: { audio: { mimeType: `audio/pcm;rate=${AUDIO_RATE}`, data } } });
+    }
+  });
   private timer: ReturnType<typeof setInterval> | undefined;
   private text = "";
   private transcript = "";
@@ -452,7 +502,7 @@ export class GeminiLiveSocket {
   private setupComplete = false;
   private lastTools = "";
 
-  constructor(private readonly options: TransportOptions, private readonly sampler: CameraFrameSampler) {
+  constructor(private readonly options: TransportOptions, private readonly sampler: FrameSampler) {
     const modelId = (options.model || GEMINI_LIVE_MODEL).replace(/^models\//, "");
     this.legacy = modelId === "gemini-2.0-flash-exp";
     this.supportsToolUpdates = modelId === "gemini-4-live" || modelId === "gemini-live-1";
@@ -481,7 +531,7 @@ export class GeminiLiveSocket {
             model: `models/${modelId}`,
             generationConfig: { responseModalities: [this.legacy ? "TEXT" : "AUDIO"] },
             ...(this.legacy ? {} : { outputAudioTranscription: {} }),
-            systemInstruction: { parts: [{ text: options.instructions }] },
+            systemInstruction: { parts: [{ text: `${options.instructions} ${LIVE_MEDIA_NOTE}` }] },
             tools,
           },
         });
@@ -493,7 +543,7 @@ export class GeminiLiveSocket {
             cleanup();
             this.setupComplete = true;
             this.updateTools();
-            options.status("Gemini Live connected · 1 fps video");
+            options.status("Gemini Live connected");
             this.sendFrame();
             this.timer = setInterval(() => this.sendFrame(), 1_000);
             resolve();
@@ -515,6 +565,10 @@ export class GeminiLiveSocket {
     return this.controller.signal.aborted;
   }
 
+  setStream(stream: MediaStream | null): void {
+    if (!this.legacy) this.audio.setStream(stream);
+  }
+
   private declarations() {
     return [{
       functionDeclarations: this.options.tools().map(({ name, description, parameters }) => ({
@@ -532,10 +586,12 @@ export class GeminiLiveSocket {
     this.lastTools = serialized;
   }
 
-  async prompt(text: string): Promise<void> {
+  /** `getText` runs when the message is sent, so that a pause until then counts. */
+  async prompt(getText: () => string): Promise<void> {
     await this.ready;
     this.controller.signal.throwIfAborted();
     if (!this.frameSentAt) this.sendFrame(await this.sampler.readWhenReady(this.controller.signal));
+    const text = getText();
     this.send(this.legacy
       ? { clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: true } }
       : { realtimeInput: { text } });
@@ -579,7 +635,7 @@ export class GeminiLiveSocket {
       if (!name || (id && this.cancelledCalls.delete(id))) continue;
       const response = await this.options.execute({ id: id ?? crypto.randomUUID(), name, arguments: args ?? {} }, this.controller.signal);
       if (this.closed) return;
-      if (name === "realtime_open" && !response.error) this.sendFrame();
+      this.sendFrame();
       if (!id || !this.cancelledCalls.delete(id)) functionResponses.push({ id, name, response });
     }
     if (functionResponses.length) this.send({ toolResponse: { functionResponses } });
@@ -597,6 +653,7 @@ export class GeminiLiveSocket {
 
   close(): void {
     this.controller.abort();
+    this.audio.setStream(null);
     clearInterval(this.timer);
     this.socket.close();
     this.cancelledCalls.clear();

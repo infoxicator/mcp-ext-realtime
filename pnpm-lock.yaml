@@ -194,6 +194,9 @@ importers:
       '@mcp-realtime/ext-realtime':
         specifier: workspace:*
         version: link:../../packages/ext-realtime
+      '@mcp-realtime/state-compare':
+        specifier: workspace:*
+        version: link:../../packages/state-compare
       '@modelcontextprotocol/client':
         specifier: ^2.6.0
         version: 2.6.0
@@ -457,12 +460,12 @@ importers:
       '@google/genai':
         specifier: ^1.0.0
         version: 1.52.0(supports-color@8.1.1)
-      '@mcp-realtime/disco-synth-server':
-        specifier: workspace:*
-        version: link:../disco-synth-server
       '@mcp-realtime/ext-realtime':
         specifier: workspace:*
         version: link:../../packages/ext-realtime
+      '@mcp-realtime/state-compare':
+        specifier: workspace:*
+        version: link:../../packages/state-compare
       '@modelcontextprotocol/client':
         specifier: ^2.6.0
         version: 2.6.0
@@ -488,6 +491,9 @@ importers:
         specifier: ^4.2.0
         version: 4.6.7
     devDependencies:
+      '@modelcontextprotocol/server':
+        specifier: ^2.6.0
+        version: 2.6.0
       '@types/cors':
         specifier: ^2.8.19
         version: 2.8.19
@@ -503,6 +509,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.2.2
         version: 19.3.0(@types/react@19.3.4)
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
       '@vitejs/plugin-react':
         specifier: ^4.3.4
         version: 4.7.0(supports-color@8.1.1)(vite@6.4.6(@types/node@22.20.8)(tsx@4.23.16))
@@ -521,6 +530,12 @@ importers:
       vite-plugin-singlefile:
         specifier: ^2.3.0
         version: 2.3.4(rollup@4.71.1)(vite@6.4.6(@types/node@22.20.8)(tsx@4.23.16))
+      werift:
+        specifier: ^0.22.0
+        version: 0.22.9(supports-color@8.1.1)
+      ws:
+        specifier: ^8.18.3
+        version: 8.23.4
 
   examples/security-cam-server:
     dependencies:
@@ -802,6 +817,25 @@ importers:
       werift:
         specifier: ^0.22.0
         version: 0.22.9(supports-color@8.1.1)
+
+  packages/state-compare:
+    dependencies:
+      '@mcp-realtime/ext-realtime':
+        specifier: workspace:*
+        version: link:../ext-realtime
+      '@modelcontextprotocol/client':
+        specifier: ^2.6.0
+        version: 2.6.0
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.8
+      tsx:
+        specifier: ^4.20.3
+        version: 4.23.16
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
 
   packages/testing:
     dependencies:

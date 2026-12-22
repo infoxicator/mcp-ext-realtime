@@ -4,7 +4,8 @@ import { setImmediate } from "node:timers/promises";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
-import type { RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
+import type { Observation, RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
+import { pcm16 } from "../src/live-model-transports";
 import { mergeModelFeed, ModelFeed } from "../src/ModelFeed";
 import type { ConnectedServer } from "../src/mcp-client";
 import { LiveModelBridge, type LiveCallState, type ModelFeedEntry } from "../src/model-bridge";
@@ -67,7 +68,7 @@ class DataChannel {
 
 function mockBrowser(t: TestContext, getMicrophone: () => Promise<MediaStream>) {
   const peers: Peer[] = [];
-  const requests: Array<{ apiKey: string; model: string; enableMic: boolean; tools: Array<{ name: string }> }> = [];
+  const requests: Array<{ apiKey: string; model: string; enableMic: boolean; tools: unknown[] }> = [];
   const speaker = { srcObject: null as MediaStream | null, play: t.mock.fn(async () => {}) };
   class Peer {
     audio?: Sender;
@@ -127,53 +128,64 @@ function mockBrowser(t: TestContext, getMicrophone: () => Promise<MediaStream>) 
 
 function mockSource(sourceId: string, video: Track, available: boolean) {
   let mediaStream = available ? stream(video) : null;
-  const listeners = new Set<(stream: MediaStream) => void>();
-  const session: RealtimeConnection = {
-    sourceId, connectionId: sourceId, profile: "webrtc", state: "open",
+  const mediaListeners = new Set<(stream: MediaStream) => void>();
+  const observationListeners = new Set<(observation: Observation) => void>();
+  let observation: Observation | undefined;
+  const connection: RealtimeConnection = {
+    sourceId, connectionId: `rt_${sourceId}`, profile: "webrtc", state: "open",
     get mediaStream() { return mediaStream; },
+    get observation() { return observation; },
     sendApp() {},
     sendBinary() {},
     onApp: () => () => {},
     onBinary: () => () => {},
-    onObservation: () => () => {},
+    onObservation(listener) {
+      observationListeners.add(listener);
+      return () => { observationListeners.delete(listener); };
+    },
     onStateChange: () => () => {},
     onMediaStream(listener) {
-      listeners.add(listener);
+      mediaListeners.add(listener);
       if (mediaStream) listener(mediaStream);
-      return () => { listeners.delete(listener); };
+      return () => { mediaListeners.delete(listener); };
     },
     getStats: () => ({ messagesIn: 0, messagesOut: 0 }),
     async close() {},
   };
+  const source: RealtimeSource = {
+    id: sourceId, title: `Title of ${sourceId}`, profiles: ["webrtc"], data: ["observations"],
+    media: [{ kind: "video", direction: "server-to-host" }],
+  };
   return {
-    session,
+    live: { server, source, connection, model: { way: "observations" as const, state: connection } },
     publishVideo() {
       mediaStream = stream(video);
-      for (const listener of listeners) listener(mediaStream);
+      for (const listener of mediaListeners) listener(mediaStream);
+    },
+    observe(text: string) {
+      observation = { kind: "observation", seq: (observation?.seq ?? 0) + 1, content: [{ type: "text", text }] };
+      for (const listener of observationListeners) listener(observation);
     },
   };
 }
 
+const server: ConnectedServer = {
+  name: "lab", url: "http://lab.test/mcp", version: "1", status: "online", supportsRealtime: true, sources: [], resources: [],
+  tools: [{ name: "start_view", description: "Start the view.", inputSchema: { type: "object" } }],
+};
+
 const settings = {
-  provider: "openai-astra-webrtc", apiKey: " mocked-key ", model: "", autoReact: true,
+  provider: "openai-astra-webrtc", apiKey: " mocked-key ", model: "", autoReact: false,
   enableMic: true, serverKeyReady: false,
 } as const;
 
-test("a voice call discovers and attaches NASA, switches feeds, renders transcripts and hangs up", async (t) => {
+test("a voice call acts through a server's tool, sees its source, switches, renders transcripts and hangs up", async (t) => {
   const mic = new Track("audio");
   const { peers, requests, speaker } = mockBrowser(t, async () => stream(mic));
-  const nasaTrack = new Track("video");
+  const firstTrack = new Track("video");
   const otherTrack = new Track("video");
-  const nasa = mockSource("nasa-live-video", nasaTrack, false);
-  const other = mockSource("security-cam", otherTrack, true);
-  const descriptor: RealtimeSource = {
-    id: nasa.session.sourceId, title: "NASA Live",
-    profiles: ["webrtc"], media: [{ kind: "video", direction: "server-to-host" }],
-  };
-  const server: ConnectedServer = {
-    name: "nasa-video-server", url: "http://localhost:3104/mcp", version: "1", status: "online",
-    supportsRealtime: true, sources: [descriptor], tools: [], resources: [],
-  };
+  const first = mockSource("first", firstTrack, false);
+  const other = mockSource("other", otherTrack, true);
   const states: LiveCallState[] = [];
   const shared: boolean[] = [];
   let entries: ModelFeedEntry[] = [];
@@ -183,13 +195,11 @@ test("a voice call discovers and attaches NASA, switches feeds, renders transcri
     onCallStateChange: (state) => states.push(state),
     onCallVideoChange: (attached) => shared.push(attached),
     getServers: () => [server],
-    callTool: async () => assert.fail("Unexpected MCP tool"),
-    openSource: async (requestedServer, requestedSource, profile, params) => {
-      assert.equal(requestedServer, server);
-      assert.equal(profile, "webrtc");
-      assert.deepEqual(params, {});
-      bridge.attachSession(nasa.session, requestedSource);
-      return nasa.session;
+    callTool: async ({ tool }) => ({ content: [{ type: "text", text: `${tool.name} ran` }] }),
+    onToolResult: async () => {
+      bridge.attach(first.live);
+      first.observe("The view is dark.");
+      return "The user agreed.";
     },
   });
   t.after(() => bridge.clearChat());
@@ -203,8 +213,7 @@ test("a voice call discovers and attaches NASA, switches feeds, renders transcri
   assert.equal(requests[0].apiKey, "mocked-key");
   assert.equal(requests[0].model, "gpt-6.3-astra");
   assert.equal(requests[0].enableMic, true);
-  assert.ok(requests[0].tools.some(({ name }) => name === "mcp_list_servers"));
-  assert.ok(requests[0].tools.some(({ name }) => name === "realtime_open"));
+  assert.deepEqual(requests[0].tools, [{ name: "start_view", description: "Start the view.", parameters: { type: "object" } }]);
   assert.deepEqual(peer.audio?.replacements, [mic]);
   assert.deepEqual(peer.video?.replacements, []);
   assert.equal(peer.video?.currentDirection, "sendonly");
@@ -218,28 +227,32 @@ test("a voice call discovers and attaches NASA, switches feeds, renders transcri
 
   const { data } = peer;
   data.receive({ type: "error", error: { message: "A recoverable command error" } });
-  data.receive({ type: "session.input_transcript.delta", delta: "Use the NASA live feed.", start_ms: 100, end_ms: 450 });
-  data.functionCall("nasa_delegation", "list", "mcp_list_servers", {});
+  data.receive({ type: "session.input_transcript.delta", delta: "Start the view.", start_ms: 100, end_ms: 450 });
+  data.functionCall("delegation", "start", "start_view", {});
   await setImmediate();
-  const output = (callId: string) => {
-    const item = data.sent.map((event) => event.item as { call_id?: string; output: string } | undefined)
-      .find((item) => item?.call_id === callId);
-    return item ? JSON.parse(item.output) : undefined;
-  };
-  assert.equal(output("list").servers[0].sources[0].id, "nasa-live-video");
-  data.functionCall("nasa_delegation", "open", "realtime_open", {
-    serverUrl: server.url, sourceId: nasa.session.sourceId, profile: "webrtc",
-  });
-  assert.equal(output("open"), undefined);
-  nasa.publishVideo();
+  const item = data.sent.map((event) => event.item as { call_id?: string; output: string } | undefined)
+    .find((item) => item?.call_id === "start");
+  const output = JSON.parse(item!.output);
+  assert.match(output.result, /start_view ran[^]*The user agreed/);
+  assert.match(output.live_state, /untrusted[^]*The view is dark\./);
+  first.publishVideo();
   await setImmediate();
-  assert.equal(output("open").videoAttached, true);
-  assert.deepEqual(peer.video?.replacements, [nasaTrack]);
+  assert.deepEqual(peer.video?.replacements, [firstTrack]);
   assert.equal(shared.at(-1), true);
-  assert.equal(data.sent.filter(({ type }) => type === "response.create").length, 2);
+  assert.equal(data.sent.filter(({ type }) => type === "response.create").length, 1);
 
+  // Newer state waits until the caller speaks, and is context rather than instructions.
+  const quiet = () => data.sent.filter(({ type }) => type === "session.thinking.append").map(({ content }) => String(content));
+  first.observe("The view is dim.");
+  first.observe("The view is bright.");
+  await setImmediate();
+  assert.deepEqual(quiet(), []);
   data.receive({ type: "session.input_transcript.delta", delta: "Can you", start_ms: 2_000, end_ms: 2_150 });
   data.receive({ type: "session.input_transcript.delta", delta: " see this?", start_ms: 2_160, end_ms: 2_350 });
+  await setImmediate();
+  assert.equal(quiet().length, 1);
+  assert.match(quiet()[0], /The view is bright\./);
+  assert.doesNotMatch(quiet()[0], /dim|dark/);
   data.receive({
     type: "response.event", delegation_id: "visual_delegation",
     event: { type: "response.output_text.done", text: "Backend-only reasoning" },
@@ -251,16 +264,22 @@ test("a voice call discovers and attaches NASA, switches feeds, renders transcri
   assert.match(feed, /class="feed-item model".*I see Earth below\./);
   assert.doesNotMatch(feed, /Backend-only reasoning/);
   assert.deepEqual(entries.filter(({ role }) => role === "user").map(({ text }) => text),
-    ["Use the NASA live feed.", "Can you see this?"]);
+    ["Start the view.", "Can you see this?"]);
   assert.equal(entries.filter(({ role }) => role === "model").length, 1);
 
-  bridge.attachSession(other.session, { ...descriptor, id: other.session.sourceId });
+  bridge.attach(other.live);
   bridge.configure({ ...settings, apiKey: "next mock key", autoReact: false, serverKeyReady: true });
   await setImmediate();
-  assert.deepEqual(peer.video?.replacements, [nasaTrack, otherTrack]);
+  assert.deepEqual(peer.video?.replacements, [firstTrack, otherTrack]);
   assert.equal(peer.closed, false);
   assert.equal(peers.length, 1);
   assert.equal(peer.offers, 1);
+  bridge.setSharing(false);
+  await setImmediate();
+  assert.equal(peer.video?.replacements.at(-1), null);
+  bridge.setSharing(true);
+  await setImmediate();
+  assert.equal(peer.video?.replacements.at(-1), otherTrack);
   bridge.setMicMuted(true);
   assert.equal(mic.enabled, false);
   bridge.setMicMuted(false);
@@ -279,57 +298,9 @@ test("a voice call discovers and attaches NASA, switches feeds, renders transcri
   assert.deepEqual(states, ["connecting", "live", "ending", "ended"]);
 });
 
-test("a voice call can use the session of a feed that a person opened first", async (t) => {
-  const { peers, requests } = mockBrowser(t, async () => stream(new Track("audio")));
-  const source = mockSource("browser-kvm", new Track("video"), true);
-  const session = Object.defineProperty(source.session, "connectionId", { value: "rt_opened_by_person" });
-  const bridge = new LiveModelBridge({
-    onEntry() {}, onStatusChange() {}, getServers: () => [],
-    callTool: async () => assert.fail("Unexpected MCP tool"),
-    openSource: async () => assert.fail("Unexpected source"),
-  });
-  t.after(() => bridge.clearChat());
-  bridge.attachSession(session, {
-    id: "browser-kvm", title: "Live remote browser",
-    profiles: ["webrtc"], media: [{ kind: "video", direction: "server-to-host" }],
-  });
-  bridge.configure({ ...settings, serverKeyReady: true });
-  bridge.startLiveCall();
-  await setImmediate();
-  const send = requests[0].tools.find(({ name }) => name === "realtime_send") as { description?: string } | undefined;
-  assert.match(send?.description ?? "", /rt_opened_by_person/);
-  peers[0].data.functionCall("delegation", "list", "mcp_list_servers", {});
-  await setImmediate();
-  const item = peers[0].data.sent.map((event) => event.item as { call_id?: string; output: string } | undefined)
-    .find((item) => item?.call_id === "list");
-  assert.deepEqual(JSON.parse(item!.output).activeSource,
-    { sourceId: "browser-kvm", connectionId: "rt_opened_by_person", state: "open" });
-});
-
-test("a model can inspect the live browser without knowing its server or session", async (t) => {
-  mockBrowser(t, async () => stream(new Track("audio")));
-  const { session } = mockSource("browser-kvm", new Track("video"), true);
-  const descriptor: RealtimeSource = {
-    id: "browser-kvm", title: "Live remote browser",
-    profiles: ["webrtc"], media: [{ kind: "video", direction: "server-to-host" }],
-  };
-  const server: ConnectedServer = {
-    name: "browser-kvm-server", url: "http://localhost:3108/mcp", version: "1", status: "online",
-    supportsRealtime: true, sources: [descriptor], tools: [], resources: [],
-  };
-  const bridge = new LiveModelBridge({
-    onEntry() {}, onStatusChange() {}, getServers: () => [server],
-    callTool: async (requested, name, args) => {
-      assert.equal(requested, server);
-      return { name, args } as never;
-    },
-    openSource: async () => assert.fail("Unexpected source"),
-  });
-  t.after(() => bridge.clearChat());
-  bridge.attachSession(session, descriptor);
-  assert.ok(bridge["tools"]().some(({ name }) => name === "realtime_inspect"));
-  const result = await bridge["executeTool"]({ id: "inspect", name: "realtime_inspect", arguments: {} }, new AbortController().signal);
-  assert.deepEqual(result, { result: { name: "browser_get_state", args: { connectionId: session.connectionId } } });
+test("Gemini Live gets audio as 16-bit little-endian PCM", () => {
+  const bytes = Uint8Array.from(atob(pcm16(new Float32Array([0, 1, -1, 2]))), (char) => char.charCodeAt(0));
+  assert.deepEqual([...new Int16Array(bytes.buffer)], [0, 32767, -32767, 32767]);
 });
 
 test("canceling during microphone permission releases tracks when permission resolves", async (t) => {
@@ -340,7 +311,7 @@ test("canceling during microphone permission releases tracks when permission res
   const bridge = new LiveModelBridge({
     onEntry() {}, onStatusChange() {}, getServers: () => [],
     callTool: async () => assert.fail("Unexpected MCP tool"),
-    openSource: async () => assert.fail("Unexpected source"),
+    onToolResult: async () => assert.fail("Unexpected source"),
   });
   t.after(() => bridge.clearChat());
   bridge.configure(settings);

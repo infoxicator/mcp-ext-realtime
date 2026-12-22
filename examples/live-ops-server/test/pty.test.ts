@@ -214,14 +214,14 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   // The actual CLI uses the same MCP + WS source and can run a prompt with no App resource.
   const cli = spawn(process.execPath, [
     "--import", "tsx", "src/index.ts", "--url", url.href, "--source", PTY_SOURCE,
-    "--terminal", "--duration", "1", "--send",
+    "--duration", "1", "--send",
     JSON.stringify({ type: "pty:start", preset: "deploy-wizard", cols: 80, rows: 24 }),
   ], { cwd: new URL("../../headless-cli/", import.meta.url) });
   const cliOutput = outputOf(cli);
   const cliClosed = once(cli, "close");
   t.after(() => { cli.kill("SIGTERM"); });
   await until(() => cliOutput().includes("Deploy to staging?"), "headless CLI prompt");
-  cli.stdin.write("n\r");
+  cli.stdin.write(`${JSON.stringify({ type: "pty:input", data: "n\r" })}\n`);
   await until(() => cliOutput().includes("Deployment cancelled."), "headless CLI input");
   assert.equal((await cliClosed)[0], 0, cliOutput());
 
