@@ -56,11 +56,23 @@ Open **http://localhost:8080** in your browser.
 
 - The model gets each server's own MCP tools. When two servers use the same name, both become `<server>__<tool>`.
 - When a tool result refers to a realtime source, the host asks you and then opens it. You can also open a source yourself under Feeds. One source is open at a time.
-- The model gets the source's latest observation when it next runs, marked as untrusted, and you see what it received. Letting an observation start a turn is a setting, off by default.
+- The model gets the source's latest state when it next runs, marked as untrusted, and you see what it received. Letting a new state start a turn is a setting, off by default.
+- The state comes from a subscribed resource or from observations. **Live state for the model** in Settings chooses, and the host uses the other way when a source offers only one. **State only** under Feeds follows the resource without a realtime connection.
+- **Pause** in the bar above the stage stops everything the model gets from the open source: video, audio, state and the results of its server's tools. You still see it all. Use it before you type something private. The model keeps what it received earlier, and gets the state as it then is when you resume.
 - Your microphone goes to a source only after you agree to it separately. The bar above the stage always shows what is received and sent, and stops it.
 - When a connection ends, the host shows why and offers to reopen it.
 
 `pnpm test:host` and `pnpm test:cli` check this against a server that exists only in the tests.
+
+### Compare the two ways to get live state
+
+Open **Compare** in the host and choose a source. Both ways follow it at the same time, next to its App or video. You see the state each one would give the model, when each update arrived, and the updates, requests and bytes so far. You can simulate the same network delay on both, and ask the selected model one question with each state. The CLI prints the same comparison as text:
+
+```bash
+pnpm cli --url http://localhost:3103/mcp --source tldraw-live-canvas --compare --delay 80
+```
+
+`pnpm test:compare` checks how updates are matched and counted.
 
 ### Live Document & Code Co-Editor
 
@@ -79,14 +91,18 @@ pnpm cli --url http://localhost:3110/mcp --list
 # Call a tool. If its result refers to a source, the CLI asks before it connects, or connects at once with --yes.
 pnpm cli --url http://localhost:3109/mcp --call disco_get_state
 
-# Open a source. It prints observations and app messages, and counts the media it receives.
+# Open a source. It prints its live state and app messages, and counts the media it receives.
 pnpm cli --url http://localhost:3101/mcp --source security-cam-feed --duration 4
 
 # Send an application message, as the user's view would.
 pnpm cli --url http://localhost:3102/mcp --source collab-canvas --send '{"type":"cursor:move","actor":"agent","x":420,"y":180}' --duration 3
+
+# Follow a source's state resource without a realtime connection.
+# Without --state-only, --state observations takes the state from the connection instead.
+pnpm cli --url http://localhost:3101/mcp --source security-cam-feed --state-only --duration 4
 ```
 
-While it runs, type `call <tool> {json}` to act, a JSON object to send an application message, or `help` for the other commands. It never sends a microphone.
+While it runs, type `call <tool> {json}` to act, a JSON object to send an application message, `wait <seconds>` in a script, or `help` for the other commands. It never sends a microphone.
 
 ### Pair Debugging in Live Ops
 

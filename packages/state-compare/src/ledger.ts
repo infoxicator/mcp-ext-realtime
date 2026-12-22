@@ -134,6 +134,8 @@ export class StateLedger {
       const last = received.at(-1);
       if (last) this.update(way, last.row.content);
       this.sides[way].totals = emptyTotals();
+      // It is not an update, so it must not count as a replaced one either.
+      this.sides[way].used = true;
     }
     this.changed();
   }
@@ -168,6 +170,24 @@ export class StateLedger {
 /** Positive when observations had the state first. Undefined until both have it. */
 export function arrivalDifference({ at, ambiguous }: TimelineRow): number | undefined {
   return at.resource === undefined || at.observations === undefined || ambiguous ? undefined : at.resource - at.observations;
+}
+
+/** One line for a list: what changed since the state before it, or the start of the state. */
+export function summarize(content: ObservationContent[], before?: ObservationContent[], length = 120): string {
+  const text = content.map((block, index) => {
+    if (block.type === "image") return "[image]";
+    const old = before?.[index];
+    const parts = markChanges(old?.type === "text" ? old.text : undefined, block.text);
+    const changed = parts.filter((part) => part.changed);
+    // With the start of its line, so that a single number still says what it is.
+    return changed.length === 0 ? block.text : changed.map((part) => {
+      const lead = parts[parts.indexOf(part) - 1]?.text.split("\n").at(-1) ?? "";
+      return (lead.length > 30 ? `…${lead.slice(-30)}` : lead) + part.text.trimEnd().split("\n")
+        // One long line must not hide the others.
+        .map((line, _, lines) => lines.length > 1 && line.length > 40 ? `${line.slice(0, 40)}…` : line).join("\n");
+    }).join(" … ");
+  }).join(" ").replace(/\s+/g, " ").trim();
+  return text.length > length ? `${text.slice(0, length)}…` : text;
 }
 
 export interface DiffPart { text: string; changed: boolean }

@@ -47,6 +47,11 @@ hostApp.get("/api/servers", (_req, res) => {
   });
 });
 
+// The Compare view links to the question it is about.
+hostApp.get("/discussion.md", (_req, res) => {
+  res.type("text/plain").sendFile("discussion.md", { root: join(__dirname, "../../proposals/realtime") });
+});
+
 hostApp.get("/api/providers", (_req, res) => {
   res.json({
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),

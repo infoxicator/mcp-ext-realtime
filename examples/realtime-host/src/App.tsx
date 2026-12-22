@@ -53,6 +53,7 @@ import { activeModelLabel, modelLabels, ModelSettings, providerModelPresets } fr
 import { Popover } from "./Popover";
 import { ConsentDialog } from "./ConsentDialog";
 import { LiveBar } from "./LiveBar";
+import { Compare } from "./Compare";
 import { offeredWays, type StateWay } from "@mcp-realtime/state-compare";
 import { STATE_WAY_LABELS, type ModelState, SourceController, type ConsentRequest, type SourceState } from "./sources";
 
@@ -67,7 +68,7 @@ const initialCspProof: CspProofState = {
   detail: "Run the network test inside an MCP App to verify the policy.",
 };
 
-type View = "chat" | "mcp-client";
+type View = "chat" | "compare" | "mcp-client";
 interface ActiveApp {
   ui: UiResourcePayload;
   server: ConnectedServer;
@@ -105,6 +106,7 @@ export function App() {
   const activeSession = live.status === "open" ? live.connection ?? null : null;
   const modelState = live.status === "open" ? live.model : undefined;
   const [stateWay, setStateWay] = useState<StateWay>("resource");
+  const stateUsedRef = useRef<(() => void) | null>(null);
   const [consent, setConsent] = useState<{ request: ConsentRequest; answer: (agreed: boolean) => void } | null>(null);
   const [observation, setObservation] = useState<{ from: ModelState; content: ObservationContent[] } | null>(null);
   const [appDataFrom, setAppDataFrom] = useState<RealtimeConnection | null>(null);
@@ -226,6 +228,7 @@ export function App() {
         }
       },
       onCallVideoChange: setCallHasVideo,
+      onStateUsed: () => stateUsedRef.current?.(),
       getServers: () => serversRef.current,
       callTool: ({ server, tool }, args) => invokeServerTool(server, tool.name, args, "model", appendWireLog),
       onToolResult: async ({ server, tool }, args, result, signal) => handleToolResultRef.current?.(server, tool, args, result, signal),
@@ -669,6 +672,7 @@ export function App() {
 
         <nav className="view-switcher" aria-label="Host views">
           <button type="button" aria-controls="chat-view" aria-pressed={view === "chat"} onClick={() => selectView("chat")}>Chat</button>
+          <button type="button" aria-controls="compare-view" aria-pressed={view === "compare"} onClick={() => selectView("compare")}>Compare</button>
           <button type="button" aria-controls="mcp-client-view" aria-pressed={view === "mcp-client"} onClick={() => selectView("mcp-client")}>MCP Client</button>
         </nav>
 
@@ -732,7 +736,7 @@ export function App() {
       {consent && <ConsentDialog key={consent.request.kind} request={consent.request} onAnswer={consent.answer} />}
 
       <main className="host-main">
-        <section id="chat-view" aria-label="Chat" className={`chat-view ${stageVisible ? "split-view" : ""}`} hidden={view !== "chat"}>
+        <section id="chat-view" aria-label="Chat" className={`chat-view ${stageVisible ? "split-view" : ""} ${view === "compare" ? "compare-layout" : ""}`} hidden={view === "mcp-client"}>
           {/* Keep the same iframe node attached across view and stage visibility changes. */}
           <section id="app-stage" className="app-stage" aria-label="App stage" hidden={!stageVisible}>
             <div className="stage-toolbar">
@@ -767,7 +771,7 @@ export function App() {
             </div>
           </section>
 
-          <section className="chat-column" aria-label="Conversation">
+          <section className="chat-column" aria-label="Conversation" hidden={view !== "chat"}>
             {stageAvailable && (
               <div className="chat-toolbar">
                 <button type="button" className="button quiet stage-toggle" aria-controls="app-stage"
@@ -963,6 +967,12 @@ export function App() {
               </form>
             </div>
           </section>
+
+          {view === "compare" && (
+            <Compare live={live} feeds={feeds} sharing={sharing} modelLabel={activeModelLabel(provider, model)}
+              stateUsedRef={stateUsedRef} onOpen={(server, source) => void openSource(server, source).catch(showNotice)}
+              ask={(question, state, signal) => modelBridgeRef.current!.ask(question, state, signal)} />
+          )}
         </section>
 
         <McpInspector

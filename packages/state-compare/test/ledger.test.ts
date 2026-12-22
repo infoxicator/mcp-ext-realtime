@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arrivalDifference, markChanges, StateLedger } from "../src/ledger";
+import { arrivalDifference, markChanges, StateLedger, summarize } from "../src/ledger";
 
 const state = (text: string) => [{ type: "text" as const, text }];
 
@@ -88,5 +88,8 @@ test("changes are marked without altering the text", () => {
   const longer = markChanges("a\nb\nc", "a\nx\nb\nc");
   assert.deepEqual(longer.filter(({ changed }) => changed), [{ text: "x\n", changed: true }]);
   for (const [from, to] of [["", "x"], ["a\nb", "b\na"], ["one", ""], ["x", "x y\nz"]]) assert.equal(markChanges(from, to).map(({ text }) => text).join(""), to);
+  assert.equal(summarize(state(after), state(before)), "Level is 40%");
+  assert.equal(summarize(state(`${"x".repeat(100)} 2`), state(`${"x".repeat(100)} 1`)), `…${"x".repeat(29)} 2`, "A long line does not hide its change.");
+  assert.equal(summarize(state(after)), "Page: Home Level is 40% now. End");
   assert.deepEqual(markChanges(undefined, "new"), [{ text: "new", changed: false }]);
 });

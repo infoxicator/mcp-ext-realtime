@@ -12,6 +12,8 @@
  * --send <json>    Send one application message, as the user's view would
  * --state <way>    Where live state comes from: resource (default) or observations
  * --state-only     With --source: follow its state resource without a realtime connection
+ * --compare        With --source: follow its state both ways at once, print when each update arrived, and the totals at the end
+ * --delay <ms>     With --compare: simulate a network round trip on both sides: 0, 80 or 200
  *
  * While it runs, each line of input is a command. Type "help" for a list.
  */
@@ -20,12 +22,13 @@ import {
   connectSource, createRealtimeClientExtension, followState, getRealtimeReference, listSources, type LiveState, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
 import { REALTIME_EXTENSION_ID, type Observation, type RealtimeProfile, type RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
-import { offeredWays, otherWay, type StateWay } from "@mcp-realtime/state-compare";
+import { DELAYS, offeredWays, otherWay, StateComparison, type StateWay } from "@mcp-realtime/state-compare";
 import { Client, StreamableHTTPClientTransport, type CallToolResult } from "@modelcontextprotocol/client";
 import readline from "node:readline";
 import { parseArgs } from "node:util";
 import { RTCPeerConnection, useOPUS, useVP8 } from "werift";
 import WebSocket from "ws";
+import { reportComparison, watchComparison } from "./compare";
 
 const HELP = `Commands:
   sources               List the sources
@@ -35,6 +38,7 @@ const HELP = `Commands:
   reopen                Open the last source again
   close                 Close the connection
   {...}                 Send a JSON object to the source as the user's view would
+  wait <seconds>        Wait before the next command, for scripts
   quit`;
 
 const WAY_LABELS: Record<StateWay, string> = { resource: "subscribed resource", observations: "observations" };
@@ -83,6 +87,7 @@ class Session {
   private connection?: RealtimeConnection;
   private last?: { sourceId: string; params?: Record<string, unknown> };
   private live?: { way: StateWay; state: LiveState };
+  private comparison?: StateComparison;
   private stats?: ReturnType<typeof setInterval>;
   readonly input = readline.createInterface({ input: process.stdin });
   private answer?: (line: string) => void;
@@ -90,7 +95,7 @@ class Session {
   constructor(
     private readonly client: Client,
     private readonly supported: boolean,
-    private readonly options: { profile?: RealtimeProfile; state: StateWay; yes: boolean; onEnded: () => void },
+    private readonly options: { profile?: RealtimeProfile; state: StateWay; yes: boolean; url: string; compare: boolean; delay: number; onEnded: () => void },
   ) {}
 
   get isOpen(): boolean {
@@ -153,20 +158,32 @@ class Session {
       log("This source also accepts audio or video from you. This client sends none.");
     }
 
-    const from = connection.profile === "webrtc" ? "← (DataChannel)" : "←";
-    connection.onApp((payload) => log(from, JSON.stringify(payload)));
-    connection.onBinary((bytes) => log(from, `[binary frame: ${bytes.byteLength} bytes]`));
-    await this.follow(source, connection);
     connection.onStateChange(() => {
       if (this.connection !== connection) return;
       this.forget();
       log(connection.ended ? `The server ended ${connection.connectionId}: ${connection.ended}.` : `Lost ${connection.connectionId}.`);
       this.options.onEnded();
     });
+    if (this.options.compare) return this.compare(source, connection);
+    const from = connection.profile === "webrtc" ? "← (DataChannel)" : "←";
+    connection.onApp((payload) => log(from, JSON.stringify(payload)));
+    connection.onBinary((bytes) => log(from, `[binary frame: ${bytes.byteLength} bytes]`));
+    await this.follow(source, connection);
     if (source.media?.length) this.stats = setInterval(() => {
       const { video, audio } = media;
       log(`VP8 RTP packets=${video.packets}, bytes=${video.bytes}; Opus RTP packets=${audio.packets}, bytes=${audio.bytes}`);
     }, 1000);
+  }
+
+  private async compare(source: RealtimeSource, connection: RealtimeConnection) {
+    const ways = offeredWays(source);
+    if (ways.length < 2) {
+      throw new Error(ways.length === 0 ? `"${source.title}" has no live state, so there is nothing to compare.`
+        : `"${source.title}" offers only ${ways[0] === "resource" ? "a subscribed resource" : "observations"}, so there is nothing to compare.`);
+    }
+    const { url, delay } = this.options;
+    this.comparison = await StateComparison.start({ url, source, connection, delay });
+    watchComparison(this.comparison, source.title);
   }
 
   /** Only the state, without a realtime connection. */
@@ -218,6 +235,11 @@ class Session {
   }
 
   private forget() {
+    if (this.comparison) {
+      reportComparison(this.comparison);
+      void this.comparison.close();
+      this.comparison = undefined;
+    }
     clearInterval(this.stats);
     this.connection = undefined;
     const { live } = this;
@@ -248,7 +270,8 @@ class Session {
     }
     const [, verb, name, rest] = text.match(/^(\S*)\s*(\S*)\s*([^]*)$/)!;
     if (verb === "quit") return false;
-    if (verb === "sources") printSources(await this.sources());
+    if (verb === "wait" && Number(name) > 0) await new Promise((resolve) => setTimeout(resolve, Number(name) * 1000));
+    else if (verb === "sources") printSources(await this.sources());
     else if (verb === "tools") await this.tools();
     else if (verb === "call" && name) await this.call(name, json(rest));
     else if (verb === "open" && name) await this.open(name, json(rest));
@@ -269,6 +292,7 @@ async function main() {
       url: { type: "string" }, source: { type: "string" }, params: { type: "string" }, call: { type: "string" }, args: { type: "string" },
       profile: { type: "string" }, duration: { type: "string" }, send: { type: "string" },
       state: { type: "string", default: "resource" }, "state-only": { type: "boolean", default: false },
+      compare: { type: "boolean", default: false }, delay: { type: "string", default: "0" },
       yes: { type: "boolean", default: false }, list: { type: "boolean", default: false },
     },
   });
@@ -277,6 +301,9 @@ async function main() {
   if (profile !== undefined && profile !== "webrtc" && profile !== "websocket") throw new Error("--profile is webrtc or websocket.");
   const { state } = args;
   if (state !== "resource" && state !== "observations") throw new Error("--state is resource or observations.");
+  const delay = Number(args.delay);
+  if (!DELAYS.some((value) => value === delay)) throw new Error(`--delay is ${DELAYS.join(", ")}.`);
+  if (args.compare && (!args.source || args["state-only"])) throw new Error("--compare needs --source, and a connection.");
 
   const client = new Client(
     { name: "mcp-realtime-headless-cli", version: "0.1.0" },
@@ -292,26 +319,29 @@ async function main() {
   const stopped = new Promise<void>((resolve) => { stop = resolve; });
   const interactive = Boolean(process.stdin.isTTY);
   const session = new Session(client, supported, {
-    profile, state, yes: args.yes,
+    profile, state, yes: args.yes, url: args.url, compare: args.compare, delay,
     onEnded() {
       if (interactive) console.log('Type "reopen" to connect again.');
       else stop();
     },
   });
+  // Lines from a script can arrive at once. They wait until the first call or source is done.
+  let ready!: () => void;
+  let queue = new Promise<void>((resolve) => { ready = resolve; });
+  session.input.on("line", (line) => {
+    const run = () => session.command(line).then((more) => { if (!more) stop(); })
+      .catch((error: unknown) => log("Error:", error instanceof Error ? error.message : String(error)));
+    // An answer belongs to the command that waits for it. Other commands run one at a time.
+    if (session.asking) void run();
+    else queue = queue.then(run);
+  });
+  // A comparison is over when its script is.
+  if (args.compare && !interactive && !args.duration) session.input.on("close", () => { void queue.then(stop); });
   try {
     printSources(await session.sources());
     if (args.list || (!args.source && !args.call)) await session.tools();
     if (args.list) return;
 
-    // Read input before the first call, which may ask for consent.
-    let queue = Promise.resolve();
-    session.input.on("line", (line) => {
-      const run = () => session.command(line).then((more) => { if (!more) stop(); })
-        .catch((error: unknown) => log("Error:", error instanceof Error ? error.message : String(error)));
-      // An answer belongs to the command that waits for it. Other commands run one at a time.
-      if (session.asking) void run();
-      else queue = queue.then(run);
-    });
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
     if (args.source && args["state-only"]) await session.openState(args.source);
@@ -320,6 +350,7 @@ async function main() {
     if (args.call) await session.call(args.call, json(args.args));
     if (!interactive && !session.isOpen) return;
     if (interactive) console.log('Type "help" for commands, or press Ctrl-C to stop.');
+    ready();
     if (args.duration) setTimeout(stop, Number(args.duration) * 1000);
     await stopped;
   } finally {
