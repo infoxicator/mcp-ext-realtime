@@ -111,14 +111,15 @@ export function done(text: string, structuredContent?: Record<string, unknown>):
  * enough for a host without the realtime extension, which ignores the reference.
  */
 export function opened(source: { id: string; title: string; stateResource: string }, state: string, structuredContent?: Record<string, unknown>) {
-  const { content } = done(state);
-  return withRealtimeReference({
-    content: [...content, {
+  const result = {
+    _meta: {},
+    content: [...done(state).content, {
       type: "resource_link" as const, uri: source.stateResource, name: source.id, title: source.title, mimeType: "text/plain",
       description: "The current state. Subscribe to it to follow changes.",
     }],
     ...(structuredContent && { structuredContent }),
-  }, { sourceId: source.id });
+  };
+  return withRealtimeReference(result, { sourceId: source.id });
 }
 
 /** The result of an action that did not take effect. */

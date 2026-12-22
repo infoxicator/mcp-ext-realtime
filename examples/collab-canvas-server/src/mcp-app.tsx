@@ -1,14 +1,14 @@
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
 import {
-  ArrowRight, Boxes, Database, GitBranch, Layers, LayoutGrid, ListOrdered,
+  Boxes, Database, GitBranch, Layers, LayoutGrid, ListOrdered,
   RotateCcw, Send, ShieldCheck, Sparkles, StickyNote, Trash2, Zap,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BOARD_HEIGHT, BOARD_WIDTH, SOURCE_ID, NODE_HEIGHT, NODE_WIDTH, SAMPLE_PROMPT,
-  clampPosition, createShape, nodeKinds, openPosition,
+  clampPosition, nodeKinds, openPosition,
   type Author, type BoardEvent, type BoardInput, type BoardSnapshot, type CollabMetrics,
   type Edge, type NodeKind, type Point, type Shape,
 } from "./board-protocol.js";
@@ -35,7 +35,7 @@ interface Drag {
 
 function applyEvent(
   board: BoardSnapshot | null,
-  event: Exclude<BoardEvent, CollabMetrics | { type: "agent:request" }>,
+  event: Exclude<BoardEvent, CollabMetrics | { type: "board:error" }>,
 ): BoardSnapshot | null {
   if (event.type === "board:snapshot") return event;
   if (!board) return board;
@@ -71,7 +71,7 @@ function applyEvent(
 }
 
 function WhiteboardApp() {
-  const { error: appError } = useApp({
+  const { app, error: appError } = useApp({
     appInfo: { name: "Collaborative whiteboard", version: "0.1.0" },
     capabilities: {},
     autoResize: false,
@@ -100,7 +100,11 @@ function WhiteboardApp() {
         setMetrics(event);
         return;
       }
-      if (event.type === "agent:request") {
+      if (event.type === "board:error") {
+        setNotice(event.message);
+        drag.current = null;
+        pendingMove.current = null;
+        setPreview(undefined);
         return;
       }
       if (event.type === "board:snapshot" ||
@@ -137,6 +141,10 @@ function WhiteboardApp() {
     };
   }, [connectionId, state, send]);
 
+  useEffect(() => {
+    if (ready) send({ type: "selection:set", id: selectedId ?? null } satisfies BoardInput);
+  }, [ready, selectedId, send]);
+
   function boardPoint(event: PointerEvent): Point | undefined {
     const matrix = svg.current?.getScreenCTM();
     if (!matrix) return;
@@ -151,7 +159,7 @@ function WhiteboardApp() {
     if (!source) {
       setConnectFrom(id);
     } else if (id !== source.id) {
-      send({ type: "edge:upsert", actor: "human", edge: { id: crypto.randomUUID(), from: source.id, to: id } } satisfies BoardInput);
+      send({ type: "edge:add", id: crypto.randomUUID(), from: source.id, to: id } satisfies BoardInput);
       setConnectFrom(undefined);
       setConnecting(false);
     }
@@ -194,9 +202,9 @@ function WhiteboardApp() {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      if (cursor.current) send({ type: "cursor:move", actor: "human", ...cursor.current } satisfies BoardInput);
+      if (cursor.current) send({ type: "cursor:move", ...cursor.current } satisfies BoardInput);
       const active = drag.current;
-      if (active) send({ type: "shape:move", actor: "human", id: active.id, ...active.position } satisfies BoardInput);
+      if (active) send({ type: "shape:move", id: active.id, ...active.position } satisfies BoardInput);
     });
   }
 
@@ -216,7 +224,7 @@ function WhiteboardApp() {
     const changeId = crypto.randomUUID();
     pendingMove.current = { id: held.id, changeId, sentAt: performance.now() };
     setPreview({ id: held.id, point: position });
-    send({ type: "shape:move", actor: "human", id: held.id, ...position, changeId } satisfies BoardInput);
+    send({ type: "shape:move", id: held.id, ...position, changeId } satisfies BoardInput);
   }
 
   function addNode(kind: NodeKind): void {
@@ -227,15 +235,15 @@ function WhiteboardApp() {
       setNotice("No open space. Move or delete a node first.");
       return;
     }
-    const shape = createShape(crypto.randomUUID(), kind, kinds[kind].label, available, "human");
-    send({ type: "shape:upsert", actor: "human", shape } satisfies BoardInput);
-    setSelectedId(shape.id);
+    const id = crypto.randomUUID();
+    send({ type: "shape:add", id, kind, label: kinds[kind].label, ...available } satisfies BoardInput);
+    setSelectedId(id);
     setNotice("");
   }
 
   function deleteSelected(): void {
     if (!ready || !selected) return;
-    send({ type: "shape:delete", actor: "human", id: selected.id } satisfies BoardInput);
+    send({ type: "shape:delete", id: selected.id } satisfies BoardInput);
     setSelectedId(undefined);
   }
 
@@ -251,14 +259,25 @@ function WhiteboardApp() {
     }
   }
 
-  function requestAgent(text: string): void {
-    const message = text.trim();
-    if (ready && message) send({ type: "agent:request", prompt: message } satisfies BoardInput);
+  /** Asks in the host's chat, so that the host's own model answers. It edits the board with tools. */
+  async function requestAgent(text: string): Promise<void> {
+    if (!app?.getHostCapabilities()?.message) {
+      setNotice("This host does not accept messages from an app. Ask in its chat instead.");
+      return;
+    }
+    setNotice("");
+    try {
+      const { isError } = await app.sendMessage({ role: "user", content: [{ type: "text", text: text.trim() }] });
+      if (isError) setNotice("The host did not accept the message.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error));
+    }
   }
 
   function submitPrompt(event: FormEvent): void {
     event.preventDefault();
-    requestAgent(prompt);
+    if (!prompt.trim()) return;
+    void requestAgent(prompt);
     setPrompt("");
   }
 
@@ -356,7 +375,7 @@ function WhiteboardApp() {
                 onBlur={(event) => {
                   const label = event.currentTarget.value.trim();
                   if (ready && label && label !== selected.label) {
-                    send({ type: "shape:upsert", actor: "human", shape: { ...selected, label } } satisfies BoardInput);
+                    send({ type: "shape:rename", id: selected.id, label } satisfies BoardInput);
                   } else {
                     event.currentTarget.value = selected.label;
                   }
@@ -364,6 +383,7 @@ function WhiteboardApp() {
                 onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
               />
             </label> : <span>Drag a node to move it</span>}
+          {roundTripMs !== undefined && <span>Last drag confirmed in {roundTripMs.toFixed(1)} ms</span>}
           {notice && <span className="notice" role="status">{notice}</span>}
         </div>
       </section>
@@ -372,7 +392,7 @@ function WhiteboardApp() {
         <div className="agent-heading">
           <span className="agent-icon" aria-hidden="true"><Sparkles size={18} /></span>
           <div>
-            <h2>Host Agent co-editor</h2>
+            <h2>Ask the host's model</h2>
             <p role="status">{metrics?.agentStatus ?? "Waiting for the board"}</p>
           </div>
           <button className="agent-switch" type="button" role="switch" aria-checked={metrics?.agentEnabled ?? false}
@@ -381,9 +401,9 @@ function WhiteboardApp() {
           </button>
         </div>
         <div className="agent-actions">
-          <button type="button" disabled={!ready} onClick={() => requestAgent(SAMPLE_PROMPT)}>+ Cache &amp; DB</button>
-          <button type="button" disabled={!ready} onClick={() => requestAgent("Auto-layout the board")}><LayoutGrid size={14} />Auto-Layout</button>
-          <button type="button" disabled={!ready} onClick={() => requestAgent("Review the architecture")}><StickyNote size={14} />Arch Review</button>
+          <button type="button" disabled={!ready} onClick={() => void requestAgent(SAMPLE_PROMPT)}>+ Cache &amp; DB</button>
+          <button type="button" disabled={!ready} onClick={() => void requestAgent("Lay out the collaborative board so that nothing overlaps and the connections read from left to right.")}><LayoutGrid size={14} />Auto-Layout</button>
+          <button type="button" disabled={!ready} onClick={() => void requestAgent("Review the architecture on the collaborative board and add your findings as notes.")}><StickyNote size={14} />Arch Review</button>
           <form className="prompt" onSubmit={submitPrompt}>
             <input aria-label="Agent prompt" placeholder="Ask the agent to edit…" maxLength={500} value={prompt}
               onChange={(event) => setPrompt(event.target.value)} disabled={!ready} />
@@ -391,21 +411,6 @@ function WhiteboardApp() {
               <Send size={15} /><span className="sr-only">Send agent prompt</span>
             </button>
           </form>
-        </div>
-      </section>
-
-      <section className="comparison" aria-label="Live comparison">
-        <h2>Live comparison</h2>
-        <div className="comparison-grid">
-          <article className="realtime">
-            <h3>Realtime source</h3>
-            <p><strong>~15 ms</strong> delta <span>·</span> <strong>{metrics?.updateModelContextTurns ?? 0}</strong> <code>updateModelContext</code> turns</p>
-            {roundTripMs !== undefined && <p>Last drag acknowledgement <strong>{roundTripMs.toFixed(1)} ms</strong></p>}
-          </article>
-          <article>
-            <h3>Legacy Excalidraw / tldraw MCP Apps</h3>
-            <p><strong>2,000 ms</strong> debounce <ArrowRight size={12} /> checkpoint upload <ArrowRight size={12} /> wait for next turn</p>
-          </article>
         </div>
       </section>
 
