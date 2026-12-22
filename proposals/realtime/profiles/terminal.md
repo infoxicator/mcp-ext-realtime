@@ -51,9 +51,11 @@ Rules:
 
 ## Open questions
 
-- **Is `realtime` needed for it?** The same agreement works over tools and Events ([question 11](../discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile)).
+- **Is `realtime` needed for it?** The same agreement works over tools and Events, with other costs ([question 12](../discussion.md#12-does-every-live-interaction-need-its-own-connection)).
+- **A late command can run after a handback.** The server checks who has control, but not whether the command was sent before control changed. A control generation could
+  refuse it ([question 9](../discussion.md#9-should-mcp-define-a-common-way-to-hand-over-control)). Not built.
 - **Several views have different sizes.** The last one to resize wins, which can look wrong in the others.
-- **Keys typed while the connection is down are lost.** Tools that repeat a failed call kept them, but running old keys later may not be what the person wants.
+- **Keys typed while the connection is down are lost.** Tools that repeat a failed call kept them, but running old keys later may not be what the person wants ([question 13](../discussion.md#13-what-should-survive-a-lost-connection)).
 - **What if the person forgets to hand control back?** The agent waits. A host could remind them, or offer a time limit.
 - **Positions do not say which terminal they belong to.** After a server restart, an old position could be mistaken for a new one.
 - **Output is untrusted.** Like SSH, it goes to the person's real terminal, where it could change the title or clipboard. A host may want to filter it.

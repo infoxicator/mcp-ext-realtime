@@ -53,7 +53,7 @@ remote use, set `BROWSER_KVM_HOST=0.0.0.0` and `MCP_BEARER_TOKEN`. `BROWSER_KVM_
 - Key presses took about 41 ms both as tool calls and on a connection, but a tool call used 985 bytes a key against 49, and
   overlapping calls sometimes arrived out of order.
 - An App could open its own connection to the server. Then every server builds its own streaming, the App needs
-  network access, and the host cannot see, stop or share the stream.
+  network access, and the host can only close the whole App. It has no agreed way to see, pause or share the stream itself.
 
 **Against**
 

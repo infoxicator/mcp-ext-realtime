@@ -6,13 +6,22 @@ why, and where to find the old version.
 This records the author's choices so far. It does not settle anything for the working group. The open
 choices are in [discussion.md](discussion.md).
 
-- **Current design:** [proposal.md](proposal.md) and [contract.md](contract.md)
-- **Earlier documents:** [brief](history/01-realtime-brief.md),
-  [problem statement](history/02-problem-statement.md),
-  [audio and video only draft](history/03-audio-video-only-draft.md),
-  [narrowed proposal](history/04-narrowed-proposal.md) and its [questions](history/05-narrowed-questions.md)
+- **Current design:** [proposal.md](proposal.md). What the code implements is in [contract.md](contract.md), and
+  [the status table](proposal.md#what-exists-today) separates the prototype, the experiments and the ideas not built
 - **Earlier prototype:** commit `8ce7010`, the last one that used `channels`
 - **What was removed or replaced in the code:** [prototype-changes.md](prototype-changes.md)
+
+## Earlier documents
+
+| Document | As of |
+| --- | --- |
+| [01 Brief](history/01-realtime-brief.md) | First brief, December 2026 |
+| [02 Problem statement](history/02-problem-statement.md) | December 2026 |
+| [03 Audio and video only draft](history/03-audio-video-only-draft.md) | First rewrite, 22 December 2026 |
+| [04 Narrowed proposal](history/04-narrowed-proposal.md) and [05 its questions](history/05-narrowed-questions.md) | Commit `9dcad3b`, 22 December 2026 |
+| [06 Widened proposal](history/06-widened-proposal.md) and [07 its questions](history/07-widened-questions.md) | Commit `82604f0`, 22 December 2026 |
+
+To see an original without changed links, run `git show 82604f0:proposals/realtime/proposal.md`, or the same with another commit or file.
 
 ## How the direction changed
 
@@ -23,11 +32,64 @@ choices are in [discussion.md](discussion.md).
 | 3. Audio and video only | Live data left for later, because only media worked without custom host code. | Too narrow. The aim is to cover everything that current MCP cannot, including a person and a model sharing something live. |
 | 4. Audio, video and live state | Observations tell the model what it needs to know. The model acts through tools. Every use case has to beat the simpler MCP option. | We measured it. In our tests, live state without media did not beat resource subscriptions or Events. |
 | 5. Options for the group, with a narrow scope | Both ways to deliver live state, and both connection types, stay in the prototype. The proposal gives evidence and a recommendation, but suggests `realtime` only for audio and video. | It drew conclusions that the tests did not support, and closed questions that should be explored. See [below](#why-we-widened-the-scope-again). |
-| 6. Current: a broad question and a small first step | People, apps and models taking part in something live, whatever they exchange. One common lifecycle, with separate profiles decided by experiments. | |
+| 6. A broad question and a small first step | People, apps and models taking part in something live, whatever they exchange. One common lifecycle, with separate profiles decided by experiments. | It still assumed that live traffic needs its own connection, although the [terminal experiment](#what-the-terminal-experiment-changed) had worked without one. It missed two existing MCP features. |
+| 7. Current: what an interaction means, apart from how it travels | One meaning on several bindings, tools and Events included. Two firm requirements: taking over the agent's own browser, and working with no App. | |
 
-The first of those experiments, a terminal, is done. See [what it changed](#what-the-terminal-experiment-changed).
+## What the second review changed
+
+On 22 December 2026 the same second AI model that wrote [the first review](#why-we-widened-the-scope-again) reviewed the proposal again, with more reasoning, and corrected its own first review. The author then confirmed two
+requirements: **take over the exact browser the agent is using and hand it back at any moment**, and **realtime with no iframe or MCP App**, where the host follows a source for the model and the model
+acts. This update was written on 23 December 2026. We checked both reviews against the specifications and our code first, and both needed corrections.
+
+**No code changed.** Everything marked "candidate" below is an idea that nobody has built.
+
+### Changes
+
+| Before | Now | Why | Status |
+| --- | --- | --- | --- |
+| Live traffic travels over WebRTC or WebSocket | Meaning is separate from the binding, and tools with Events are one binding | The terminal worked on both | Candidate. One experiment supports it |
+| The two designs for a terminal "performed the same" | Typical delay is similar. Traffic, requests, recovery and flow control are not, and loss and the cost of staying connected were not measured | Similar median delay does not make designs equal | Correction |
+| The main browser example is a login page | It is taking over the agent's browser at any moment. Login is one example, compared with URL elicitation and Tasks | A login alone may not need anything new | Author's requirement |
+| Working without an App was one advantage among others | It is a requirement | The author's intent | Author's requirement. Sources open with no App in the prototype. A host running an agent with no UI is not built |
+| "The host cannot see, pause or stop" an App's stream | The host can restrict and close an App. No agreed way exists to manage one stream, or give it to a model | The old claim was wrong | Correction |
+| Sources and connections | Sources, interactions and connections. A handle for the interaction is the first thing to try | A lost connection should not decide who has control | Candidate |
+| Announce changes of control | The same, plus a control generation that the server checks just before acting | A late command can arrive after control has changed twice | Candidate |
+| The server uses the authorized caller | The same for access. Who acted within one account is a separate, open question | The account does not say which participant acted | Open |
+| Reconnecting was mostly a transport detail | Each profile states a recovery rule for each kind of data | Our terminal kept or dropped all keys typed offline, and neither is right by default | Candidate |
+| Pausing protects a private moment | It protects against the model, not the host | The host shows the picture and passes on the keys | Correction |
+| Continuous sources need a live model | A server or host could keep recent history for a model that takes turns. Several servers at once is an experiment | Cheaper, and it uses models people have | Open experiment |
+| Ask Transports to sponsor the work | Start there, and ask where the meaning belongs | Its [charter](https://modelcontextprotocol.io/community/working-groups/transports) leaves out application-layer behavior | Correction, ours |
+| First version: the lifecycle and one or two profiles | One profile, and no fixed methods until two bindings and a second implementer have tried it | Keep the first SEP small | Recommendation |
+
+### Corrections to the first review
+
+These are the reviewer's own.
+
+- **It called terminals a strong case for `realtime`.** They are a strong case for an agreement. The experiment did not show that they need a connection of their own.
+- **It treated Events as suitable only for separate occurrences.** They are ordered within a push or poll subscription and can carry structured data.
+- **It missed URL elicitation and Tasks,** and so did we. It called the shared browser a strong case without comparing them. The case holds for taking over the same browser, not for a login alone.
+- **It overstated the limits of Apps.** A host can restrict and close one, and an App works in any host that supports Apps.
+
+### Corrections to the second review
+
+- **It listed drawing strokes and timed telemetry as candidates for Events,** and left open whether they fit. [SEP-3415](https://modelcontextprotocol.io/seps/3415-events-extension) leaves multimedia and high-throughput streams out, has no flow control in the protocol, and does not order webhooks.
+  Events stay a candidate at human speed.
+- **"A 137-fold difference in bytes" is true of our test, not of the protocols.** Much of it is HTTP headers and JSON in one client.
+- **One of its two races is already handled.** Our browser and terminal check control when a command runs, so a late command is refused while the person has control. The other, after the handback, is a real gap.
+- **It said URL elicitation covers a login.** It covers one that the *server* needs. It does not sign in the agent's browser, unless its page shows that browser. The review did not consider that version, which may be the strongest rival to our main example.
+- **The handover test it cites is ours,** and used scripts with no delayed commands. It says nothing about the race the review describes.
+- **A trusted way to say who acted** needs more than a field. MCP already says that a client's description of itself is not verified.
+
+### What stays the same
+
+- Tools for actions with consequences, resources for current state, and Events for alerts.
+- Speed is not the case for `realtime`. All results against it stay, here and in the [evidence](../../evidence/README.md).
+- Audio, video and data all stay in scope. A wider choice of bindings is not a return to media only.
+- Observations, WebSocket and WebRTC all keep working in the prototype.
 
 ## Why we widened the scope again
+
+*This is the first review. Some of its conclusions were [corrected later](#corrections-to-the-first-review).*
 
 On 22 December 2026 the proposal was reviewed by a second AI model, which had not worked on it. It
 agreed with withdrawing the exaggerated claims, and with using tools for actions that have consequences. Its main criticism was that we had
@@ -118,7 +180,10 @@ Events, and SSH. The [results](../../evidence/README.md#10-an-unfamiliar-termina
 | An address cannot negotiate WebRTC | It can. One created by reading a resource did so in our tests, and a fixed HTTPS address with authentication can too. |
 | WebRTC alone is enough for a first version (question 2) | We recommended this until we measured it. A WebSocket carried a microphone faster and lost nothing. WebRTC was better for video on slow and lossy links. |
 | Transcription and conversation need a live connection | Tools did both at about the same speed. What is missing is a standard way for a host to know how. |
-| A live connection makes remote control faster | An App with its own connection was as fast or faster. The difference is that realtime needs no App, and the host can see and stop it. |
+| A live connection makes remote control faster | An App with its own connection was as fast or faster. The difference is that realtime needs no App, and the host can follow, pause and share the stream itself. |
+| A host cannot stop an App's private connection | It can close the App, and can restrict where it connects. It has no agreed way to manage one stream or give it to a model. |
+| Tools with Events performed the same as realtime for a terminal | Typical and slowest delays for a key were nearly the same. Traffic, requests, recovery and flow control were not. |
+| Pausing the model's view keeps a password private | From the model. The host still handles it. |
 | The gap is a missing ability | It is mostly a missing agreement. Tools can carry live audio, but no host can tell that they should. |
 | A live connection suits alerts | It lost an alert raised while disconnected in 5 of 5 runs. Events recovered it every time, on a server that offers replay. |
 | A model always needs live updates to work on a shared document or whiteboard | [Pi Roam](research/pi-roam.md) runs them without telling the agent about each change. Whether following each change enables something better is still open. |
