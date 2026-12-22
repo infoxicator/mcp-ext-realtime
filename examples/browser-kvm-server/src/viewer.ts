@@ -9,7 +9,6 @@ export function createViewer(connection: RealtimeServerConnection, peer: RTCPeer
   connection.signal.addEventListener("abort", () => track.stop(), { once: true });
   return {
     sendApp: (message) => connection.sendApp(message),
-    observe: (text) => connection.publishObservation([{ type: "text", text }]),
     // Each connection rewrites the packet's header, so each needs its own copy.
     video: (packet) => { if (!connection.signal.aborted) track.writeRtp(RtpPacket.deSerialize(packet)); },
     end: () => void connection.end("source_ended"),

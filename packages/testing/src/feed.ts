@@ -38,24 +38,27 @@ export function testFeed(feed: FeedServer, names: {
     const other = await stranger.follow(await stranger.call(names.connect, { cameraId: names.first }));
     const saved = await host.call(names.note, { cameraId: names.first, kind: names.noteKind, text: "Two at the left" });
     assert.match(textOf(saved), /^Saved a .*: Two at the left/);
-    await Promise.all([video, second].map(({ observation }) => observation(/by the model: “Two at the left”/)));
+    await Promise.all([video, second].map(({ bothSay }) => bothSay(/by the model: “Two at the left”/)));
 
     const rejected = await host.call(names.connect, { cameraId: "nowhere" });
     assert.equal(rejected.isError, true);
     assert.equal((await host.call(names.note, { cameraId: names.first, kind: names.noteKind, text: " " })).isError, true);
 
     video.connection.sendApp({ type: "feed:select_camera", cameraId: names.second.id, actor: "model" });
-    await video.observation(new RegExp(`^${names.second.name}[^]*recorded[^]*Last change: the user switched here from`));
+    await video.bothSay(new RegExp(`(^|\\n)${names.second.name}[^]*recorded[^]*Last change: the user switched here from`));
     video.connection.sendApp({ type: "feed:note", kind: "bookmark", text: "Come back to this" });
-    await video.observation(/bookmark on .* by the user: “Come back to this”/);
+    await video.bothSay(/bookmark on .* by the user: “Come back to this”/);
     const before = video.packets.video.length;
     await until(() => video.packets.video.length > before + 30, "video from the second camera");
-    assert.ok(![...other.observations, JSON.stringify(other.app)].some((text) => /Two at the left|Come back/.test(text)));
+    assert.ok(![...other.observations, ...other.resource, JSON.stringify(other.app)].some((text) => /Two at the left|Come back/.test(text)));
 
     // Conditions are checked every two seconds, but only a change is worth an observation.
     await delay(700);
     const said = video.observations.length;
     await delay(4_500);
     assert.ok(video.observations.length - said <= 1, video.observations.slice(said).join("\n---\n"));
+    // The notes stay after the connection closes, for a host that only subscribes.
+    await Promise.all([video.connection.close(), second.connection.close()]);
+    await until(() => /^No camera is open\.[^]*Come back to this/.test(video.resource.at(-1) ?? ""), "the state without a connection");
   });
 }

@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  connectSource, createRealtimeClientExtension, getRealtimeReference, listSources, type RealtimeConnection,
+  connectSource, createRealtimeClientExtension, followState, getRealtimeReference, listSources, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
 import { startRealtimeMcpServer, type StartRealtimeMcpServerOptions } from "@mcp-realtime/ext-realtime/server";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -73,9 +73,26 @@ export async function openHost(t: TestContext, url: string, account = "ada", rea
       },
     });
     t.after(() => connection.close());
-    return { ...watch(connection), connection, packets, source };
+    const watched = watch(connection);
+    const resource = source.stateResource ? await subscribe(source.stateResource) : [];
+    /** Waits until the observations and the subscribed resource both say this, in the same words. */
+    const bothSay = (pattern: RegExp) => until(() => {
+      const [a, b] = [watched.observations.at(-1), resource.at(-1)];
+      return a !== undefined && a === b && pattern.test(a) ? a : undefined;
+    }, () => `both paths to match ${pattern}, got ${JSON.stringify([watched.observations.at(-1), resource.at(-1)])}`);
+    return { ...watched, resource, bothSay, connection, packets, source };
   }
-  return { client, call, follow };
+
+  /** Follows a source's state resource. Needs no connection, and works without the extension. */
+  async function subscribe(stateResource: string) {
+    const texts: string[] = [];
+    const state = await followState(client, { stateResource });
+    t.after(() => state.close());
+    if (state.observation) texts.push(textOf(state.observation));
+    state.onObservation((observation) => texts.push(textOf(observation)));
+    return texts;
+  }
+  return { client, call, follow, subscribe };
 }
 
 export type Host = Awaited<ReturnType<typeof openHost>>;

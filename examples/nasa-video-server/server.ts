@@ -6,6 +6,7 @@ import { APP_URI, protocol, SOURCE_ID } from "./src/protocol.js";
 export const { registry, createServer, warm } = createFeedServer({
   name: "nasa-video-server",
   sourceId: SOURCE_ID,
+  stateResource: "nasa-video://state",
   title: "NASA video and ISS position",
   description: "NASA video, with the station's current position. Most feeds are recorded; the feed says which it is.",
   appUri: APP_URI,

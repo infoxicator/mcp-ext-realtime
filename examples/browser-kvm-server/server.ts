@@ -27,11 +27,17 @@ export function createBrowserServer({ startUrl, idleMs }: { startUrl: () => stri
   }, Math.min(idleMs, 5_000));
   reaper.unref();
 
+  const changed = () => registry.stateChanged(SOURCE_ID);
+
   function openBrowser(caller: string) {
     const existing = browsers.get(caller);
     if (existing) return existing;
-    const browser = new BrowserSession(startUrl(), () => { if (browsers.get(caller) === browser) browsers.delete(caller); });
+    const browser = new BrowserSession(startUrl(), changed, () => {
+      if (browsers.get(caller) === browser) browsers.delete(caller);
+      changed();
+    });
     browsers.set(caller, browser);
+    changed();
     return browser;
   }
 
@@ -42,7 +48,9 @@ export function createBrowserServer({ startUrl, idleMs }: { startUrl: () => stri
     profiles: ["webrtc"],
     media: [{ kind: "video", direction: "server-to-host" }],
     data: ["observations", "app"],
+    stateResource: "browser-kvm://state",
   }, {
+    describeState: ({ caller }) => [{ type: "text", text: browsers.get(caller)?.describe() ?? "No browser is open." }],
     onPeer(connection, peer) {
       viewers.set(connection.connectionId, { viewer: createViewer(connection, peer) });
     },

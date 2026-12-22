@@ -41,7 +41,7 @@ test("a feed opens from the tool result, and notes carry the station's position"
   assert.ok(!first.includes("127.0.0.1"));
 
   assert.match(textOf(await host.call("add_nasa_note", { cameraId: "custom-live", kind: "flag", text: "Bright arc" })), /^Saved a flag/);
-  await feed.observation(/flag on Custom Live Feed by the model: “Bright arc”/);
+  await feed.bothSay(/flag on Custom Live Feed by the model: “Bright arc”/);
   assert.ok(textOf(await host.call("get_iss_telemetry")).startsWith("ISS"));
 });
 

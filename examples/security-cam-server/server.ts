@@ -3,7 +3,7 @@ import { RealtimeRegistry, withRealtimeReference } from "@mcp-realtime/ext-realt
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { APP_URI, cameraIdSchema, DEFAULT_CAMERA, describeCamera, directionSchema, SOURCE_ID } from "./src/camera.js";
+import { APP_URI, cameraIdSchema, DEFAULT_CAMERA, describeCamera, directionSchema, sourceIdOf } from "./src/camera.js";
 import { Camera, type ActionResult } from "./src/camera-device.js";
 import { captureStill, readCameraSource } from "./src/camera-video.js";
 import { openCamera } from "./src/webrtc-camera.js";
@@ -18,27 +18,31 @@ const cameraParams = z.object({ cameraId: cameraIdSchema.default(DEFAULT_CAMERA)
 export const registry = new RealtimeRegistry();
 const sessions = new Map<string, ReturnType<typeof openCamera>>();
 
-registry.registerSource({
-  id: SOURCE_ID,
-  title: "Security camera feed",
-  description: "Continuous camera video. The user can aim the camera from the view, and the model with tools.",
-  profiles: ["webrtc"],
-  media: [{ kind: "video", direction: "server-to-host" }],
-  data: ["observations", "app"],
-}, {
-  authorize: ({ params }) => cameraParams.safeParse(params).success,
-  onPeer(connection, peer) {
-    const { cameraId } = cameraParams.parse(connection.params);
-    sessions.set(connection.connectionId, openCamera(connection, peer, devices.get(cameraId)!, source));
-  },
-  onConnect: ({ connectionId }) => sessions.get(connectionId)?.start(),
-  onApp: ({ connectionId }, payload) => sessions.get(connectionId)?.receive(payload),
-  async onClose({ connectionId }) {
-    const session = sessions.get(connectionId);
-    sessions.delete(connectionId);
-    await session?.stop();
-  },
-});
+for (const [cameraId, camera] of devices) {
+  const id = sourceIdOf(cameraId);
+  registry.registerSource({
+    id,
+    title: `Security camera: ${camera.state.cameraName}`,
+    description: "Continuous camera video. The user can aim the camera from the view, and the model with tools.",
+    profiles: ["webrtc"],
+    media: [{ kind: "video", direction: "server-to-host" }],
+    data: ["observations", "app"],
+    stateResource: `security-cam://${cameraId}/state`,
+  }, {
+    describeState: () => [{ type: "text", text: camera.describe() }],
+    onPeer(connection, peer) {
+      sessions.set(connection.connectionId, openCamera(connection, peer, camera, source));
+    },
+    onConnect: ({ connectionId }) => sessions.get(connectionId)?.start(),
+    onApp: ({ connectionId }, payload) => sessions.get(connectionId)?.receive(payload),
+    async onClose({ connectionId }) {
+      const session = sessions.get(connectionId);
+      sessions.delete(connectionId);
+      await session?.stop();
+    },
+  });
+  camera.onChange(() => registry.stateChanged(id));
+}
 
 export function createServer() {
   const server = new McpServer({ name, version: "0.1.0" }, {
@@ -56,7 +60,7 @@ export function createServer() {
       text: `${devices.get(cameraId)!.describe()}\nget_camera_snapshot returns a picture from it, and move_camera aims it.`,
     }],
     structuredContent: { camera: describeCamera(cameraId, source.kind) },
-  }, { sourceId: SOURCE_ID, params: { cameraId } }));
+  }, { sourceId: sourceIdOf(cameraId) }));
 
   server.registerTool("list_cameras", {
     title: "List cameras",

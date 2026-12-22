@@ -1,11 +1,13 @@
 import { z } from "zod";
 
-export const SOURCE_ID = "security-cam-feed";
 export const APP_URI = "ui://security-cam/mcp-app.html";
 
 export const cameraIdSchema = z.enum(["front-driveway", "back-patio"]);
 export type CameraId = z.infer<typeof cameraIdSchema>;
 export const DEFAULT_CAMERA: CameraId = "front-driveway";
+/** Each camera is its own source, because each has its own state. */
+export const sourceIdOf = (cameraId: CameraId) => `security-cam-${cameraId}`;
+export const SOURCE_ID = sourceIdOf(DEFAULT_CAMERA);
 
 export const cameras = {
   "front-driveway": { id: "front-driveway", name: "Front Driveway" },

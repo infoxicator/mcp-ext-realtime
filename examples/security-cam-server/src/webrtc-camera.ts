@@ -10,11 +10,8 @@ export function openCamera(connection: RealtimeServerConnection, peer: RTCPeerCo
   peer.addTransceiver(track, { direction: "sendonly" });
   let video: ReturnType<typeof startCameraVideo> | undefined;
 
-  const publish = () => {
-    connection.sendApp(camera.state);
-    connection.publishObservation([{ type: "text", text: camera.describe() }]);
-  };
-  const unsubscribe = camera.onChange(publish);
+  const show = () => connection.sendApp(camera.state);
+  const unsubscribe = camera.onChange(show);
 
   const fail = (error: Error) => {
     if (connection.signal.aborted) return;
@@ -26,7 +23,7 @@ export function openCamera(connection: RealtimeServerConnection, peer: RTCPeerCo
     start() {
       video = startCameraVideo(source, track, camera.frame, connection.signal, fail);
       video.catch(fail);
-      publish();
+      show();
     },
     receive(payload: unknown) {
       const { data: command } = cameraCommandSchema.safeParse(payload);

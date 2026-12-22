@@ -15,7 +15,7 @@ const CLIP_RATE = 16_000;
 
 export function createAudioServer({ transcribe }: { transcribe?: Transcribe } = {}) {
   const registry = new RealtimeRegistry();
-  const motor = new Motor();
+  const motor = new Motor(() => registry.stateChanged(MOTOR));
   /** A caller has one microphone. Connecting another replaces it. */
   const microphones = new Map<string, { connection: RealtimeServerConnection; microphone: Microphone }>();
   const describeMicrophone = (caller: string) => microphones.get(caller)?.microphone.describe() ?? NOT_LISTENING;
@@ -27,18 +27,15 @@ export function createAudioServer({ transcribe }: { transcribe?: Transcribe } = 
     profiles: ["webrtc"],
     media: [{ kind: "audio", direction: "server-to-host" }],
     data: ["observations"],
+    stateResource: "live-audio://motor",
   }, {
+    describeState: () => [{ type: "text", text: motor.describe() }],
     onPeer(connection, peer) {
       const track = new MediaStreamTrack({ kind: "audio" });
       peer.addTransceiver(track, { direction: "sendonly" });
       // Each connection rewrites the packet's header, so each needs its own copy.
       const leave = motor.listen((packet) => track.writeRtp(packet.clone()));
       connection.signal.addEventListener("abort", () => { leave(); track.stop(); }, { once: true });
-    },
-    onConnect(connection) {
-      const publish = () => connection.publishObservation([{ type: "text", text: motor.describe() }]);
-      connection.signal.addEventListener("abort", motor.onChange(publish), { once: true });
-      publish();
     },
   });
 
@@ -49,13 +46,16 @@ export function createAudioServer({ transcribe }: { transcribe?: Transcribe } = 
     profiles: ["webrtc"],
     media: [{ kind: "audio", direction: "host-to-server" }],
     data: ["observations"],
+    stateResource: "live-audio://microphone",
   }, {
+    describeState: ({ caller }) => [{ type: "text", text: describeMicrophone(caller) }],
     onPeer(connection, peer) {
       const { caller, signal } = connection;
-      const publish = () => connection.publishObservation([{ type: "text", text: microphone.describe() }]);
-      const microphone = new Microphone(publish, transcribe);
+      const changed = () => registry.stateChanged(MICROPHONE);
+      const microphone = new Microphone(changed, transcribe);
       const previous = microphones.get(caller);
       microphones.set(caller, { connection, microphone });
+      changed();
       void previous?.connection.end("source_ended");
       peer.onTrack.subscribe((track) => {
         if (track.kind === "audio") track.onReceiveRtp.subscribe((packet) => microphone.receive(packet));
@@ -63,13 +63,8 @@ export function createAudioServer({ transcribe }: { transcribe?: Transcribe } = 
       signal.addEventListener("abort", () => {
         microphone.close();
         if (microphones.get(caller)?.connection === connection) microphones.delete(caller);
+        changed();
       }, { once: true });
-    },
-    onConnect({ caller, connectionId }) {
-      const entry = microphones.get(caller);
-      if (entry?.connection.connectionId === connectionId) {
-        entry.connection.publishObservation([{ type: "text", text: entry.microphone.describe() }]);
-      }
     },
   });
 

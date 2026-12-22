@@ -14,6 +14,7 @@ export { archiveCameras, configuredSource, youtubeSource, type Archive, type Vid
 export { describeWeather, localTime, openMeteo } from "./weather.js";
 
 const MAX_NOTES = 20;
+const CONDITIONS_INTERVAL_MS = 2_000;
 
 export interface FeedCamera {
   name: string;
@@ -29,6 +30,8 @@ interface ToolText { name: string; title: string; description: string }
 export interface FeedOptions<Conditions> {
   name: string;
   sourceId: string;
+  /** The live state, for the model: what the caller watches, the conditions and their notes. */
+  stateResource: string;
   title: string;
   description: string;
   appUri: string;
@@ -38,7 +41,7 @@ export interface FeedOptions<Conditions> {
   /** Footage for a camera, best first. */
   resolve: (cameraId: string) => AsyncIterable<VideoSource>;
   conditions: () => Promise<Conditions>;
-  /** "brief" goes into observations, so it must only change when that would matter to a model. */
+  /** "brief" goes into the live state, so it must only change when that would matter to a model. */
   describeConditions: (conditions: Conditions, detail: "brief" | "full") => string;
   /** Saved with a note, such as a position. */
   noteDetail?: (conditions: Conditions) => string | null;
@@ -61,11 +64,52 @@ export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
   /** Notes belong to a caller, on every connection they have. */
   const notes = new Map<string, Note[]>();
 
+  /** The latest conditions. They are only looked up while someone reads the state or watches a camera. */
+  let conditions: Conditions | undefined;
+  let polling: ReturnType<typeof setInterval> | undefined;
+  let read = false;
+
+  async function poll() {
+    if (!read && sessions.size === 0) {
+      clearInterval(polling);
+      polling = undefined;
+      return;
+    }
+    read = false;
+    const latest = await options.conditions().catch(() => undefined);
+    if (latest && JSON.stringify(latest) !== JSON.stringify(conditions)) {
+      conditions = latest;
+      for (const session of sessions.values()) session.publish();
+    }
+    // Asks who still reads the state, too.
+    registry.stateChanged(sourceId);
+  }
+
+  function describeState(caller: string): string {
+    read = true;
+    if (!polling) {
+      polling = setInterval(() => void poll(), CONDITIONS_INTERVAL_MS);
+      polling.unref();
+      void poll();
+    }
+    const watching = [...sessions.values()].filter(({ connection }) => connection.caller === caller);
+    const said = (notes.get(caller) ?? []).slice(-3).map(({ by, kind, cameraId, text }) =>
+      `${kind} on ${cameras[cameraId].name} by the ${by === "human" ? "user" : "model"}: “${text}”`);
+    return [
+      ...(watching.length ? new Set(watching.map((session) => session.describe())) : ["No camera is open."]),
+      ...(conditions ? [
+        `${watching.every(({ live }) => live) ? "Current" : "Current, so it may not match the picture"}: ${options.describeConditions(conditions, "brief")}`,
+      ] : []),
+      ...(said.length ? [`Notes: ${said.join("; ")}.`] : []),
+    ].join("\n");
+  }
+
   async function addNote(caller: string, note: Pick<Note, "kind" | "text" | "cameraId" | "by">) {
     const conditions = options.noteDetail && await options.conditions().catch(() => undefined);
     const detail = conditions && options.noteDetail?.(conditions) || null;
     notes.set(caller, [...notes.get(caller) ?? [], { ...note, id: randomUUID(), detail, timestamp: Date.now() }].slice(-MAX_NOTES));
     for (const session of sessions.values()) if (session.connection.caller === caller) session.publish();
+    registry.stateChanged(sourceId);
     return detail;
   }
 
@@ -74,26 +118,30 @@ export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
     profiles: ["webrtc"],
     media: [{ kind: "video", direction: "server-to-host" }],
     data: ["observations", "app"],
+    stateResource: options.stateResource,
   }, {
+    describeState: ({ caller }) => [{ type: "text", text: describeState(caller) }],
     authorize: ({ params }) => {
       const { data } = cameraParams.safeParse(params);
       return !!data && !cameras[data.cameraId].unavailable?.();
     },
     onPeer(connection, peer) {
       const { caller, connectionId } = connection;
-      sessions.set(connectionId, new FeedSession(connection, peer, feed, () => notes.get(caller) ?? [], (note) => addNote(caller, note)));
+      sessions.set(connectionId, new FeedSession(connection, peer, feed, () => conditions ?? null, () => notes.get(caller) ?? [],
+        () => registry.stateChanged(sourceId), (note) => addNote(caller, note)));
     },
     onConnect: ({ connectionId }) => sessions.get(connectionId)?.start(),
     onApp: ({ connectionId }, payload) => sessions.get(connectionId)?.receive(payload),
     async onClose({ connectionId }) {
       const session = sessions.get(connectionId);
       sessions.delete(connectionId);
+      registry.stateChanged(sourceId);
       await session?.stop();
     },
   });
 
   const refuse = (text: string): CallToolResult => ({ isError: true, content: [{ type: "text", text }] });
-  const read = { readOnlyHint: true };
+  const readOnly = { readOnlyHint: true };
 
   function createServer() {
     const server = new McpServer({ name, version: "0.1.0" }, { extensions: [registry.createServerExtension()] });
@@ -114,7 +162,7 @@ export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
       }, { sourceId, params: { cameraId } });
     });
 
-    server.registerTool(tools.conditions.name, { ...tools.conditions, inputSchema: z.object({}), annotations: read }, async () => {
+    server.registerTool(tools.conditions.name, { ...tools.conditions, inputSchema: z.object({}), annotations: readOnly }, async () => {
       const conditions = await options.conditions();
       return {
         content: [{ type: "text", text: options.describeConditions(conditions, "full") }],
@@ -122,12 +170,12 @@ export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
       };
     });
 
-    server.registerTool(tools.list.name, { ...tools.list, inputSchema: z.object({}), annotations: read }, async () => ({
+    server.registerTool(tools.list.name, { ...tools.list, inputSchema: z.object({}), annotations: readOnly }, async () => ({
       content: [{ type: "text", text: Object.entries(cameras).map(([id, { name, location, footage, unavailable }]) =>
         `${id}: ${name} (${location}). ${unavailable?.() ?? footage}`).join("\n") }],
     }));
 
-    server.registerTool(tools.snapshot.name, { ...tools.snapshot, inputSchema: cameraParams, annotations: read }, async ({ cameraId }) => {
+    server.registerTool(tools.snapshot.name, { ...tools.snapshot, inputSchema: cameraParams, annotations: readOnly }, async ({ cameraId }) => {
       const problem = cameras[cameraId].unavailable?.();
       if (problem) return refuse(problem);
       for await (const source of options.resolve(cameraId)) {

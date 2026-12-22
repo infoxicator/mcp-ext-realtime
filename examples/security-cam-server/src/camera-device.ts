@@ -17,6 +17,8 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 export class Camera {
   readonly state: SceneState;
   private event: SceneEvent = "clear";
+  /** What the user last did to the camera itself. */
+  private aimedByUser?: string;
   private readonly render;
   private readonly listeners = new Set<() => void>();
 
@@ -64,6 +66,7 @@ export class Camera {
       return { ok: false, message: `The camera did not move, because it is ${why}. ${this.position()}` };
     }
     this.state.ptz = next;
+    if (actor === "human") this.aimedByUser = ptzLabels[direction];
     this.changed(actor, ptzLabels[direction]);
     return { ok: true, message: `The camera moved. ${this.position()}` };
   }
@@ -73,6 +76,7 @@ export class Camera {
     const state = enabled ? "on" : "off";
     if (this.state.spotlight === enabled) return { ok: true, message: `The spotlight was already ${state}.` };
     this.state.spotlight = enabled;
+    if (actor === "human") this.aimedByUser = `Spotlight ${state}`;
     this.changed(actor, `Spotlight ${state}`);
     return { ok: true, message: `The spotlight is ${state}.` };
   }
@@ -102,14 +106,12 @@ export class Camera {
 
   /** What the picture cannot tell the model. It does not say what is in view. */
   describe(): string {
-    const { cameraName, spotlight, flags, lastActions } = this.state;
+    const { cameraName, spotlight, flags } = this.state;
     if (this.source !== "sim") return `${cameraName}: a fixed ${this.source} source. It cannot move and has no spotlight.`;
     // Not the simulated events: the model should see those in the video.
-    const byUser = lastActions.human?.label;
-    const moved = byUser && /^(?:Pan|Tilt|Zoom|Reset|Spotlight)/.test(byUser) ? byUser : undefined;
     return [
       `${cameraName}, a simulated camera. ${this.position()} The spotlight is ${spotlight ? "on" : "off"}.`,
-      ...(moved ? [`Last change from the user's side: ${moved}.`] : []),
+      ...(this.aimedByUser ? [`Last change from the user's side: ${this.aimedByUser}.`] : []),
       ...(flags.length ? [`Flagged: ${flags.map(({ note }) => note).join("; ")}.`] : []),
     ].join("\n");
   }

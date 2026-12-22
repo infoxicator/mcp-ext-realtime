@@ -12,6 +12,7 @@ const footage = archiveCameras({
 export const { registry, createServer, warm } = createFeedServer({
   name: "tokyo-traffic-server",
   sourceId: SOURCE_ID,
+  stateResource: "tokyo-traffic://state",
   title: APP_NAME,
   description: "Video from Tokyo streets. One camera is live when its public stream is up; the others show recorded footage.",
   appUri: APP_URI,

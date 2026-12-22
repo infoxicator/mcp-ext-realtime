@@ -12,6 +12,7 @@ const footage = archiveCameras({
 export const { registry, createServer, warm } = createFeedServer({
   name: "watering-hole-server",
   sourceId: SOURCE_ID,
+  stateResource: "watering-hole://state",
   title: APP_NAME,
   description: "Video of wildlife at African watering holes. One camera is live when its public stream is up; the others show recorded footage.",
   appUri: APP_URI,

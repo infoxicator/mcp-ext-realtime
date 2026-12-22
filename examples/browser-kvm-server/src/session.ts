@@ -10,7 +10,7 @@ import { encodeVideo } from "./video.js";
 
 /** In shared control, the model waits this long after the user's last click or key. */
 const USER_BUSY_MS = 2_000;
-/** How long the state keeps saying what the user did, since the model may miss an observation. */
+/** How long the state keeps saying what the user did, since the model may miss an update. */
 const REMEMBER_CHANGES_MS = 5 * 60_000;
 const MAX_CHANGES = 8;
 const MAX_PAGE_TEXT = 1_500;
@@ -24,7 +24,6 @@ const clampToViewport = ({ x, y }: { x: number; y: number }) => ({
 /** One open connection that shows this browser. */
 export interface Viewer {
   sendApp(message: BrowserState | Receipt): void;
-  observe(text: string): void;
   video(packet: Buffer): void;
   end(): void;
 }
@@ -60,7 +59,7 @@ export class BrowserSession {
   private lastUserAction = 0;
   private lastUsed = Date.now();
 
-  constructor(private readonly startUrl: string, private readonly onStop: () => void) {
+  constructor(private readonly startUrl: string, private readonly onChange: () => void, private readonly onStop: () => void) {
     this.state = {
       type: "browser:state", url: startUrl, title: "", viewport: VIEWPORT,
       controller: "shared", request: null, engine: "starting", fps: 0,
@@ -86,7 +85,6 @@ export class BrowserSession {
   addViewer(viewer: Viewer) {
     this.viewers.add(viewer);
     viewer.sendApp(this.state);
-    viewer.observe(this.describe());
     this.startVideo();
     return () => {
       if (!this.viewers.delete(viewer) || this.viewers.size > 0) return;
@@ -96,6 +94,7 @@ export class BrowserSession {
       // Nobody is left to hand control back.
       this.setController("shared");
       this.remember("disconnected, which gave control back");
+      this.onChange();
     };
   }
 
@@ -121,8 +120,7 @@ export class BrowserSession {
 
   private publish() {
     this.sendState();
-    const text = this.describe();
-    for (const viewer of this.viewers) viewer.observe(text);
+    this.onChange();
   }
 
   // ---------------------------------------------------------------- What the model reads
@@ -297,7 +295,7 @@ export class BrowserSession {
     this.setController("human");
     this.state.request = reason;
     this.publish();
-    return { ok: true, text: "The user has control and can see your request. The next observation that says they handed it back describes what changed. Without live access, call browser_get_state." };
+    return { ok: true, text: "The user has control and can see your request. The browser's state says when they hand it back, and what changed. If you do not follow it live, call browser_get_state." };
   }
 
   private setController(controller: BrowserState["controller"]) {

@@ -5,8 +5,6 @@ import type { FeedState, Note } from "./protocol.js";
 import type { VideoSource } from "./sources.js";
 import { createRtpForwarder, streamVideo } from "./video.js";
 
-const CONDITIONS_INTERVAL_MS = 2_000;
-
 /** What the model must know about footage before it reads anything into the picture. */
 export function describeFootage({ footage, videoTitle }: Pick<FeedState, "footage" | "videoTitle">): string {
   switch (footage) {
@@ -25,14 +23,15 @@ export class FeedSession {
   private readonly forwardRtp: ReturnType<typeof createRtpForwarder>;
   private readonly track = new MediaStreamTrack({ kind: "video" });
   private playback?: { controller: AbortController; done: Promise<void> };
-  private refresh?: ReturnType<typeof setInterval>;
   private lastChange?: string;
 
   constructor(
     readonly connection: RealtimeServerConnection,
     peer: RTCPeerConnection,
     private readonly feed: FeedDefinition,
+    private readonly conditions: () => unknown,
     private readonly notes: () => Note[],
+    private readonly onChange: () => void,
     private readonly addNote: (note: Pick<Note, "kind" | "text" | "cameraId" | "by">) => Promise<unknown>,
   ) {
     const { cameraId } = feed.paramsSchema.parse(connection.params);
@@ -46,37 +45,28 @@ export class FeedSession {
 
   start() {
     this.select(this.state.cameraId);
-    const refresh = async () => {
-      const conditions = await this.feed.conditions().catch(() => null);
-      if (!conditions || JSON.stringify(conditions) === JSON.stringify(this.state.conditions)) return;
-      this.state.conditions = conditions;
-      this.publish();
-    };
-    void refresh();
-    this.refresh = setInterval(() => void refresh(), CONDITIONS_INTERVAL_MS);
   }
 
   async stop() {
-    clearInterval(this.refresh);
     this.playback?.controller.abort();
     this.track.stop();
     await this.playback?.done;
   }
 
+  /** Shows the state to the user. */
   publish() {
+    this.state.conditions = this.conditions();
     this.state.notes = this.notes();
     this.connection.sendApp(this.state);
-    const { cameraName, location, footage, conditions, notes } = this.state;
-    const said = notes.slice(-3).map(({ by, kind, cameraId, text }) =>
-      `${kind} on ${this.feed.cameras[cameraId].name} by the ${by === "human" ? "user" : "model"}: “${text}”`);
-    this.connection.publishObservation([{ type: "text", text: [
-      `${cameraName} (${location}). ${describeFootage(this.state)}`,
-      ...(conditions ? [
-        `${footage === "live" ? "Current" : "Current, so it may not match the picture"}: ${this.feed.describeConditions(conditions, "brief")}`,
-      ] : []),
-      ...(this.lastChange ? [`Last change: ${this.lastChange}`] : []),
-      ...(said.length ? [`Notes: ${said.join("; ")}.`] : []),
-    ].join("\n") }]);
+    this.onChange();
+  }
+
+  get live() { return this.state.footage === "live"; }
+
+  /** What this viewer watches, for the model. */
+  describe() {
+    const { cameraName, location } = this.state;
+    return `${cameraName} (${location}). ${describeFootage(this.state)}${this.lastChange ? `\nLast change: ${this.lastChange}` : ""}`;
   }
 
   receive(payload: unknown) {

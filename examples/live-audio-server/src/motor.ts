@@ -35,9 +35,10 @@ export class Motor {
   private rpm = 1_200;
   private changedBy = "";
   private readonly listeners = new Set<(packet: RtpPacket) => void>();
-  private readonly watchers = new Set<() => void>();
   private timer?: ReturnType<typeof setInterval>;
   private sender?: OpusSender;
+
+  constructor(private readonly onChange: () => void) {}
 
   setSpeed(rpm: number): { ok: boolean; text: string } {
     if (rpm < 0 || rpm > MAX_RPM) {
@@ -46,7 +47,7 @@ export class Motor {
     if (rpm === this.rpm) return { ok: true, text: `The motor was already set to ${rpm} rpm. ${this.describe()}` };
     this.changedBy = ` It was changed from ${this.rpm} rpm.`;
     this.rpm = rpm;
-    for (const changed of this.watchers) changed();
+    this.onChange();
     return { ok: true, text: `The speed was changed. ${this.describe()}` };
   }
 
@@ -54,11 +55,6 @@ export class Motor {
   describe(): string {
     return `${this.rpm === 0 ? "The simulated motor is stopped." : `The simulated motor is set to ${this.rpm} rpm.`}${this.changedBy} `
       + "It has no sensor for wear. Listen to judge its condition.";
-  }
-
-  onChange(changed: () => void) {
-    this.watchers.add(changed);
-    return () => { this.watchers.delete(changed); };
   }
 
   /** Two seconds of sound, for hosts that cannot listen live. */

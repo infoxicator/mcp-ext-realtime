@@ -66,7 +66,7 @@ test("a model hears the motor and a change it made, and learns the new speed", a
   const changed = await host.call("set_motor_speed", { rpm: 2_800 });
   assert.match(textOf(changed), /The speed was changed\. .*2800 rpm/);
   // It says the speed, but the knock is only in the sound.
-  assert.doesNotMatch(await feed.observation(/set to 2800 rpm\. It was changed from 1200/), /knock/i);
+  assert.doesNotMatch(await feed.bothSay(/set to 2800 rpm\. It was changed from 1200/), /knock/i);
   await until(() => feed.packets.audio.length > from + 130, "the faster motor");
 
   const opus = new OpusReceiver();
@@ -105,16 +105,17 @@ test("results arrive while the user is still speaking, and noise is not speech",
 
   mic.sound = voice;
   await feed.observation(/is speaking now/);
-  await feed.observation(/is speaking .*for 2 seconds so far/);
+  await feed.bothSay(/is speaking .*for 2 seconds so far/);
   // The user has not stopped yet, and a host without observations can read the same.
   assert.match(textOf(await host.call("get_listening_state")), /is speaking at a normal level.*does not recognise words/s);
   assert.match(textOf(await (await server.host("bob")).call("get_listening_state")), /No microphone is connected/);
   mic.sound = silence;
-  await feed.observation(/not speaking\. They have spoken once, most recently at a normal level for \d seconds/);
+  await feed.bothSay(/not speaking\. They have spoken once, most recently at a normal level for \d seconds/);
   mic.muted = true;
   await feed.observation(/no audio is arriving/);
   await feed.connection.close();
   await until(async () => /No microphone/.test(textOf(await host.call("get_listening_state"))), "the microphone to be released");
+  await until(() => /No microphone/.test(feed.resource.at(-1)!), "the resource to say so");
 });
 
 test("a new microphone replaces the caller's previous one", async (t) => {
