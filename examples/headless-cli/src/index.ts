@@ -10,14 +10,17 @@
  * --profile <name> webrtc or websocket
  * --duration <s>   Stop after this many seconds
  * --send <json>    Send one application message, as the user's view would
+ * --state <way>    Where live state comes from: resource (default) or observations
+ * --state-only     With --source: follow its state resource without a realtime connection
  *
  * While it runs, each line of input is a command. Type "help" for a list.
  */
 
 import {
-  connectSource, createRealtimeClientExtension, getRealtimeReference, listSources, type RealtimeConnection,
+  connectSource, createRealtimeClientExtension, followState, getRealtimeReference, listSources, type LiveState, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
-import { REALTIME_EXTENSION_ID, type RealtimeProfile, type RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
+import { REALTIME_EXTENSION_ID, type Observation, type RealtimeProfile, type RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
+import { offeredWays, otherWay, type StateWay } from "@mcp-realtime/state-compare";
 import { Client, StreamableHTTPClientTransport, type CallToolResult } from "@modelcontextprotocol/client";
 import readline from "node:readline";
 import { parseArgs } from "node:util";
@@ -33,6 +36,8 @@ const HELP = `Commands:
   close                 Close the connection
   {...}                 Send a JSON object to the source as the user's view would
   quit`;
+
+const WAY_LABELS: Record<StateWay, string> = { resource: "subscribed resource", observations: "observations" };
 
 const log = (...message: unknown[]) => console.log(`[${new Date().toISOString()}]`, ...message);
 const json = (text: string | undefined) => text?.trim() ? JSON.parse(text) as Record<string, unknown> : undefined;
@@ -61,9 +66,9 @@ function createPeer(config: RTCConfiguration, media: Media) {
 
 function printSources(sources: RealtimeSource[]) {
   console.log(`Sources (${sources.length}):`);
-  for (const { id, title, profiles, media = [], data = [] } of sources) {
+  for (const { id, title, profiles, media = [], data = [], stateResource } of sources) {
     const tracks = media.map(({ kind, direction }) => `${kind} ${direction}`);
-    console.log(`  - ${id} (${title}) | profiles=[${profiles.join(",")}] | media=[${tracks.join(",")}] | data=[${data.join(",")}]`);
+    console.log(`  - ${id} (${title}) | profiles=[${profiles.join(",")}] | media=[${tracks.join(",")}] | data=[${data.join(",")}]${stateResource ? ` | state=${stateResource}` : ""}`);
   }
 }
 
@@ -77,6 +82,7 @@ function printResult(name: string, { content = [], structuredContent, isError }:
 class Session {
   private connection?: RealtimeConnection;
   private last?: { sourceId: string; params?: Record<string, unknown> };
+  private live?: { way: StateWay; state: LiveState };
   private stats?: ReturnType<typeof setInterval>;
   readonly input = readline.createInterface({ input: process.stdin });
   private answer?: (line: string) => void;
@@ -84,11 +90,11 @@ class Session {
   constructor(
     private readonly client: Client,
     private readonly supported: boolean,
-    private readonly options: { profile?: RealtimeProfile; yes: boolean; onEnded: () => void },
+    private readonly options: { profile?: RealtimeProfile; state: StateWay; yes: boolean; onEnded: () => void },
   ) {}
 
   get isOpen(): boolean {
-    return this.connection !== undefined;
+    return this.connection !== undefined || this.live !== undefined;
   }
 
   get asking(): boolean {
@@ -150,10 +156,7 @@ class Session {
     const from = connection.profile === "webrtc" ? "← (DataChannel)" : "←";
     connection.onApp((payload) => log(from, JSON.stringify(payload)));
     connection.onBinary((bytes) => log(from, `[binary frame: ${bytes.byteLength} bytes]`));
-    connection.onObservation(({ seq, content }) => {
-      log(`Observation ${seq} from the server:`);
-      for (const block of content) console.log(block.type === "text" ? block.text : `[image, ${block.mimeType}]`);
-    });
+    await this.follow(source, connection);
     connection.onStateChange(() => {
       if (this.connection !== connection) return;
       this.forget();
@@ -166,6 +169,48 @@ class Session {
     }, 1000);
   }
 
+  /** Only the state, without a realtime connection. */
+  async openState(sourceId: string): Promise<void> {
+    const source = (await this.sources()).find(({ id }) => id === sourceId);
+    if (!source) throw new Error(`Unknown source "${sourceId}".`);
+    await this.close();
+    await this.follow(source);
+    if (!this.live) throw new Error(`"${source.title}" has no state that can be followed without a connection.`);
+  }
+
+  /** Prints live state from the chosen way, or from the other one if the source does not offer it. */
+  private async follow(source: RealtimeSource, connection?: RealtimeConnection) {
+    const { state: wanted } = this.options;
+    const offered = offeredWays(source).filter((way) => way === "resource" || connection);
+    let why = `the source does not offer ${WAY_LABELS[wanted]} here`;
+    for (const way of [wanted, otherWay(wanted)].filter((way) => offered.includes(way))) {
+      let state: LiveState;
+      try {
+        state = way === "observations" ? connection! : await followState(this.client, source);
+      } catch (error) {
+        log(`Could not subscribe to the state of "${source.title}": ${error instanceof Error ? error.message : String(error)}`);
+        why = "the subscription failed";
+        continue;
+      }
+      if (connection && this.connection !== connection) return void await state.close();
+      log(`Live state comes from ${WAY_LABELS[way]}${way === wanted ? "" : `, because ${why}`}.`);
+      const live = this.live = { way, state };
+      const print = ({ content }: Observation) => {
+        log(`Live state (${WAY_LABELS[way]}):`);
+        for (const block of content) console.log(block.type === "text" ? block.text : `[image, ${block.mimeType}]`);
+      };
+      if (state.observation) print(state.observation);
+      state.onObservation(print);
+      if (way === "resource") state.onStateChange(() => {
+        if (this.live !== live) return;
+        this.live = undefined;
+        log(`The subscription to "${source.title}" ended.`);
+        if (!this.connection) this.options.onEnded();
+      });
+      return;
+    }
+  }
+
   sendApp(payload: unknown) {
     if (!this.connection) throw new Error("No source is open.");
     log("→", JSON.stringify(payload));
@@ -175,12 +220,15 @@ class Session {
   private forget() {
     clearInterval(this.stats);
     this.connection = undefined;
+    const { live } = this;
+    this.live = undefined;
+    if (live?.way === "resource") void live.state.close();
   }
 
   async close() {
     const { connection } = this;
-    if (!connection) return;
     this.forget();
+    if (!connection) return;
     log(`Closing ${connection.connectionId}...`);
     await connection.close();
   }
@@ -220,12 +268,15 @@ async function main() {
     options: {
       url: { type: "string" }, source: { type: "string" }, params: { type: "string" }, call: { type: "string" }, args: { type: "string" },
       profile: { type: "string" }, duration: { type: "string" }, send: { type: "string" },
+      state: { type: "string", default: "resource" }, "state-only": { type: "boolean", default: false },
       yes: { type: "boolean", default: false }, list: { type: "boolean", default: false },
     },
   });
   if (!args.url) throw new Error("Pass the server with --url <mcp url>.");
   const { profile } = args;
   if (profile !== undefined && profile !== "webrtc" && profile !== "websocket") throw new Error("--profile is webrtc or websocket.");
+  const { state } = args;
+  if (state !== "resource" && state !== "observations") throw new Error("--state is resource or observations.");
 
   const client = new Client(
     { name: "mcp-realtime-headless-cli", version: "0.1.0" },
@@ -241,7 +292,7 @@ async function main() {
   const stopped = new Promise<void>((resolve) => { stop = resolve; });
   const interactive = Boolean(process.stdin.isTTY);
   const session = new Session(client, supported, {
-    profile, yes: args.yes,
+    profile, state, yes: args.yes,
     onEnded() {
       if (interactive) console.log('Type "reopen" to connect again.');
       else stop();
@@ -263,7 +314,8 @@ async function main() {
     });
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
-    if (args.source) await session.open(args.source, json(args.params));
+    if (args.source && args["state-only"]) await session.openState(args.source);
+    else if (args.source) await session.open(args.source, json(args.params));
     if (args.send) session.sendApp(JSON.parse(args.send));
     if (args.call) await session.call(args.call, json(args.args));
     if (!interactive && !session.isOpen) return;

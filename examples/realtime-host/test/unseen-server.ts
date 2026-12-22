@@ -12,10 +12,14 @@ import { MediaStreamTrack, RtpBuilder } from "werift";
 import { z } from "zod";
 
 export const tank: RealtimeSource = {
-  id: "zorblax-tank-9", title: "Zorblax tank", profiles: ["websocket"], data: ["observations", "app"],
+  id: "zorblax-tank-9", title: "Zorblax tank", profiles: ["websocket"], data: ["observations", "app"], stateResource: "zorblax://tank/9",
+};
+/** Offers its state only as a resource. */
+export const gauge: RealtimeSource = {
+  id: "zorblax-gauge", title: "Zorblax gauge", profiles: ["websocket"], data: ["app"], stateResource: "zorblax://gauge",
 };
 export const intercom: RealtimeSource = {
-  id: "quorvex-intercom", title: "Quorvex intercom", profiles: ["webrtc"], data: ["observations"],
+  id: "quorvex-intercom", title: "Quorvex intercom", profiles: ["webrtc"], data: ["observations"], stateResource: "quorvex://intercom",
   media: [{ kind: "audio", direction: "server-to-host" }, { kind: "audio", direction: "host-to-server" }],
 };
 
@@ -29,17 +33,19 @@ export async function startUnseenServer({ port = 0, name = "zorblax-lab" } = {})
   const connections = new Set<RealtimeServerConnection>();
   const intercoms = new Map<RealtimeServerConnection, { heard: number; timer: NodeJS.Timeout }>();
   let brine = 40;
-  const publish = () => {
-    for (const connection of connections) connection.publishObservation([{ type: "text", text: `Brine is ${brine}% (${connection.params.unit ?? "default"} view).` }]);
-  };
+  const describeTank = () => [{ type: "text" as const, text: `Tank 9 of the Zorblax lab\nBrine is ${brine}%.` }];
+  registry.registerSource(gauge, { describeState: describeTank });
   registry.registerSource(tank, {
-    onConnect(connection) { connections.add(connection); publish(); },
+    describeState: describeTank,
+    onConnect(connection) { connections.add(connection); },
     onApp(connection, payload) { connection.sendApp({ echoed: payload }); },
     onClose(connection) { connections.delete(connection); },
   });
-  const describe = (connection: RealtimeServerConnection) =>
-    connection.publishObservation([{ type: "text", text: (intercoms.get(connection)?.heard ?? 0) > 0 ? "The intercom hears the user." : "The intercom hears nobody." }]);
   registry.registerSource(intercom, {
+    describeState: ({ caller }) => [{
+      type: "text",
+      text: [...intercoms].some(([connection, { heard }]) => connection.caller === caller && heard > 0) ? "The intercom hears the user." : "The intercom hears nobody.",
+    }],
     onPeer(connection, peer) {
       const track = new MediaStreamTrack({ kind: "audio" });
       const packets = new RtpBuilder({ between: 20, clockRate: 48_000 });
@@ -49,15 +55,19 @@ export async function startUnseenServer({ port = 0, name = "zorblax-lab" } = {})
       peer.addTransceiver(track, { direction: "sendrecv" });
       peer.onTrack.subscribe((incoming) => incoming.onReceiveRtp.subscribe(() => {
         state.heard += 1;
-        if (state.heard === 1) describe(connection);
+        if (state.heard === 1) registry.stateChanged(intercom.id);
       }));
     },
-    onConnect: describe,
     onClose(connection) {
       clearInterval(intercoms.get(connection)?.timer);
       intercoms.delete(connection);
     },
   });
+
+  const setBrine = (percent: number) => {
+    brine = percent;
+    for (const { id } of [tank, gauge]) registry.stateChanged(id);
+  };
 
   const createMcpServer = () => {
     const server = new McpServer({ name, version: "1" }, { extensions: [registry.createServerExtension()] });
@@ -67,8 +77,7 @@ export async function startUnseenServer({ port = 0, name = "zorblax-lab" } = {})
     server.registerTool("set_brine", {
       description: "Set the brine level.", inputSchema: z.object({ percent: z.number().min(0).max(100) }),
     }, async ({ percent }) => {
-      brine = percent;
-      publish();
+      setBrine(percent);
       return { content: [{ type: "text", text: `Brine set to ${percent}%.` }] };
     });
     server.registerTool("call_intercom", { description: "Call the intercom.", inputSchema: z.object({}) },
@@ -81,7 +90,7 @@ export async function startUnseenServer({ port = 0, name = "zorblax-lab" } = {})
   };
   const running = await startRealtimeMcpServer({ name, port, host: "127.0.0.1", registry, createMcpServer });
   const address = running.httpServer.address() as { port: number };
-  return { ...running, connections, intercoms, url: `http://127.0.0.1:${address.port}/mcp` };
+  return { ...running, connections, intercoms, setBrine, url: `http://127.0.0.1:${address.port}/mcp` };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await startUnseenServer({ port: Number(process.env.PORT ?? 4101) });

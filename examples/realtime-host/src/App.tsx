@@ -53,7 +53,8 @@ import { activeModelLabel, modelLabels, ModelSettings, providerModelPresets } fr
 import { Popover } from "./Popover";
 import { ConsentDialog } from "./ConsentDialog";
 import { LiveBar } from "./LiveBar";
-import { SourceController, type ConsentRequest, type SourceState } from "./sources";
+import { offeredWays, type StateWay } from "@mcp-realtime/state-compare";
+import { STATE_WAY_LABELS, type ModelState, SourceController, type ConsentRequest, type SourceState } from "./sources";
 
 const PROXY_READY_METHOD: McpUiSandboxProxyReadyNotification["method"] =
   "ui/notifications/sandbox-proxy-ready";
@@ -101,9 +102,11 @@ export function App() {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const [live, setLive] = useState<SourceState>({ status: "idle" });
-  const activeSession = live.status === "open" ? live.connection : null;
+  const activeSession = live.status === "open" ? live.connection ?? null : null;
+  const modelState = live.status === "open" ? live.model : undefined;
+  const [stateWay, setStateWay] = useState<StateWay>("resource");
   const [consent, setConsent] = useState<{ request: ConsentRequest; answer: (agreed: boolean) => void } | null>(null);
-  const [observation, setObservation] = useState<{ session: RealtimeConnection; content: ObservationContent[] } | null>(null);
+  const [observation, setObservation] = useState<{ from: ModelState; content: ObservationContent[] } | null>(null);
   const [appDataFrom, setAppDataFrom] = useState<RealtimeConnection | null>(null);
   const [sharing, setSharing] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
@@ -161,7 +164,6 @@ export function App() {
 
   const serversRef = useRef<ConnectedServer[]>([]);
   const activeAppRef = useRef<ActiveApp | null>(null);
-  const attachedRef = useRef<RealtimeConnection | null>(null);
   const appendWireLog = useCallback((entry: WireLogEntry) => {
     setWireLogs((prev) => [entry, ...prev].slice(0, 80));
   }, []);
@@ -195,19 +197,18 @@ export function App() {
         setLive(state);
         const bridge = modelBridgeRef.current;
         if (state.status === "open") {
-          if (state.connection !== attachedRef.current) bridge?.attach(state);
-          attachedRef.current = state.connection;
+          bridge?.attach(state);
         } else {
-          attachedRef.current = null;
           bridge?.detach(state.status === "ended" ? state.reason : "");
         }
         if (state.status === "connecting") return;
         appendWireLog({
           id: crypto.randomUUID(), timestamp: Date.now(), serverName: state.status === "idle" ? "host" : state.server.name,
-          method: state.status === "open" ? `realtime/open (${state.source.id})` : `connection ${state.status === "ended" ? "ended" : "closed"}`,
-          direction: state.status === "open" && state.connection.profile === "webrtc" ? "realtime-webrtc" : "realtime-ws",
+          method: state.status === "open" ? `${state.connection ? "realtime/open" : "subscribed"} (${state.source.id})` : `connection ${state.status === "ended" ? "ended" : "closed"}`,
+          direction: state.status !== "open" || !state.connection ? "control-http" : state.connection.profile === "webrtc" ? "realtime-webrtc" : "realtime-ws",
           summary: state.status === "open"
-            ? `The host owns ${state.connection.connectionId} over ${state.connection.profile}${state.sendingMicrophone ? " and sends the microphone" : ""}`
+            ? [state.connection ? `The host owns ${state.connection.connectionId} over ${state.connection.profile}` : "No realtime connection",
+              state.sendingMicrophone && "it sends the microphone", state.model && `the model's live state comes from ${STATE_WAY_LABELS[state.model.way]}`].filter(Boolean).join(", ")
             : state.status === "ended" ? state.reason : "Nothing is received or sent",
         });
       },
@@ -256,6 +257,7 @@ export function App() {
   }, []);
 
   useEffect(() => modelBridgeRef.current?.setSharing(sharing), [sharing]);
+  useEffect(() => { void sourcesRef.current?.setStateWay(stateWay); }, [stateWay]);
 
   const refreshServers = useCallback(
     async (urls: string[]) => {
@@ -334,11 +336,6 @@ export function App() {
       });
     };
     const removeMedia = activeSession.onMediaStream(update);
-    const showObservation = () => {
-      if (activeSession.observation) setObservation({ session: activeSession, content: activeSession.observation.content });
-    };
-    const removeObservation = activeSession.onObservation(showObservation);
-    showObservation();
     // Only that it arrives. The content is between the server and its App.
     const showAppData = () => setAppDataFrom(activeSession);
     const removeApp = activeSession.onApp(showAppData);
@@ -347,14 +344,20 @@ export function App() {
     return () => {
       for (const track of tracks) track.removeEventListener("ended", update);
       removeMedia();
-      removeObservation();
       removeApp();
       removeBinary();
       setAppDataFrom(null);
       setSourceMedia(null);
-      setObservation(null);
     };
   }, [activeSession]);
+
+  useEffect(() => {
+    if (!modelState) return;
+    const { state } = modelState;
+    const show = () => { if (state.observation) setObservation({ from: modelState, content: state.observation.content }); };
+    show();
+    return state.onObservation(show);
+  }, [modelState]);
 
   const bindPreview = useCallback((video: HTMLVideoElement | null) => {
     if (!video) return;
@@ -476,10 +479,14 @@ export function App() {
   }, [handleDisconnect]);
 
   /** The user chose this source, so there is nothing to ask except about the microphone. */
-  const openSource = useCallback(async (server: ConnectedServer, source: RealtimeSource, profile?: RealtimeProfile) => {
+  const openSource = useCallback(async (
+    server: ConnectedServer, source: RealtimeSource, { profile, stateOnly }: { profile?: RealtimeProfile; stateOnly?: boolean } = {},
+  ) => {
     modelBridgeRef.current?.cancelAgentTurns();
     setSelectedServerUrl(server.url);
-    await sourcesRef.current!.open(server, source.id, { profile });
+    await sourcesRef.current!.open(server, source.id, { profile, stateOnly });
+    // An App has nothing to show without the connection.
+    if (stateOnly) return setActiveApp(null);
     const uri = onlyAppUri(server);
     if (activeAppRef.current?.server.url === server.url) setStageCollapsed(false);
     else if (uri) mountApp({ ui: await readAppUiResource(server, uri), server });
@@ -543,15 +550,15 @@ export function App() {
       .map((source) => ({ server, source }))),
   [servers]);
 
-  const handleAttachFeed = (server: ConnectedServer, source: RealtimeSource) => {
+  const handleAttachFeed = (server: ConnectedServer, source: RealtimeSource, stateOnly = false) => {
     closePopover();
     feedsButtonRef.current?.focus();
-    void openSource(server, source).catch(showNotice);
+    void openSource(server, source, { stateOnly }).catch(showNotice);
   };
 
   const handleInspectorOpen = (server: ConnectedServer, source: RealtimeSource, profile: RealtimeProfile) => {
     setInspectorError(null);
-    void openSource(server, source, profile).catch((error: unknown) => {
+    void openSource(server, source, { profile }).catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") return;
       setInspectorError(error instanceof Error ? error.message : String(error));
     });
@@ -612,17 +619,18 @@ export function App() {
     return `${sandboxOrigin}/sandbox.html${cspParam}`;
   }, [activeAppUi?.csp, sandboxOrigin]);
 
-  const stageAvailable = Boolean(activeAppUi || activeSession || activeVideoStream);
+  const stageAvailable = Boolean(activeAppUi || live.status === "open");
   const stageVisible = stageAvailable && !stageCollapsed;
-  const observed = observation && observation.session === activeSession ? observation.content : null;
-  const receiving = [activeVideoStream && "video", activeAudioStream && "audio", observed && "live state",
+  const observed = observation && observation.from === modelState ? observation.content : null;
+  const stateFrom = modelState && STATE_WAY_LABELS[modelState.way];
+  const receiving = [activeVideoStream && "video", activeAudioStream && "audio", observed && `live state (${stateFrom})`,
     activeSession && appDataFrom === activeSession && "app data"].filter((part) => typeof part === "string");
   const sharedWithModel = modelShare(provider, { state: Boolean(observed), video: Boolean(activeVideoStream), audio: Boolean(activeAudioStream), callLive: callState === "live" });
   const title = (live.status === "idle" ? activeApp?.title : live.source.title) ?? "MCP App";
   const selectedKey = keyProvider === "openai-astra-webrtc" ? astraKeyInput : apiKey;
   const settingsServerKeyReady = keyProvider === "openai-astra-webrtc" ? envProviders.openaiConfigured : serverKeyReady;
   const apiKeyLabel = `${agentProviders[modelModes[keyProvider].provider].label} API Key`;
-  const feedAttached = Boolean(activeSession);
+  const feedAttached = live.status === "open";
   const connectPolicy = activeAppUi?.csp?.connectDomains?.length ? "Custom connect-src" : "connect-src 'none'";
   const callLabel = callState === "live" ? `End Call · ${callTime}`
     : callState === "connecting" ? "Cancel Call"
@@ -699,6 +707,8 @@ export function App() {
                   missingCallKey={openPopover === "call-key" && provider === "openai-astra-webrtc" && !astraKey}
                   enableMic={enableMic}
                   autoReact={autoReact}
+                  stateWay={stateWay}
+                  onStateWayChange={setStateWay}
                   onProviderChange={setProvider}
                   onKeyChange={(value) => setModelSettings((prev) => ({ ...prev, [keyProvider]: { apiKey: value, model: prev[keyProvider]?.model ?? "" } }))}
                   onModelChange={(value) => setModelSettings((prev) => ({ ...prev, [provider]: { apiKey: prev[provider]?.apiKey ?? selectedKey, model: value } }))}
@@ -716,7 +726,8 @@ export function App() {
       <LiveBar state={live} receiving={receiving} sharedWithModel={sharedWithModel} sharing={sharing}
         hasAudio={Boolean(activeAudioStream)} soundOn={soundOn}
         onSharingChange={setSharing} onSoundChange={setSoundOn}
-        onStopMicrophone={() => sourcesRef.current?.stopMicrophone()} onReopen={handleReopen} onClose={handleDisconnect} />
+        onStopMicrophone={() => sourcesRef.current?.stopMicrophone()} onReopen={handleReopen} onClose={handleDisconnect}
+        onConnect={() => { if (live.status === "open") void openSource(live.server, live.source).catch(showNotice); }} />
       {activeAudioStream && <audio ref={bindAudio} autoPlay muted={!soundOn} />}
       {consent && <ConsentDialog key={consent.request.kind} request={consent.request} onAnswer={consent.answer} />}
 
@@ -924,17 +935,25 @@ export function App() {
                           <p className="inspector-note">{isRefreshing ? "Discovering feeds…" : "No online feeds found."}</p>
                         )}
                         {feeds.map(({ server, source }) => {
-                          const attached = feedAttached && activeSession?.sourceId === source.id && live.status === "open" && live.server.url === server.url;
+                          const attached = live.status === "open" && live.source.id === source.id && live.server.url === server.url;
                           return (
-                            <button key={`${server.url}:${source.id}`} type="button" className="feed-option"
-                              disabled={attached || live.status === "connecting"} onClick={() => handleAttachFeed(server, source)}>
+                            <div key={`${server.url}:${source.id}`} className="feed-row">
+                            <button type="button" className="feed-option"
+                              disabled={(attached && Boolean(activeSession)) || live.status === "connecting"} onClick={() => handleAttachFeed(server, source)}>
                               {source.profiles.includes("webrtc") ? <Video size={15} /> : <Activity size={15} />}
                               <span>
                                 <strong>{source.title}</strong>
-                                <small>{attached ? "Attached" : server.name}</small>
+                                <small>{!attached ? server.name : activeSession ? "Attached" : "State only"}</small>
                               </span>
                               {attached && <Check size={15} className="feed-check" />}
                             </button>
+                            {offeredWays(source).includes("resource") && !attached && (
+                              <button type="button" className="button quiet" disabled={live.status === "connecting"}
+                                title="Follow its state for the model, without a live connection" onClick={() => handleAttachFeed(server, source, true)}>
+                                State only
+                              </button>
+                            )}
+                            </div>
                           );
                         })}
                       </Popover>

@@ -157,7 +157,7 @@ function mockSource(sourceId: string, video: Track, available: boolean) {
     media: [{ kind: "video", direction: "server-to-host" }],
   };
   return {
-    live: { server, source, connection },
+    live: { server, source, connection, model: { way: "observations" as const, state: connection } },
     publishVideo() {
       mediaStream = stream(video);
       for (const listener of mediaListeners) listener(mediaStream);

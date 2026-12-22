@@ -10,6 +10,8 @@ import { mockTurn } from "./mock-model";
 import {
   contextText, liveContext, modelTools, nextObservation, toolResultForModel, type LiveSource, type ModelTool,
 } from "./model-context";
+import { STATE_WAY_LABELS } from "./sources";
+import type { Observation, ObservationContent } from "@mcp-realtime/ext-realtime/protocol";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 export type { LiveCallState };
 
@@ -39,6 +41,8 @@ export interface ModelBridgeCallbacks {
   onStatusChange: (status: string) => void;
   onCallStateChange?: (state: LiveCallState) => void;
   onCallVideoChange?: (attached: boolean) => void;
+  /** The model gets the live state as it is now. */
+  onStateUsed?: () => void;
   getServers: () => ConnectedServer[];
   callTool: (target: ModelTool, args: Record<string, unknown>) => Promise<CallToolResult>;
   /** Opens what a tool result refers to. Returns what the model should know about it. */
@@ -53,8 +57,8 @@ const AUTOMATIC_PROMPT = "The host started this turn because the live state chan
   + "If the state calls for something the user asked for earlier, do it. Otherwise answer in one short sentence.";
 const AUTOMATIC_DELAY_MS = 500;
 const AUTOMATIC_INTERVAL_MS = 10_000;
-/** A server sends at most two observations a second, so the effect of a tool can take this long to show. */
-const OBSERVATION_WAIT_MS = 750;
+/** A server announces at most two states a second, so the effect of a tool can take this long to show. */
+const OBSERVATION_WAIT_MS = 1_000;
 const FIRST_OBSERVATION_WAIT_MS = 1_500;
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -71,7 +75,7 @@ export class LiveModelBridge {
   private live: LiveSource | null = null;
   private lastEnded = "";
   private unsubs: Array<() => void> = [];
-  /** The latest observation the model got, as `connectionId:seq`. */
+  /** The latest state the model got, as JSON. */
   private received = "";
   private readonly frames = new FrameSampler();
   private astra: AstraWebRTC | null = null;
@@ -157,21 +161,25 @@ export class LiveModelBridge {
   // The open source
   // ==========================================================================
 
+  /** Also for a change to the open source, such as another way to get its state. */
   attach(live: LiveSource): void {
-    this.detach();
+    const { connection, model, source, server } = live;
+    if (this.live?.connection !== connection || this.live?.source.id !== source.id || this.live?.server.url !== server.url) this.detach();
+    this.stopListening();
     this.live = live;
-    const { connection } = live;
-    this.unsubs = [
-      connection.onObservation(() => this.scheduleAutomaticTurn()),
-      connection.onMediaStream(() => this.updateMedia()),
-    ];
+    this.unsubs = [model?.state.onObservation(() => this.scheduleAutomaticTurn()), connection?.onMediaStream(() => this.updateMedia())]
+      .filter((unsubscribe) => unsubscribe !== undefined);
     this.activateLive();
+  }
+
+  private stopListening() {
+    for (const unsubscribe of this.unsubs) unsubscribe();
+    this.unsubs = [];
   }
 
   /** `ended` tells the model why there is no live source any more. */
   detach(ended = ""): void {
-    for (const unsubscribe of this.unsubs) unsubscribe();
-    this.unsubs = [];
+    this.stopListening();
     this.lastEnded = ended;
     if (!this.live) return;
     this.live = null;
@@ -217,19 +225,32 @@ export class LiveModelBridge {
     if (!this.sharing) return [{ type: "text", text: "The user keeps a live source open but does not share it with you." }];
     let content = liveContext(this.live, frame);
     if (textOnly) content = [{ type: "text", text: contextText(content) }];
-    const { observation, connectionId } = this.live.connection;
-    const key = `${connectionId}:${observation?.seq ?? 0}`;
-    if (frame || (observation && key !== this.received)) {
-      const parts = [observation && `state ${observation.seq}`, frame && "a video frame"].filter(Boolean).join(" and ");
-      this.append("received", `The model received ${parts} from ${this.live.source.title}`, content);
+    const { model, source } = this.live;
+    const key = this.stateKey();
+    if (frame || (key && key !== this.received)) {
+      const parts = [key && `live state (${STATE_WAY_LABELS[model!.way]})`, frame && "a video frame"].filter(Boolean).join(" and ");
+      this.append("received", `The model received ${parts} from ${source.title}`, content);
     }
     this.received = key;
+    this.callbacks.onStateUsed?.();
     return content;
   }
 
+  private stateKey(): string {
+    const observation = this.sharing ? this.live?.model?.state.observation : undefined;
+    return observation ? JSON.stringify(observation.content) : "";
+  }
+
   private hasNewState(): boolean {
-    const connection = this.sharing ? this.live?.connection : undefined;
-    return Boolean(connection?.observation && `${connection.connectionId}:${connection.observation.seq}` !== this.received);
+    const key = this.stateKey();
+    return Boolean(key) && key !== this.received;
+  }
+
+  /** Asks the selected model one question with only this state: no tools, no video frame and no earlier messages. */
+  async ask(question: string, state: ObservationContent[], signal: AbortSignal): Promise<string> {
+    if (!this.live) throw new Error("No source is open.");
+    const { text } = await this.requestTurn([{ role: "user", content: question }], liveContext(this.live, undefined, state), signal, []);
+    return text || "No reply was returned.";
   }
 
   /** Tells a voice model the newest state when the user starts to speak, without asking it to answer. */
@@ -364,12 +385,15 @@ export class LiveModelBridge {
   private async sampleFrame(signal: AbortSignal): Promise<string | undefined> {
     const live = this.sharing && this.provider !== "mock-astra" ? this.live : null;
     if (!live?.source.media?.some(({ kind, direction }) => kind === "video" && direction === "server-to-host")) return undefined;
+    if (!live.connection) return undefined;
     await waitForRemoteVideo(live.connection, signal);
     return this.live === live && this.sharing ? this.frames.readWhenReady(signal) : undefined;
   }
 
-  private async requestTurn(messages: AgentMessage[], context: AgentContent[], signal: AbortSignal): Promise<AgentTurnResult> {
-    const tools = [...modelTools(this.callbacks.getServers()).values()].map(({ definition }) => definition);
+  private async requestTurn(
+    messages: AgentMessage[], context: AgentContent[], signal: AbortSignal,
+    tools = [...modelTools(this.callbacks.getServers()).values()].map(({ definition }) => definition),
+  ): Promise<AgentTurnResult> {
     const { provider } = modelModes[this.provider];
     if (!provider) return mockTurn({ messages, tools, context });
     const response = await fetch("/api/agent/turn", {
@@ -378,8 +402,8 @@ export class LiveModelBridge {
       body: JSON.stringify({
         provider,
         apiKey: this.apiKey || undefined,
-        // Without a browser key, Gemini Live falls back to the agent, which needs an agent model.
-        model: this.provider === "gemini-live-ws" ? undefined : this.model || undefined,
+        // A live model's name does not work for an agent turn.
+        model: this.agentModel() || undefined,
         systemPrompt: AGENT_INSTRUCTIONS, messages, tools, context,
       }),
       signal,
@@ -389,13 +413,17 @@ export class LiveModelBridge {
     return data;
   }
 
+  private agentModel(): string {
+    return this.provider === "gemini-live-ws" || this.provider === "openai-astra-webrtc" ? "" : this.model;
+  }
+
   /** Calls the server's tool, then lets the host open the source it may refer to. */
   private async executeTool(call: AgentToolCall, signal: AbortSignal): Promise<ToolOutcome> {
     signal.throwIfAborted();
     const target = modelTools(this.callbacks.getServers()).get(call.name);
     if (!target) return { text: `Unknown tool: ${call.name}`, images: [], isError: true };
-    const before = this.live?.connection;
-    const seq = before?.observation?.seq ?? 0;
+    const before = this.live;
+    const seen = before?.model?.state.observation;
     try {
       this.append("action", `The model called ${target.tool.name} on ${target.server.name}`);
       const result = await this.callbacks.callTool(target, call.arguments);
@@ -403,7 +431,7 @@ export class LiveModelBridge {
       const note = await this.callbacks.onToolResult(target, call.arguments, result, signal);
       signal.throwIfAborted();
       const { text, images } = toolResultForModel(result);
-      await this.awaitEffect(target, before, seq, signal);
+      await this.awaitEffect(target, before, seen, signal);
       signal.throwIfAborted();
       return { text: note ? `${text}\n\n[Note from the host] ${note}` : text, images, isError: result.isError };
     } catch (error) {
@@ -412,11 +440,11 @@ export class LiveModelBridge {
     }
   }
 
-  private async awaitEffect({ server, tool }: ModelTool, before: LiveSource["connection"] | undefined, seq: number, signal: AbortSignal) {
+  private async awaitEffect({ server, tool }: ModelTool, before: LiveSource | null, seen: Observation | undefined, signal: AbortSignal) {
     const live = this.live;
-    if (!live || live.server.url !== server.url || !live.source.data?.includes("observations")) return;
-    if (live.connection !== before) await nextObservation(live.connection, 0, FIRST_OBSERVATION_WAIT_MS, signal);
-    else if (!tool.annotations?.readOnlyHint) await nextObservation(live.connection, seq, OBSERVATION_WAIT_MS, signal);
+    if (!live?.model || live.server.url !== server.url) return;
+    if (live.model.state !== before?.model?.state) await nextObservation(live.model.state, undefined, FIRST_OBSERVATION_WAIT_MS, signal);
+    else if (!tool.annotations?.readOnlyHint) await nextObservation(live.model.state, seen, OBSERVATION_WAIT_MS, signal);
   }
 
   // ==========================================================================

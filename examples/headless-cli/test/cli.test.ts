@@ -26,14 +26,15 @@ function run(t: TestContext, ...args: string[]) {
   };
 }
 
-test("the CLI follows a tool's reference, prints observations and acts through a tool", async (t) => {
+test("the CLI follows a tool's reference, prints live state and acts through a tool", async (t) => {
   const server = await startUnseenServer();
   t.after(() => server.close());
   const cli = run(t, "--url", server.url, "--call", "visit_tank", "--args", '{"unit":"metric"}', "--yes");
-  await cli.shows(/The tank holds 40% brine\.[^]*Observation 1 from the server:\nBrine is 40% \(metric view\)/);
+  await cli.shows(/The tank holds 40% brine\.[^]*Live state \(subscribed resource\):\nTank 9 of the Zorblax lab\nBrine is 40%/);
   assert.match(cli.output(), new RegExp(`${tank.id} \\(Zorblax tank\\)`));
   cli.write('call set_brine {"percent": 12}');
-  await cli.shows(/Brine set to 12%\.[^]*Observation 2 from the server:\nBrine is 12%/);
+  await cli.shows(/Live state \(subscribed resource\):\n.*\nBrine is 12%/);
+  await cli.shows(/Brine set to 12%\./);
   cli.write("call shut_lab");
   await cli.shows(/The server ended rt_\w+: revoked\./);
   assert.equal(await cli.exited, 0);
@@ -56,4 +57,20 @@ test("the CLI reports media and never sends any", async (t) => {
   assert.match(cli.output(), /The intercom hears nobody/);
   cli.write("quit");
   assert.equal(await cli.exited, 0);
+});
+
+test("the CLI takes live state from observations, or from a resource without a connection", async (t) => {
+  const server = await startUnseenServer();
+  t.after(() => server.close());
+  const cli = run(t, "--url", server.url, "--source", tank.id, "--state", "observations");
+  await cli.shows(/Live state \(observations\):\n.*\nBrine is 40%/);
+  cli.write("quit");
+  const only = run(t, "--url", server.url, "--source", tank.id, "--state-only", "--state", "observations");
+  await only.shows(/comes from subscribed resource, because the source does not offer observations here[^]*Brine is 40%/);
+  await cli.exited;
+  assert.equal(server.connections.size, 0);
+  server.setBrine(41);
+  await only.shows(/Brine is 41%/);
+  only.write("quit");
+  assert.equal(await only.exited, 0);
 });

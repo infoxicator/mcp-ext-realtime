@@ -1,3 +1,4 @@
+import type { StateWay } from "@mcp-realtime/state-compare";
 import { modelModes, type ModelProviderKind } from "./model-bridge";
 
 export const modelLabels = {
@@ -34,6 +35,8 @@ interface ModelSettingsProps {
   missingCallKey: boolean;
   enableMic: boolean;
   autoReact: boolean;
+  stateWay: StateWay;
+  onStateWayChange: (way: StateWay) => void;
   onProviderChange: (provider: ModelProviderKind) => void;
   onKeyChange: (apiKey: string) => void;
   onModelChange: (model: string) => void;
@@ -45,7 +48,7 @@ interface ModelSettingsProps {
 
 export function ModelSettings({
   provider, apiKey, apiKeyLabel, model, serverKeyReady, callLocked, missingCallKey,
-  enableMic, autoReact, onProviderChange, onKeyChange, onModelChange, onActivateLive,
+  enableMic, autoReact, stateWay, onStateWayChange, onProviderChange, onKeyChange, onModelChange, onActivateLive,
   onEnableMicChange, onAutoReactChange, onClearChat,
 }: ModelSettingsProps) {
   const isAstra = provider === "openai-astra-webrtc";
@@ -106,6 +109,14 @@ export function ModelSettings({
           />
         </label>
       )}
+      <label className="settings-field">
+        <span>Live state for the model</span>
+        <select value={stateWay} aria-describedby="settings-state-hint" onChange={(event) => onStateWayChange(event.target.value as StateWay)}>
+          <option value="resource">Subscribed resource</option>
+          <option value="observations">Observations on the connection</option>
+        </select>
+        <span id="settings-state-hint" className="muted">If a source offers only the other one, the host uses that.</span>
+      </label>
       <div className="settings-options">
         {isAstra && (
           <label className="option-toggle">

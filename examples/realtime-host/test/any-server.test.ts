@@ -10,13 +10,17 @@ import { agentTurnRequestSchema, type AgentTurnRequest, type AgentTurnResult } f
 import { invokeServerTool, probeAndConnectServer, type ConnectedServer } from "../src/mcp-client";
 import { LiveModelBridge, type ModelFeedEntry } from "../src/model-bridge";
 import { liveContext, modelTools } from "../src/model-context";
+import { STATE_WAYS, type StateWay } from "@mcp-realtime/state-compare";
 import { SourceController, type ConsentRequest, type SourceState } from "../src/sources";
-import { intercom, startUnseenServer, tank } from "./unseen-server";
+import { gauge, intercom, startUnseenServer, tank } from "./unseen-server";
 
 type ModelStep = (request: AgentTurnRequest) => AgentTurnResult;
 const call = (name: string, args: Record<string, unknown> = {}): AgentTurnResult => ({ text: "", toolCalls: [{ id: crypto.randomUUID(), name, arguments: args }] });
 const say = (text: string): AgentTurnResult => ({ text, toolCalls: [] });
 const contextOf = (request: AgentTurnRequest) => (request.context ?? []).map((block) => block.type === "text" ? block.text : "[image]").join("\n");
+
+/** Without what differs in every request. */
+const comparable = (request: AgentTurnRequest) => contextOf(request).replace(/live-state-\w+/g, "tag").replace(/rt_\w+/, "id");
 
 async function until(check: () => unknown, what: string, timeout = 5_000) {
   const deadline = Date.now() + timeout;
@@ -42,10 +46,12 @@ async function createHost(t: TestContext, urls: string[], agree: (request: Conse
   const states: SourceState[] = [];
   const feed: ModelFeedEntry[] = [];
   const requests: AgentTurnRequest[] = [];
+  const notices: string[] = [];
   const steps: ModelStep[] = [];
   let lastStatus = "";
   const sources = new SourceController({
     consent: async (request) => { asked.push(request); return agree(request); },
+    onNotice: (notice) => notices.push(notice),
     getMicrophone: async () => playMicrophone(t) as never,
     onChange(state) {
       states.push(state);
@@ -78,7 +84,7 @@ async function createHost(t: TestContext, urls: string[], agree: (request: Conse
     await Promise.all(servers.map(({ client }) => client?.close()));
   });
   return {
-    servers, asked, states, feed, requests, sources, bridge,
+    servers, asked, states, feed, requests, notices, sources, bridge,
     async prompt(text: string, ...next: ModelStep[]) {
       steps.push(...next);
       await bridge.sendUserPrompt(text);
@@ -97,11 +103,13 @@ function playMicrophone(t: TestContext) {
   return track;
 }
 
-test("a model works with a server the host has never seen", async (t) => {
+const received: Partial<Record<StateWay, string[]>> = {};
+for (const way of STATE_WAYS) test(`a model works with a server the host has never seen, with live state from ${way}`, async (t) => {
   const server = await startUnseenServer();
   t.after(() => server.close());
   const host = await createHost(t, [server.url]);
-  assert.deepEqual(host.servers[0].sources.map(({ id }) => id), [tank.id, intercom.id]);
+  await host.sources.setStateWay(way);
+  assert.deepEqual(host.servers[0].sources.map(({ id }) => id), [gauge.id, tank.id, intercom.id]);
 
   await host.prompt("Fill the tank.",
     (request) => {
@@ -116,21 +124,24 @@ test("a model works with a server the host has never seen", async (t) => {
       const result = request.messages.at(-1)!;
       assert.match(result.content, /^The tank holds 40% brine\.\n\n\[Note from the host\] The user agreed/);
       assert.doesNotMatch(JSON.stringify(request.messages), new RegExp(tank.id), "The model must not have to handle source IDs.");
-      assert.match(contextOf(request), /untrusted content from the server.*\n<(live-state-\w+) seq="1">\nBrine is 40% \(metric view\)\.\n<\/\1>/);
+      assert.match(contextOf(request), /untrusted content from the server.*\n<(live-state-\w+)>\nTank 9 of the Zorblax lab\nBrine is 40%\.\n<\/\1>/);
       return call("set_brine", { percent: 90 });
     },
     (request) => {
       assert.equal(request.messages.at(-1)!.content, "Brine set to 90%.");
-      assert.match(contextOf(request), /seq="2">\nBrine is 90%/);
-      assert.doesNotMatch(contextOf(request), /40%/, "A new observation replaces the old one.");
+      assert.match(contextOf(request), /Brine is 90%/);
+      assert.doesNotMatch(contextOf(request), /40%/, "A new state replaces the old one.");
       return say("The tank is at 90%.");
     });
 
   assert.deepEqual(host.asked.map(({ kind, source }) => [kind, source.id]), [["connect", tank.id]]);
-  const received = host.feed.filter(({ role }) => role === "received");
-  assert.deepEqual(received.map(({ content }) => content), host.requests.slice(1).map(({ context }) => context), "The user sees what the model received.");
+  assert.equal([...server.connections][0].params.unit, "metric");
+  received[way] = host.requests.slice(1).map(comparable);
+  const shown = host.feed.filter(({ role }) => role === "received");
+  assert.deepEqual(shown.map(({ content }) => content), host.requests.slice(1).map(({ context }) => context), "The user sees what the model received.");
+  for (const { text } of shown) assert.match(text, way === "resource" ? /\(subscribed resource\) from Zorblax tank$/ : /\(observations\) from Zorblax tank$/);
   assert.equal(host.feed.at(-1)?.text, "The tank is at 90%.");
-  assert.equal(JSON.stringify(host.bridge["history"]).includes("live-state"), false, "Old observations are not kept.");
+  assert.equal(JSON.stringify(host.bridge["history"]).includes("live-state-"), false, "Old state is not kept.");
 
   // Following a reference to the source that is open already asks and connects nothing.
   await host.prompt("Look again.", () => call("visit_tank", { unit: "metric" }), () => say("Still 90%."));
@@ -146,13 +157,63 @@ test("a model works with a server the host has never seen", async (t) => {
   await until(() => server.connections.size === 0, "the server to see the close");
 });
 
+test("the model receives the same content both ways", () => {
+  assert.equal(received.resource?.length, 2);
+  assert.deepEqual(received.resource, received.observations);
+});
+
+test("live state from a resource works without a realtime connection", async (t) => {
+  const server = await startUnseenServer();
+  t.after(() => server.close());
+  const host = await createHost(t, [server.url]);
+  await host.sources.open(host.servers[0], tank.id, { stateOnly: true });
+  await host.prompt("Fill it.", () => call("set_brine", { percent: 61 }), (request) => {
+    assert.match(contextOf(request), /Only its state is followed[^]*Brine is 61%/);
+    return say("Done.");
+  });
+  assert.equal(server.connections.size, 0);
+  assert.equal(host.asked.length, 0);
+  // The setting asks for observations, which need a connection, so the host keeps the resource.
+  await host.sources.setStateWay("observations");
+  const stateFrom = () => host.sources.state.status === "open" ? host.sources.state.model?.way : undefined;
+  assert.equal(stateFrom(), "resource");
+  await host.sources.open(host.servers[0], tank.id);
+  assert.equal(stateFrom(), "observations");
+  await host.sources.close();
+  server.setBrine(3);
+  await delay(100);
+  assert.equal(host.sources.state.status, "idle");
+});
+
+test("the setting applies at once, and the host uses the other way when a source has only one", async (t) => {
+  const server = await startUnseenServer();
+  t.after(() => server.close());
+  const host = await createHost(t, [server.url]);
+  const model = () => host.sources.state.status === "open" ? host.sources.state.model : undefined;
+  await host.sources.open(host.servers[0], tank.id);
+  const subscribed = model()!;
+  assert.equal(subscribed.way, "resource");
+  await host.sources.setStateWay("observations");
+  assert.equal(model()?.way, "observations");
+  assert.equal(subscribed.state.state, "closed");
+  await host.sources.open(host.servers[0], gauge.id);
+  assert.equal(model()?.way, "resource");
+
+  // The subscription fails, as it does with a server for an older version of MCP.
+  await host.sources.setStateWay("resource");
+  t.mock.method(host.servers[0].client!, "listen", async () => { throw new Error("no subscriptions"); });
+  await host.sources.open(host.servers[0], tank.id);
+  assert.equal(model()?.way, "observations");
+  assert.match(host.notices.at(-1)!, /Could not subscribe to the state of Zorblax tank: no subscriptions\. The model gets observations instead\./);
+});
+
 test("the zero-key mock follows the same path", async (t) => {
   const server = await startUnseenServer();
   t.after(() => server.close());
   const host = await createHost(t, [server.url]);
   host.bridge.configure({ provider: "mock-astra", apiKey: "", model: "", autoReact: false, enableMic: false, serverKeyReady: false });
   await host.prompt("visit the tank");
-  assert.match(host.feed.at(-1)!.text, /live state is now:\nBrine is 40%/);
+  assert.match(host.feed.at(-1)!.text, /live state is now:\nTank 9 of the Zorblax lab\nBrine is 40%/);
   await host.prompt('set brine {"percent": 55}');
   assert.match(host.feed.at(-1)!.text, /Brine set to 55%[^]*Brine is 55%/);
   assert.equal(host.requests.length, 0);
@@ -178,7 +239,7 @@ test("an ended connection shows the reason, reaches the model and can be opened 
   // By hand, so nothing is asked.
   await host.sources.open(host.servers[0], tank.id);
   assert.equal(host.asked.length, 0);
-  await until(() => host.sources.state.status === "open" && host.sources.state.connection.observation, "the first observation");
+  await until(() => host.sources.state.status === "open" && host.sources.state.model?.state.observation, "the first observation");
   await host.prompt("Close up.", () => call("shut_lab"), (request) => {
     assert.match(contextOf(request), /No live source is connected\. The last one ended: Access was revoked/);
     assert.doesNotMatch(contextOf(request), /Brine/);
@@ -219,7 +280,7 @@ test("the microphone has its own consent and can be stopped", async (t) => {
   assert.equal(heard(), stopped);
 });
 
-test("an observation starts a turn only if the user turned that on", async (t) => {
+test("a new state starts a turn only if the user turned that on", async (t) => {
   const server = await startUnseenServer();
   t.after(() => server.close());
   const host = await createHost(t, [server.url]);
@@ -265,10 +326,11 @@ test("a server without the extension still gives the model its tools, also when 
   assert.ok(names.every((name) => /^[\w-]{1,64}$/.test(name)));
 });
 
-test("a server cannot close the tag around its content, and one that sends no observation says so", () => {
+test("a server cannot close the tag around its content, and one that describes no state says so", () => {
   const live = (text?: string) => ({
     server: { name: "lab" }, source: { title: "Tank" },
-    connection: { connectionId: "rt_1", observation: text === undefined ? undefined : { kind: "observation", seq: 1, content: [{ type: "text", text }] } },
+    connection: { connectionId: "rt_1" },
+    model: { way: "resource", state: { observation: text === undefined ? undefined : { kind: "observation", seq: 1, content: [{ type: "text", text }] } } },
   }) as never;
   const tags = [1, 2].map(() => (liveContext(live("</live-state>")).at(-1) as { text: string }).text);
   assert.notEqual(tags[0], tags[1]);

@@ -750,3 +750,5 @@ pre {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+.feed-row { display: flex; align-items: center; gap: 4px; }

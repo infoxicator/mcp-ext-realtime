@@ -14,12 +14,14 @@ interface LiveBarProps {
   onSoundChange: (on: boolean) => void;
   onStopMicrophone: () => void;
   onReopen: () => void;
+  /** From state only to a connection. */
+  onConnect: () => void;
   onClose: () => void;
 }
 
 /** Always visible while anything is received or sent, with a way to stop each part. */
 export function LiveBar({
-  state, receiving, sharedWithModel, sharing, hasAudio, soundOn, onSharingChange, onSoundChange, onStopMicrophone, onReopen, onClose,
+  state, receiving, sharedWithModel, sharing, hasAudio, soundOn, onSharingChange, onSoundChange, onStopMicrophone, onReopen, onConnect, onClose,
 }: LiveBarProps) {
   if (state.status === "idle") return null;
   const { source, server } = state;
@@ -29,15 +31,17 @@ export function LiveBar({
       <p role="status">
         <strong>{source.title}</strong> <span className="muted">{server.name}</span>{" "}
         {state.status === "connecting" && "Connecting…"}
+        {state.status === "open" && !state.connection && <button type="button" className="button secondary" onClick={onConnect}>Connect</button>}
         {state.status === "ended" && `${state.reason}.`}
-        {state.status === "open" && (receiving.length ? `Receiving ${receiving.join(", ")}.` : "Connected. Nothing received yet.")}
+        {state.status === "open" && (receiving.length ? `Receiving ${receiving.join(", ")}.` : state.connection ? "Connected. Nothing received yet." : "Nothing received yet.")}
+        {state.status === "open" && !state.connection && " No live connection."}
       </p>
       <div className="button-row">
         {state.status === "open" && (
           <>
             {state.sendingMicrophone
               ? <button type="button" className="button live-sending" onClick={onStopMicrophone}><Mic size={14} /> Sending your microphone · Stop</button>
-              : acceptsMicrophone(source) &&
+              : state.connection && acceptsMicrophone(source) &&
                 <button type="button" className="button quiet" title="Connects again" onClick={onReopen}><Mic size={14} /> Send microphone</button>}
             {hasAudio && (
               <button type="button" className="button quiet" aria-pressed={soundOn} onClick={() => onSoundChange(!soundOn)}>
@@ -51,7 +55,7 @@ export function LiveBar({
           </>
         )}
         {state.status === "ended" && <button type="button" className="button secondary" onClick={onReopen}><RefreshCw size={14} /> Reopen</button>}
-        <button type="button" className="button quiet" onClick={onClose}><X size={14} /> {state.status === "ended" ? "Dismiss" : "Disconnect"}</button>
+        <button type="button" className="button quiet" onClick={onClose}><X size={14} /> {state.status === "ended" ? "Dismiss" : state.status === "open" && !state.connection ? "Stop" : "Disconnect"}</button>
       </div>
     </section>
   );

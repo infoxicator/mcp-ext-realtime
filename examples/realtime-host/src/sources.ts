@@ -1,7 +1,8 @@
 import {
-  connectSource, getRealtimeReference, listSources, type ConnectSourceOptions, type RealtimeConnection,
+  connectSource, followState, getRealtimeReference, listSources, type ConnectSourceOptions, type LiveState, type RealtimeConnection,
 } from "@mcp-realtime/ext-realtime/client";
 import type { EndReason, RealtimeProfile, RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
+import { offeredWays, otherWay, type StateWay } from "@mcp-realtime/state-compare";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import type { ConnectedServer } from "./mcp-client";
 
@@ -17,17 +18,33 @@ export interface OpenedSource {
   source: RealtimeSource;
   params?: Record<string, unknown>;
   profile?: RealtimeProfile;
+  /** Follow the state resource without a realtime connection. */
+  stateOnly?: boolean;
+}
+
+/** Where the model's live state comes from. */
+export interface ModelState {
+  way: StateWay;
+  state: LiveState;
 }
 
 export type SourceState =
   | { status: "idle" }
   | OpenedSource & { status: "connecting" }
-  | OpenedSource & { status: "open"; connection: RealtimeConnection; sendingMicrophone: boolean }
+  | OpenedSource & {
+    status: "open";
+    /** Missing for `stateOnly`. */
+    connection?: RealtimeConnection;
+    /** Missing when the source has no live state for a model. */
+    model?: ModelState;
+    sendingMicrophone: boolean;
+  }
   | OpenedSource & { status: "ended"; reason: string };
 
 interface OpenOptions {
   params?: Record<string, unknown>;
   profile?: RealtimeProfile;
+  stateOnly?: boolean;
   signal?: AbortSignal;
   /** Ask first. Not needed when the user chose the source. */
   confirm?: boolean;
@@ -42,6 +59,11 @@ export interface SourceControllerOptions {
   /** For runtimes without WebRTC or WebSocket globals. */
   connect?: Pick<ConnectSourceOptions, "WebSocket" | "createPeer" | "iceTransportPolicy">;
 }
+
+export const STATE_WAY_LABELS: Record<StateWay, string> = { resource: "subscribed resource", observations: "observations" };
+
+/** So that a server that never answers does not hold up the connection. */
+const FOLLOW_TIMEOUT_MS = 5_000;
 
 const END_REASONS: Record<EndReason, string> = {
   token_expiry: "Access expired",
@@ -58,6 +80,7 @@ export class SourceController {
   private current: SourceState = { status: "idle" };
   private attempt?: AbortController;
   private microphone?: MediaStreamTrack;
+  private stateWay: StateWay = "resource";
 
   constructor(private readonly options: SourceControllerOptions) {}
 
@@ -70,7 +93,7 @@ export class SourceController {
     const reference = result.isError ? undefined : getRealtimeReference(result);
     if (!reference) return undefined;
     const { current } = this;
-    if (current.status === "open" && current.server.url === server.url && current.source.id === reference.sourceId &&
+    if (current.status === "open" && current.connection && current.server.url === server.url && current.source.id === reference.sourceId &&
         JSON.stringify(current.params ?? {}) === JSON.stringify(reference.params ?? {})) {
       return "The live source is already connected.";
     }
@@ -88,7 +111,7 @@ export class SourceController {
   }
 
   /** Resolves to undefined if the user declined. */
-  async open(server: ConnectedServer, sourceId: string, options: OpenOptions = {}): Promise<RealtimeConnection | undefined> {
+  async open(server: ConnectedServer, sourceId: string, options: OpenOptions = {}): Promise<SourceState | undefined> {
     const { client } = server;
     if (!client) throw new Error(`${server.name} is not connected.`);
     this.attempt?.abort(new DOMException("Another source was chosen.", "AbortError"));
@@ -96,6 +119,8 @@ export class SourceController {
     const signal = options.signal ? AbortSignal.any([attempt.signal, options.signal]) : attempt.signal;
     let microphone: MediaStreamTrack | undefined;
     let connection: RealtimeConnection | undefined;
+    let model: ModelState | undefined;
+    const { stateOnly } = options;
     try {
       // A tool can refer to a source that is new, and ICE credentials expire, so ask again each time.
       const source = server.supportsRealtime ? (await listSources(client)).find(({ id }) => id === sourceId) : undefined;
@@ -103,7 +128,7 @@ export class SourceController {
       if (!source) throw new Error(`${server.name} does not offer the source "${sourceId}".`);
       if (options.confirm && !await this.options.consent({ kind: "connect", server, source }, signal)) return undefined;
       signal.throwIfAborted();
-      if (acceptsMicrophone(source) && await this.options.consent({ kind: "microphone", server, source }, signal)) {
+      if (!stateOnly && acceptsMicrophone(source) && await this.options.consent({ kind: "microphone", server, source }, signal)) {
         microphone = await this.options.getMicrophone().catch((error: unknown) => {
           this.options.onNotice?.(`The microphone is not shared: ${error instanceof Error ? error.message : String(error)}`);
           return undefined;
@@ -111,19 +136,24 @@ export class SourceController {
       }
       signal.throwIfAborted();
 
-      const opened: OpenedSource = { server, source, params: options.params, profile: options.profile };
+      const opened: OpenedSource = { server, source, params: options.params, profile: options.profile, stateOnly };
       const closed = this.release();
       this.change({ status: "connecting", ...opened });
       await closed;
-      connection = await connectSource(client, source, {
-        ...this.options.connect, params: options.params, profile: options.profile, signal, tracks: microphone ? [microphone] : [],
-      });
+      if (!stateOnly) {
+        connection = await connectSource(client, source, {
+          ...this.options.connect, params: options.params, profile: options.profile, signal, tracks: microphone ? [microphone] : [],
+        });
+      }
+      model = await this.pickState(opened, connection, signal);
       signal.throwIfAborted();
-      this.hold(opened, connection, microphone);
-      return connection;
+      if (stateOnly && !model) throw new Error(`${source.title} has no state that can be followed without a connection.`);
+      this.hold(opened, connection, model, microphone);
+      return this.current;
     } catch (error) {
       microphone?.stop();
       void connection?.close();
+      if (model?.way === "resource") void model.state.close();
       if (this.attempt === attempt && this.current.status === "connecting") this.change({ status: "idle" });
       throw error;
     } finally {
@@ -131,23 +161,81 @@ export class SourceController {
     }
   }
 
-  private hold(opened: OpenedSource, connection: RealtimeConnection, microphone?: MediaStreamTrack) {
+  /** The chosen way, or the other one if the source does not offer it or it fails. */
+  private async pickState({ server, source }: OpenedSource, connection: RealtimeConnection | undefined, signal?: AbortSignal): Promise<ModelState | undefined> {
+    const offered = offeredWays(source).filter((way) => way === "resource" || connection);
+    for (const way of [this.stateWay, otherWay(this.stateWay)].filter((way) => offered.includes(way))) {
+      if (way === "observations") return { way, state: connection! };
+      // `followState` stops when its signal aborts, so it must not get one that outlives the start.
+      const start = new AbortController();
+      const abort = () => start.abort(signal?.reason);
+      signal?.addEventListener("abort", abort, { once: true });
+      const timer = setTimeout(() => start.abort(new Error("The server did not answer in time.")), FOLLOW_TIMEOUT_MS);
+      try {
+        return { way, state: await followState(server.client!, source, { signal: start.signal }) };
+      } catch (error) {
+        signal?.throwIfAborted();
+        const reason = server.client!.getProtocolEra() === "legacy" ? "the server uses an older version of MCP"
+          : error instanceof Error ? error.message : String(error);
+        this.options.onNotice?.(`Could not subscribe to the state of ${source.title}: ${reason}.${offered.includes("observations") ? " The model gets observations instead." : ""}`);
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+      }
+    }
+    return undefined;
+  }
+
+  /** How the model gets live state. Applies to the open source at once. */
+  async setStateWay(way: StateWay): Promise<void> {
+    this.stateWay = way;
+    const before = this.current;
+    if (before.status !== "open" || before.model?.way === way || !offeredWays(before.source).includes(way)) return;
+    const next = await this.pickState(before, before.connection);
+    const { current } = this;
+    if (current.status !== "open" || current.model !== before.model || this.stateWay !== way) {
+      if (next?.way === "resource") await next.state.close();
+      return;
+    }
+    if (next) this.watchState(next);
+    this.change({ ...current, model: next });
+    if (before.model?.way === "resource") await before.model.state.close();
+  }
+
+  private watchState(model: ModelState) {
+    if (model.way !== "resource") return;
+    model.state.onStateChange(() => {
+      const { current } = this;
+      if (current.status !== "open" || current.model !== model) return;
+      if (!current.connection) {
+        const { status: _, model: _model, sendingMicrophone: _microphone, ...opened } = current;
+        return this.change({ ...opened, status: "ended", reason: "The server no longer lets you follow this source" });
+      }
+      const fallback = offeredWays(current.source).includes("observations");
+      this.options.onNotice?.(`The subscription to ${current.source.title} ended.${fallback ? " The model gets observations instead." : ""}`);
+      this.change({ ...current, model: fallback ? { way: "observations", state: current.connection } : undefined });
+    });
+  }
+
+  private hold(opened: OpenedSource, connection?: RealtimeConnection, model?: ModelState, microphone?: MediaStreamTrack) {
     this.microphone = microphone;
     // The device can go away. `stop()` does not fire this.
     microphone?.addEventListener("ended", () => { if (this.microphone === microphone) this.stopMicrophone(); });
-    connection.onStateChange((state) => {
+    if (model) this.watchState(model);
+    connection?.onStateChange((state) => {
       if (state !== "closed" || this.current.status !== "open" || this.current.connection !== connection) return;
       this.dropMicrophone();
+      this.dropState(this.current);
       this.change({ status: "ended", ...opened, reason: connection.ended ? END_REASONS[connection.ended] : "The connection was lost" });
     });
-    this.change({ status: "open", ...opened, connection, sendingMicrophone: Boolean(microphone) });
+    this.change({ status: "open", ...opened, connection, model, sendingMicrophone: Boolean(microphone) });
   }
 
   /** Opens the last source again. Asks about the microphone again too. */
-  async reopen(): Promise<RealtimeConnection | undefined> {
+  async reopen(): Promise<SourceState | undefined> {
     if (this.current.status !== "open" && this.current.status !== "ended") return undefined;
-    const { server, source, params, profile } = this.current;
-    return this.open(server, source.id, { params, profile });
+    const { server, source, params, profile, stateOnly } = this.current;
+    return this.open(server, source.id, { params, profile, stateOnly });
   }
 
   stopMicrophone(): void {
@@ -170,14 +258,19 @@ export class SourceController {
     this.microphone = undefined;
   }
 
+  private dropState(current: SourceState) {
+    if (current.status === "open" && current.model?.way === "resource") void current.model.state.close();
+  }
+
   private release(): Promise<void> | undefined {
     const { current } = this;
     this.current = { status: "idle" };
     this.dropMicrophone();
-    return current.status === "open" ? current.connection.close() : undefined;
+    this.dropState(current);
+    return current.status === "open" ? current.connection?.close() : undefined;
   }
 
-  private change(state: SourceState) {
+  private change(state: SourceState): void {
     this.current = state;
     this.options.onChange(state);
   }
