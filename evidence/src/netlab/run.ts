@@ -82,30 +82,31 @@ for (const task of chosen) {
   const { arms: usual, extraArms, conditions } = plan[task]!;
   const arms = onlyArm ? [...usual, ...extraArms].filter((arm) => arm === onlyArm) : usual;
   if (!arms.length) throw new Error(`${task} has no option called ${onlyArm}`);
-  const jobs: Job[] = [];
-  for (let seed = 1; seed <= runs; seed += 1) for (const condition of conditions) for (const arm of arms) {
-    if (!onlyCondition || condition.name.includes(onlyCondition)) jobs.push({ task, arm, condition, seed });
-  }
   const rows: Row[] = [];
   const before = cpu();
-  const load = [os.loadavg()[0]!];
+  const loadBefore: number[] = [];
   const from = Date.now();
-  // Neighbours in the list are the options of one condition. They go to different pairs, but at the same time and so under the same load.
-  const shares = Array.from({ length: Math.min(pairs, jobs.length) }, (_, index) => jobs.filter((_job, at) => at % pairs === index));
-  await Promise.all(shares.map((share, index) => pair(index, share, (row) => {
-    rows.push(row);
-    if (row.error) console.log(`${row.task} / ${row.condition} / ${row.arm}: ${row.error}`);
-  })));
-  cleanUp();
+  // One repeat at a time, so that each condition is spread over the whole session and the load before each repeat is known.
+  for (let seed = 1; seed <= runs; seed += 1) {
+    loadBefore.push(os.loadavg()[0]!);
+    // Neighbours in the list are the options of one condition. They go to different pairs, but at the same time and so under the same load.
+    const jobs: Job[] = conditions.filter(({ name }) => !onlyCondition || name.includes(onlyCondition)).flatMap((condition) => arms.map((arm) => ({ task, arm, condition, seed })));
+    const shares = Array.from({ length: Math.min(pairs, jobs.length) }, (_, index) => jobs.filter((_job, at) => at % pairs === index));
+    await Promise.all(shares.map((share, index) => pair(index, share, (row) => {
+      rows.push(row);
+      if (row.error) console.log(`${row.task} / ${row.condition} / ${row.arm}: ${row.error}`);
+    })));
+    cleanUp();
+    console.log(`${task}: repeat ${seed} of ${runs} done, load before it ${loadBefore.at(-1)!.toFixed(1)}`);
+  }
   const after = cpu();
-  load.push(os.loadavg()[0]!);
   rows.sort((a, b) => conditions.findIndex(({ name }) => name === a.condition) - conditions.findIndex(({ name }) => name === b.condition) || arms.indexOf(a.arm) - arms.indexOf(b.arm) || a.seed - b.seed);
   const name = saveAs ?? `network-${task}`;
   const round = (_key: string, value: unknown) => (typeof value === "number" ? Math.round(value * 10) / 10 : value);
   writeFileSync(`${results}${name}.json`, `${JSON.stringify({
     task, date: new Date().toISOString().slice(0, 10), commit: git("rev-parse", "--short", "HEAD"), sourceChanged: git("status", "--porcelain", "--", "src", "netlab") !== "",
     machine: { cpu: os.cpus()[0]?.model, cores: os.cpus().length, containers: "Docker Desktop, Linux" }, runs, pairs,
-    load: { macCpuBusyPercent: 100 * (1 - (after.idle - before.idle) / (after.all - before.all)), loadAverage: load, minutes: (Date.now() - from) / 60_000 },
+    load: { macCpuBusyPercent: 100 * (1 - (after.idle - before.idle) / (after.all - before.all)), loadAverageBeforeEachRepeat: loadBefore, loadAverageAfter: os.loadavg()[0]!, minutes: (Date.now() - from) / 60_000 },
     conditions, summary: summariseNetwork(rows),
   }, round)}\n`);
   writeFileSync(`${results}${name}.runs.json.gz`, gzipSync(JSON.stringify(rows, round), { level: 9 }));
