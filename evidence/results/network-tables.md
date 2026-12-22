@@ -23,3 +23,214 @@ Measured between the containers before the tests: 1,500 UDP packets, then one TC
 | 80 ms, 64 kbit/s | 785 / 790 / 812 | 73.9% | 1 | 61 |
 
 2 runs of each on 2026-12-22 (UTC), commit 9d9b760, 5 pairs of containers at a time. CPU busy, whole machine: 47% of 14 cores; load average before each repeat: 10, 10.5. Worst timer lateness, 99th percentile: 2.8 ms.
+
+## 5. Watching on a poor network
+
+Delay is from capture to a frame the host can use. Behind live is the age of the newest picture, sampled all the time. Median / 95th / worst, in ms. Quality is against the original picture; above about 35 dB is good.
+
+| Condition | Option | Frame delay | Frames never seen | Behind live, median / 95th / worst | Longest freeze per run | Fresh again after, per run | Quality dB | Server sent kbit/s | Connect ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| no delay | snapshot-tool | 55 / 57 / 61 | 90% | 540 / 1,000 / 1,060 | 1,004, 1,004, 1,004 |  | – | 320 | 32 |
+| no delay | video-tool | 2 / 19 / 28 | 0% | 60 / 100 / 120 | 126, 125, 128 |  | 38.9 | 1,233 | 32 |
+| no delay | websocket | 1 / 14 / 107 | 0% | 60 / 100 / 200 | 118, 205, 206 |  | 38.9 | 905 | 4 |
+| no delay | realtime | 196 / 240 / 259 | 0% | 247 / 300 / 340 | 209, 173, 216 |  | 37.8 | 850 | 153 |
+| 80 ms | snapshot-tool | 212 / 218 / 223 | 90% | 700 / 1,160 / 1,220 | 1,008, 1,013, 1,011 |  | – | 320 | 111 |
+| 80 ms | video-tool | 43 / 204 / 218 | 0% | 120 / 220 / 300 | 276, 274, 274 |  | 38.9 | 1,233 | 86 |
+| 80 ms | websocket | 41 / 52 / 58 | 0% | 100 / 140 / 140 | 117, 117, 118 |  | 38.9 | 900 | 167 |
+| 80 ms | realtime | 226 / 242 / 293 | 0% | 273 / 320 / 380 | 177, 206, 180 |  | 37.8 | 860 | 915 |
+| 200 ms | snapshot-tool | 348 / 354 / 360 | 90% | 860 / 1,300 / 1,340 | 1,008, 1,008, 1,011 |  | – | 319 | 214 |
+| 200 ms | video-tool | 110 / 411 / 513 | 0% | 200 / 460 / 600 | 511, 512, 510 |  | 38.4 | 1,164 | 205 |
+| 200 ms | websocket | 101 / 113 / 202 | 0% | 160 / 200 / 300 | 201, 118, 117 |  | 38.9 | 904 | 406 |
+| 200 ms | realtime | 298 / 311 / 354 | 0% | 333 / 387 / 440 | 212, 204, 172 |  | 37.9 | 859 | 1,861 |
+| 80 ms, 1% loss | snapshot-tool | 286 / 370 / 453 | 90% | 773 / 1,220 / 1,560 | 1,162, 1,243, 1,284 |  | – | 320 | 90 |
+| 80 ms, 1% loss | video-tool | 111 / 284 / 577 | 0% | 147 / 333 / 660 | 505, 588, 634 |  | 38.9 | 1,232 | 85 |
+| 80 ms, 1% loss | websocket | 42 / 224 / 731 | 0% | 127 / 280 / 820 | 345, 549, 383 |  | 38.3 | 855 | 166 |
+| 80 ms, 1% loss | realtime | 173 / 212 / 275 | 0% | 233 / 280 / 360 | 182, 186, 158 |  | 36.8 | 857 | 945 |
+| 80 ms, 3% loss | snapshot-tool | 287 / 659 / 820 | 90% | 860 / 1,373 / 1,820 | 1,162, 1,458, 1,295 |  | – | 320 | 155 |
+| 80 ms, 3% loss | video-tool | 125 / 510 / 814 | 0% | 213 / 560 / 900 | 799, 871, 873 |  | 38.8 | 1,220 | 86 |
+| 80 ms, 3% loss | websocket | 41 / 310 / 940 | 0% | 120 / 447 / 1,020 | 502, 523, 707 |  | 32.4 | 412 | 853 |
+| 80 ms, 3% loss | realtime | 139 / 317 / 546 | 0% | 207 / 300 / 640 | 317, 228, 154 |  | 36.1 | 873 | 1,280 |
+| 80 ms, 8% loss | snapshot-tool | 608 / 1,237 / 1,558 | 90.5% | 1,167 / 1,933 / 2,960 | 1,329, 1,817, 2,142 |  | – | 320 | 87 |
+| 80 ms, 8% loss | video-tool | 245 / 851 / 1,448 | 4.3% | 313 / 1,067 / 1,680 | 1,599, 1,424, 1,247 |  | 32.5 | 613 | 174 |
+| 80 ms, 8% loss | websocket | 42 / 378 / 759 | 0% | 127 / 440 / 840 | 460, 651, 672 |  | 29.2 | 237 | 263 |
+| 80 ms, 8% loss | realtime | 146 / 487 / 686 | 0% | 220 / 387 / 780 | 283, 219, 361 |  | 33.1 | 490 | 1,741 |
+| 200 ms, 3% loss | snapshot-tool | 546 / 1,146 / 1,356 | 90.3% | 1,140 / 1,827 / 2,540 | 1,997, 1,395, 1,814 |  | – | 319 | 205 |
+| 200 ms, 3% loss | video-tool | 202 / 1,060 / 1,760 | 0.5% | 253 / 1,100 / 1,860 | 1,706, 1,501, 1,758 |  | 31.4 | 535 | 205 |
+| 200 ms, 3% loss | websocket | 101 / 504 / 1,425 | 1.6% | 180 / 767 / 1,600 | 508, 602, 600 |  | 29.6 | 296 | 409 |
+| 200 ms, 3% loss | realtime | 208 / 308 / 405 | 0% | 260 / 367 / 500 | 142, 216, 285 |  | 36.2 | 853 | 2,102 |
+| 80 ms, jitter 20 ms | snapshot-tool | 256 / 299 / 328 | 90% | 753 / 1,200 / 1,320 | 1,086, 1,051, 1,073 |  | – | 320 | 85 |
+| 80 ms, jitter 20 ms | video-tool | 76 / 235 / 346 | 0% | 140 / 293 / 440 | 399, 358, 390 |  | 38.9 | 1,233 | 97 |
+| 80 ms, jitter 20 ms | websocket | 61 / 90 / 169 | 0% | 120 / 160 / 260 | 218, 169, 217 |  | 38.9 | 904 | 183 |
+| 80 ms, jitter 20 ms | realtime | 272 / 296 / 300 | 0% | 313 / 373 / 400 | 163, 160, 168 |  | 36.8 | 648 | 937 |
+| 80 ms, 1000 kbit/s | snapshot-tool | 446 / 454 / 463 | 90% | 940 / 1,400 / 1,460 | 1,019, 1,017, 1,018 |  | – | 320 | 85 |
+| 80 ms, 1000 kbit/s | video-tool | 64 / 702 / 3,405 | 0% | 147 / 1,093 / 3,500 | 3,450, 448, 1,007 |  | 32.4 | 579 | 84 |
+| 80 ms, 1000 kbit/s | websocket | 103 / 367 / 694 | 0% | 160 / 413 / 780 | 531, 570, 738 |  | 36.6 | 681 | 169 |
+| 80 ms, 1000 kbit/s | realtime | 225 / 248 / 351 | 0.2% | 280 / 327 / 460 | 212, 169, 172 |  | 37.5 | 786 | 890 |
+| 80 ms, 500 kbit/s | snapshot-tool | 768 / 783 / 866 | 90% | 1,273 / 1,720 / 1,860 | 1,092, 1,026, 1,023 |  | – | 320 | 85 |
+| 80 ms, 500 kbit/s | video-tool | 44 / 2,808 / 4,649 | 9.4% | 160 / 2,553 / 4,740 | 3,968, 1,722, 2,450 |  | 28.6 | 340 | 84 |
+| 80 ms, 500 kbit/s | websocket | 43 / 333 / 662 | 0% | 120 / 380 / 760 | 708, 720, 718 |  | 31.3 | 307 | 166 |
+| 80 ms, 500 kbit/s | realtime | 211 / 232 / 324 | 0.2% | 260 / 313 / 420 | 211, 181, 219 |  | 34.8 | 415 | 907 |
+| 80 ms, 250 kbit/s | snapshot-tool (1 failed) | 7,575 / 9,400 / 9,400 | 97.4% | 7,950 / 12,780 / 14,280 | 5,217, 3,930 |  | – | 231 | 85 |
+| 80 ms, 250 kbit/s | video-tool | 7,158 / 9,297 / 9,297 | 99.2% | 14,000 / 22,587 / 24,240 | 0, 1,338, 0 |  | 27.5 | 231 | 84 |
+| 80 ms, 250 kbit/s | websocket | 62 / 480 / 855 | 0% | 140 / 513 / 940 | 861, 858, 860 |  | 29.2 | 184 | 165 |
+| 80 ms, 250 kbit/s | realtime | 198 / 273 / 349 | 0% | 247 / 327 / 440 | 174, 256, 172 |  | 32.3 | 217 | 949 |
+| 80 ms, 2 s outage | snapshot-tool | 208 / 212 / 220 | 90.3% | 740 / 2,140 / 3,280 | 3,081, 3,080, 3,081 | 300, 300, 300 | – | 320 | 85 |
+| 80 ms, 2 s outage | video-tool | 42 / 204 / 518 | 9.5% | 120 / 1,460 / 2,600 | 2,574, 2,575, 2,572 | 520, 520, 520 | 36.8 | 1,004 | 84 |
+| 80 ms, 2 s outage | websocket | 41 / 55 / 2,215 | 7.8% | 100 / 1,387 / 2,540 | 2,258, 2,515, 2,464 | 580, 460, 420 | 37.9 | 855 | 166 |
+| 80 ms, 2 s outage | realtime | 631 / 2,181 / 2,350 | 7.3% | 753 / 2,207 / 2,440 | 2,090, 2,089, 2,080 | never, never, 11,080 | 36.2 | 783 | 875 |
+| 80 ms, 5 s outage | snapshot-tool | 209 / 216 / 219 | 91.9% | 840 / 5,140 / 6,280 | 6,076, 6,085, 6,078 | 300, 300, 300 | – | 310 | 84 |
+| 80 ms, 5 s outage | video-tool | 42 / 206 / 643 | 23.8% | 120 / 4,567 / 5,740 | 5,657, 5,699, 5,663 | 600, 660, 620 | 34.4 | 767 | 84 |
+| 80 ms, 5 s outage | websocket | 41 / 83 / 490 | 23.8% | 120 / 4,420 / 5,580 | 5,507, 5,539, 5,550 | 460, 500, 500 | 37.6 | 693 | 166 |
+| 80 ms, 5 s outage | realtime | 262 / 913 / 1,840 | 41.4% | 687 / 6,953 / 8,240 | 8,021, 7,811, 7,796 | never, 10,780, never | 35.2 | 574 | 875 |
+| 80 ms, 5 s at 200 kbit/s | snapshot-tool | 286 / 1,811 / 2,466 | 91.1% | 920 / 3,407 / 4,460 | 4,245, 2,655, 2,657 | 1,460, 340, 340 | – | 320 | 85 |
+| 80 ms, 5 s at 200 kbit/s | video-tool | 42 / 126 / 216 | 23.8% | 120 / 4,060 / 5,220 | 5,156, 5,171, 5,181 | 100, 120, 140 | 35.1 | 839 | 85 |
+| 80 ms, 5 s at 200 kbit/s | websocket | 41 / 1,717 / 2,895 | 17% | 120 / 3,700 / 5,280 | 3,904, 3,911, 5,240 | 1,040, 1,040, 320 | 36.7 | 664 | 166 |
+| 80 ms, 5 s at 200 kbit/s | realtime | 248 / 514 / 1,279 | 39.8% | 440 / 3,273 / 4,760 | 3,653, 4,338, 3,901 | 1,260, 8,260, 7,960 | 35.1 | 547 | 890 |
+
+3 runs of each on 2026-12-22 (UTC), commit 51dcca9, 5 pairs of containers at a time. CPU busy, whole machine: 27% of 14 cores; load average before each repeat: 8.4, 5.5, 4.3. Worst timer lateness, 99th percentile: 2.9 ms.
+
+## 6. Listening on a poor network
+
+Delay is from the end of a spoken word to the host holding it: median / 95th / worst, in ms. Concealed sound was lost or late, so the receiver made something up.
+
+| Condition | Option | Delay | Of which the reply on its way back | Median per run | Words lost | Wrong words per run | Concealed ms per run | Host sent kbit/s | Connect ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| no delay | tool-250ms | 195 / 293 / 313 |  | 159, 211, 190 | 0% | 0 | 0 | 40 | 34 |
+| no delay | tool-adaptive | 97 / 147 / 152 |  | 97, 101, 87 | 0% | 0 | 0 | 72 | 35 |
+| no delay | websocket | 56 / 65 / 67 |  | 54, 56, 59 | 0% | 0 | 0 | 40 | 9 |
+| no delay | realtime | 101 / 114 / 120 | 1 / 1 / 2 | 106, 99, 97 | 0% | 0 | 0, 0, 0 | 62 | 152 |
+| 80 ms | tool-250ms | 275 / 373 / 392 |  | 242, 292, 275 | 0% | 0 | 0 | 40 | 115 |
+| 80 ms | tool-adaptive | 179 / 228 / 234 |  | 180, 182, 171 | 0% | 0 | 0 | 68 | 85 |
+| 80 ms | websocket | 136 / 146 / 148 |  | 135, 136, 139 | 0% | 0 | 0 | 42 | 165 |
+| 80 ms | realtime | 181 / 198 / 206 | 41 / 44 / 47 | 175, 182, 190 | 0% | 0 | 0, 0, 0 | 61 | 901 |
+| 200 ms | tool-250ms | 394 / 493 / 512 |  | 361, 408, 391 | 0% | 0 | 0 | 40 | 210 |
+| 200 ms | tool-adaptive | 312 / 352 / 555 |  | 311, 301, 319 | 0% | 0 | 0 | 71 | 207 |
+| 200 ms | websocket | 257 / 266 / 271 |  | 255, 257, 258 | 0% | 0 | 0 | 42 | 408 |
+| 200 ms | realtime | 301 / 314 / 319 | 101 / 103 / 107 | 298, 302, 305 | 0% | 0 | 0, 0, 0 | 60 | 1,851 |
+| 80 ms, 1% loss | tool-250ms | 274 / 379 / 663 |  | 244, 289, 268 | 0% | 0 | 0 | 41 | 88 |
+| 80 ms, 1% loss | tool-adaptive | 181 / 230 / 528 |  | 181, 181, 172 | 0% | 0 | 0 | 69 | 84 |
+| 80 ms, 1% loss | websocket | 140 / 202 / 248 |  | 139, 138, 142 | 0% | 0 | 0 | 43 | 167 |
+| 80 ms, 1% loss | realtime | 176 / 196 / 675 | 41 / 43 / 543 | 175, 183, 173 | 0% | 0 | 208, 232, 170 | 60 | 935 |
+| 80 ms, 3% loss | tool-250ms | 281 / 448 / 909 |  | 251, 308, 278 | 0% | 0 | 0 | 41 | 85 |
+| 80 ms, 3% loss | tool-adaptive | 191 / 378 / 779 |  | 191, 195, 188 | 0% | 0 | 0 | 71 | 85 |
+| 80 ms, 3% loss | websocket | 146 / 269 / 339 |  | 142, 143, 151 | 0% | 0 | 0 | 44 | 166 |
+| 80 ms, 3% loss | realtime | 181 / 691 / 2,084 | 41 / 562 / 1,962 | 183, 183, 175 | 0% | 0 | 594, 456, 557 | 59 | 921 |
+| 80 ms, 8% loss | tool-250ms | 338 / 1,176 / 2,614 |  | 285, 417, 333 | 0% | 0 | 0 | 42 | 155 |
+| 80 ms, 8% loss | tool-adaptive | 204 / 514 / 800 |  | 200, 203, 218 | 0% | 0 | 0 | 76 | 174 |
+| 80 ms, 8% loss | websocket | 226 / 383 / 726 |  | 232, 227, 206 | 0% | 0 | 0 | 37 | 164 |
+| 80 ms, 8% loss | realtime | 181 / 681 / 1,642 | 41 / 541 / 1,498 | 180, 176, 185 | 0% | 0 | 1,755, 1,639, 1,492 | 56 | 1,325 |
+| 200 ms, 3% loss | tool-250ms | 427 / 751 / 934 |  | 385, 437, 432 | 0% | 0 | 0 | 42 | 206 |
+| 200 ms, 3% loss | tool-adaptive | 319 / 755 / 1,493 |  | 317, 326, 309 | 0% | 0 | 0 | 72 | 204 |
+| 200 ms, 3% loss | websocket | 377 / 624 / 914 |  | 379, 374, 369 | 0% | 0 | 0 | 35 | 405 |
+| 200 ms, 3% loss | realtime | 299 / 885 / 933 | 101 / 698 / 724 | 299, 295, 302 | 0% | 0 | 425, 511, 631 | 58 | 2,190 |
+| 80 ms, jitter 20 ms | tool-250ms | 275 / 381 / 416 |  | 235, 294, 274 | 0% | 0 | 0 | 41 | 68 |
+| 80 ms, jitter 20 ms | tool-adaptive | 186 / 262 / 326 |  | 188, 186, 176 | 0% | 0 | 0 | 71 | 47 |
+| 80 ms, jitter 20 ms | websocket | 151 / 195 / 223 |  | 142, 158, 155 | 0% | 0 | 0 | 47 | 197 |
+| 80 ms, jitter 20 ms | realtime | 249 / 285 / 309 | 44 / 74 / 85 | 249, 247, 252 | 0% | 0 | 0, 0, 0 | 61 | 955 |
+| 80 ms, 100 kbit/s | tool-250ms | 276 / 373 / 391 |  | 244, 289, 272 | 0% | 0 | 0 | 40 | 86 |
+| 80 ms, 100 kbit/s | tool-adaptive | 180 / 229 / 233 |  | 180, 183, 171 | 0% | 0 | 0 | 68 | 85 |
+| 80 ms, 100 kbit/s | websocket | 137 / 146 / 152 |  | 135, 137, 139 | 0% | 0 | 0 | 42 | 164 |
+| 80 ms, 100 kbit/s | realtime | 181 / 197 / 253 | 41 / 44 / 44 | 179, 183, 181 | 0% | 0 | 0, 0, 74 | 61 | 918 |
+| 80 ms, 64 kbit/s | tool-250ms | 275 / 370 / 392 |  | 239, 291, 271 | 0% | 0 | 0 | 40 | 84 |
+| 80 ms, 64 kbit/s | tool-adaptive | 374 / 662 / 1,102 |  | 387, 354, 372 | 0% | 0 | 0 | 55 | 85 |
+| 80 ms, 64 kbit/s | websocket | 136 / 146 / 219 |  | 134, 136, 139 | 0% | 0 | 0 | 42 | 164 |
+| 80 ms, 64 kbit/s | realtime | 182 / 198 / 217 | 41 / 42 / 48 | 174, 189, 181 | 0% | 0 | 0, 0, 63 | 61 | 944 |
+| 80 ms, 2 s outage | tool-250ms | 280 / 1,519 / 2,597 |  | 247, 313, 273 | 0% | 0 | 0 | 41 | 84 |
+| 80 ms, 2 s outage | tool-adaptive | 188 / 745 / 2,219 |  | 186, 186, 190 | 0% | 0 | 0 | 69 | 84 |
+| 80 ms, 2 s outage | websocket | 137 / 831 / 2,242 |  | 135, 137, 140 | 0% | 0 | 0 | 42 | 163 |
+| 80 ms, 2 s outage | realtime | 180 / 261 / 3,460 | 41 / 43 / 3,443 | 175, 184, 181 | 5.6% | 0 | 1,981, 1,982, 1,978 | 57 | 863 |
+| 80 ms, 5 s outage | tool-250ms | 253 / 369 / 373 |  | 252, 230, 272 | 54.6% | 0 | 0 | 42 | 85 |
+| 80 ms, 5 s outage | tool-adaptive | 191 / 3,808 / 5,332 |  | 190, 200, 182 | 0% | 0 | 0 | 64 | 85 |
+| 80 ms, 5 s outage | websocket | 141 / 4,070 / 5,493 |  | 138, 141, 141 | 0% | 0 | 0 | 43 | 164 |
+| 80 ms, 5 s outage | realtime | 182 / 218 / 6,301 | 41 / 45 / 6,264 | 184, 177, 187 | 16.1% | 0 | 4,971, 5,004, 4,989 | 52 | 875 |
+
+3 runs of each on 2026-12-22 (UTC), commit 51dcca9, 5 pairs of containers at a time. CPU busy, whole machine: 26% of 14 cores; load average before each repeat: 4.8, 3.6, 5. Worst timer lateness, 99th percentile: 3.1 ms.
+
+## 7. Spoken conversation
+
+First sound is from the end of the user's sentence, and includes the 300 ms of quiet that ends a turn. Stop is from the start of an interruption to the last sound of the old reply, and includes the 60 ms of speech that counts as one. Median / 95th / worst, in ms.
+
+| Condition | Option | First sound of the reply | Reply stops | Silent gaps per reply, ms | Longest gap, ms | No answer | Turns per run | Connect ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| no delay | tool-poll | 395 / 435 / 436 | 84 / 161 / 161 | 0 | 0 | 0 | 7 | 40 |
+| no delay | tool-event | 397 / 435 / 436 | 69 / 121 / 121 | 0 | 0 | 0 | 7 | 67 |
+| no delay | websocket | 351 / 358 / 359 | 64 / 80 / 80 | 0 | 0 | 0 | 7 | 18 |
+| no delay | realtime | 424 / 438 / 438 | 163 / 184 / 184 | 0 | 0 | 1 | 6.7 | 163 |
+| 80 ms | tool-poll | 468 / 513 / 515 | 170 / 223 / 223 | 9 | 61 | 0 | 7 | 131 |
+| 80 ms | tool-event | 466 / 513 / 514 | 169 / 223 / 223 | 0 | 0 | 0 | 7 | 270 |
+| 80 ms | websocket | 427 / 438 / 439 | 143 / 153 / 153 | 0 | 0 | 0 | 7 | 170 |
+| 80 ms | realtime | 507 / 518 / 518 | 245 / 264 / 264 | 0 | 0 | 1.7 | 6.7 | 895 |
+| 200 ms | tool-poll | 582 / 670 / 723 | 270 / 325 / 325 | 120 | 181 | 0 | 7 | 218 |
+| 200 ms | tool-event | 594 / 638 / 667 | 269 / 322 / 322 | 0 | 0 | 0 | 7 | 836 |
+| 200 ms | websocket | 545 / 559 / 560 | 264 / 272 / 272 | 0 | 0 | 0 | 7 | 411 |
+| 200 ms | realtime | 620 / 639 / 639 | 363 / 369 / 369 | 0 | 0 | 0.3 | 6.7 | 1,854 |
+| 80 ms, 1% loss | tool-poll | 468 / 515 / 516 | 173 / 224 / 224 | 3 | 20 | 0 | 7 | 91 |
+| 80 ms, 1% loss | tool-event | 467 / 514 / 515 | 171 / 222 / 222 | 0 | 0 | 0 | 7 | 296 |
+| 80 ms, 1% loss | websocket | 430 / 517 / 518 | 144 / 244 / 244 | 4 | 27 | 0 | 7 | 169 |
+| 80 ms, 1% loss | realtime | 477 / 502 / 502 | 222 / 225 / 225 | 0 | 0 | 1.7 | 6.7 | 868 |
+| 80 ms, 3% loss | tool-poll | 483 / 665 / 758 | 182 / 542 / 542 | 23 | 140 | 0 | 7 | 88 |
+| 80 ms, 3% loss | tool-event | 484 / 602 / 637 | 169 / 223 / 223 | 0 | 0 | 0 | 7 | 733 |
+| 80 ms, 3% loss | websocket | 429 / 519 / 576 | 146 / 190 / 190 | 12 | 61 | 0 | 7 | 518 |
+| 80 ms, 3% loss | realtime | 479 / 507 / 509 | 220 / 242 / 242 | 0 | 0 | 0 | 7 | 1,445 |
+| 80 ms, 8% loss | tool-poll | 500 / 944 / 3,327 | 203 / 1,950 / 1,950 | 128 | 513 | 0 | 6.7 | 89 |
+| 80 ms, 8% loss | tool-event | 505 / 867 / 945 | 192 / 242 / 242 | 4 | 26 | 0 | 7 | 287 |
+| 80 ms, 8% loss | websocket | 441 / 589 / 664 | 163 / 443 / 443 | 38 | 127 | 0 | 7 | 269 |
+| 80 ms, 8% loss | realtime | 484 / 514 / 557 | 223 / 246 / 246 | 2 | 14 | 0 | 7 | 882 |
+| 200 ms, 3% loss | tool-poll | 594 / 1,024 / 1,048 | 281 / 363 / 363 | 165 | 540 | 0 | 7 | 210 |
+| 200 ms, 3% loss | tool-event | 604 / 1,075 / 1,080 | 272 / 1,806 / 1,806 | 0 | 0 | 0 | 6.7 | 773 |
+| 200 ms, 3% loss | websocket | 623 / 745 / 809 | 283 / 543 / 543 | 59 | 234 | 0 | 7 | 750 |
+| 200 ms, 3% loss | realtime | 610 / 637 / 648 | 345 / 366 / 366 | 0 | 0 | 0 | 7 | 1,846 |
+| 80 ms, jitter 20 ms | tool-poll | 480 / 535 / 555 | 206 / 265 / 265 | 12 | 60 | 0 | 7 | 79 |
+| 80 ms, jitter 20 ms | tool-event | 476 / 530 / 546 | 181 / 203 / 203 | 0 | 0 | 0 | 7 | 277 |
+| 80 ms, jitter 20 ms | websocket | 435 / 487 / 550 | 145 / 178 / 178 | 0 | 0 | 0 | 7 | 201 |
+| 80 ms, jitter 20 ms | realtime | 630 / 771 / 771 | 383 / 451 / 451 | 0 | 0 | 0.3 | 6.7 | 912 |
+| 80 ms, 100 kbit/s | tool-poll | 465 / 514 / 607 | 343 / 448 / 448 | 20 | 61 | 0 | 7 | 88 |
+| 80 ms, 100 kbit/s | tool-event | 466 / 508 / 539 | 250 / 383 / 383 | 33 | 234 | 0 | 7 | 313 |
+| 80 ms, 100 kbit/s | websocket | 430 / 440 / 441 | 145 / 160 / 160 | 5 | 33 | 0 | 7 | 167 |
+| 80 ms, 100 kbit/s | realtime | 506 / 539 / 545 | 244 / 283 / 283 | 6 | 41 | 0 | 7 | 950 |
+
+3 runs of each on 2026-12-22 (UTC), commit 51dcca9, 5 pairs of containers at a time. CPU busy, whole machine: 26% of 14 cores; load average before each repeat: 3.6, 4.3, 3.8. Worst timer lateness, 99th percentile: 3.1 ms.
+
+## 8. A person controls remote video
+
+Delay is from each move or key press to the first picture that shows it: median / 95th / worst, in ms. The page redraws every 33 ms.
+
+| Condition | Option | Input to visible change | Median per run | Changed pictures/s | Never seen, per run | Host sent kbit/s | Server sent kbit/s | Connect ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| no delay | tool-snapshots | 113 / 148 / 189 | 112, 113, 113 | 7 | 0 | 173 | 2,700 | 31 |
+| no delay | tool-video | 53 / 71 / 73 | 38, 54, 38 | 12.2 | 0 | 151 | 157 | 31 |
+| no delay | app-websocket | 17 / 34 / 37 | 7, 18, 5 | 14.7 | 0 | 29 | 72 | 11 |
+| no delay | app-webrtc | 37 / 53 / 56 | 38, 34, 34 | 14.7 | 0 | 54 | 409 | 152 |
+| no delay | realtime | 43 / 60 / 67 | 37, 43, 43 | 14.6 | 0 | 57 | 429 | 155 |
+| 80 ms | tool-snapshots | 193 / 231 / 304 | 193, 193, 194 | 7 | 0 | 173 | 2,701 | 87 |
+| 80 ms | tool-video | 116 / 132 / 135 | 115, 116, 116 | 14.7 | 0 | 162 | 181 | 87 |
+| 80 ms | app-websocket | 97 / 114 / 119 | 98, 97, 97 | 14.8 | 0 | 28 | 72 | 169 |
+| 80 ms | app-webrtc | 125 / 142 / 145 | 127, 121, 123 | 14.9 | 0 | 54 | 417 | 700 |
+| 80 ms | realtime | 121 / 138 / 140 | 119, 122, 121 | 14.9 | 0 | 57 | 423 | 862 |
+| 200 ms | tool-snapshots | 401 / 721 / 942 | 413, 373, 430 | 4.2 | 0 | 153 | 1,782 | 206 |
+| 200 ms | tool-video | 242 / 273 / 390 | 241, 242, 242 | 13.9 | 0 | 139 | 149 | 206 |
+| 200 ms | app-websocket | 221 / 224 / 289 | 220, 221, 221 | 14.5 | 0 | 29 | 69 | 413 |
+| 200 ms | app-webrtc | 245 / 252 / 264 | 245, 246, 244 | 14.9 | 0 | 53 | 414 | 1,436 |
+| 200 ms | realtime | 240 / 247 / 262 | 237, 241, 241 | 14.8 | 0 | 56 | 407 | 1,850 |
+| 80 ms, 3% loss | tool-snapshots | 500 / 1,087 / 1,662 | 329, 620, 628 | 2.9 | 0 | 128 | 1,188 | 86 |
+| 80 ms, 3% loss | tool-video | 131 / 714 / 1,719 | 129, 133, 179 | 14.4 | 0 | 165 | 175 | 87 |
+| 80 ms, 3% loss | app-websocket | 113 / 228 / 573 | 112, 111, 114 | 12.5 | 0 | 27 | 61 | 169 |
+| 80 ms, 3% loss | app-webrtc | 137 / 256 / 788 | 135, 139, 138 | 11.9 | 0 | 56 | 624 | 790 |
+| 80 ms, 3% loss | realtime | 134 / 239 / 800 | 134, 134, 134 | 12.7 | 0 | 59 | 603 | 1,018 |
+| 80 ms, 8% loss | tool-snapshots | 1,259 / 2,323 / 3,142 | 1,213, 1,608, 1,167 | 1.1 | 1.7 | 106 | 472 | 244 |
+| 80 ms, 8% loss | tool-video | 366 / 1,323 / 1,856 | 372, 380, 349 | 11.2 | 0 | 144 | 144 | 85 |
+| 80 ms, 8% loss | app-websocket | 160 / 465 / 1,348 | 145, 162, 167 | 9 | 0 | 24 | 47 | 167 |
+| 80 ms, 8% loss | app-webrtc | 140 / 292 / 822 | 158, 137, 138 | 10.2 | 0 | 57 | 660 | 993 |
+| 80 ms, 8% loss | realtime | 169 / 305 / 729 | 198, 154, 148 | 9.3 | 0 | 61 | 570 | 1,391 |
+| 80 ms, 2000 kbit/s | tool-snapshots | 504 / 769 / 945 | 506, 473, 528 | 3.2 | 0 | 120 | 1,444 | 85 |
+| 80 ms, 2000 kbit/s | tool-video | 114 / 131 / 261 | 114, 115, 114 | 14.6 | 0 | 161 | 180 | 84 |
+| 80 ms, 2000 kbit/s | app-websocket | 97 / 113 / 117 | 97, 96, 97 | 14.8 | 0 | 28 | 72 | 167 |
+| 80 ms, 2000 kbit/s | app-webrtc | 125 / 141 / 231 | 125, 125, 125 | 14.9 | 0 | 53 | 419 | 699 |
+| 80 ms, 2000 kbit/s | realtime | 122 / 139 / 251 | 121, 123, 123 | 14.9 | 0 | 57 | 431 | 867 |
+| 80 ms, 500 kbit/s | tool-snapshots | 1,279 / 2,110 / 2,989 | 1,246, 1,311, 1,291 | 1.3 | 0 | 55 | 392 | 87 |
+| 80 ms, 500 kbit/s | tool-video | 115 / 131 / 139 | 114, 115, 117 | 14.6 | 0 | 160 | 183 | 85 |
+| 80 ms, 500 kbit/s | app-websocket | 98 / 115 / 122 | 98, 99, 98 | 14.8 | 0 | 28 | 74 | 171 |
+| 80 ms, 500 kbit/s | app-webrtc | 162 / 183 / 223 | 161, 155, 168 | 14.8 | 0 | 53 | 357 | 745 |
+| 80 ms, 500 kbit/s | realtime | 161 / 181 / 213 | 163, 155, 161 | 14.7 | 0 | 57 | 347 | 932 |
+
+3 runs of each on 2026-12-22 (UTC), commit 51dcca9, 5 pairs of containers at a time. CPU busy, whole machine: 28% of 14 cores; load average before each repeat: 5.7, 5.3, 5.4. Worst timer lateness, 99th percentile: 2.9 ms.

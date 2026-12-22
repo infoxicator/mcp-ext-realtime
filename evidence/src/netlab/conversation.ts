@@ -112,6 +112,7 @@ function serve(job: Job): ServerTask {
         const out = rtcVoice(now, job.endAt, (index) => {
           if (from === undefined) return undefined;
           const at = (index - from) * 160;
+          if (at < 0) return undefined; // The reply starts with the next 10 ms.
           if (at >= REPLY.length) { from = undefined; return undefined; }
           return REPLY.subarray(at, at + 160);
         });
