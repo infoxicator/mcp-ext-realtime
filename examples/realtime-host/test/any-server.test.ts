@@ -148,9 +148,37 @@ for (const way of STATE_WAYS) test(`a model works with a server the host has nev
   assert.equal(host.asked.length, 1);
   assert.equal(server.connections.size, 1);
 
+  // Paused, the model gets neither the state nor a tool result from this server. The user still gets the state.
+  const calls = () => host.feed.filter(({ role }) => role === "action").length;
+  const before = calls();
   host.bridge.setSharing(false);
   await host.prompt("What is the level?", (request) => {
     assert.doesNotMatch(contextOf(request), /Brine/);
+    assert.match(contextOf(request), /The user paused/);
+    return call("visit_tank");
+  }, (request) => {
+    assert.match(request.messages.at(-1)!.content, /^Not called\. The user paused/);
+    return say("I cannot see it.");
+  });
+  assert.equal(calls(), before);
+  server.setBrine(55);
+  await until(() => JSON.stringify(host.bridge["live"]?.model?.state.observation).includes("55%"), "the state for the user");
+  host.bridge.setSharing(true);
+
+  // The user pauses while a tool runs.
+  const callbacks = host.bridge["callbacks"];
+  const { callTool } = callbacks;
+  t.mock.method(callbacks, "callTool", async (...args: Parameters<typeof callTool>) => {
+    const result = await callTool(...args);
+    host.bridge.setSharing(false);
+    return result;
+  });
+  await host.prompt("And now?", (request) => {
+    assert.match(contextOf(request), /Brine is 55%/);
+    return call("set_brine", { percent: 78 });
+  }, (request) => {
+    assert.match(request.messages.at(-1)!.content, /^The tool ran, but its result is left out/);
+    assert.doesNotMatch(JSON.stringify(request), /78%/);
     return say("I cannot see it.");
   });
   await host.sources.close();

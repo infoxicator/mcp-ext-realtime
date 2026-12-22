@@ -189,12 +189,28 @@ export class LiveModelBridge {
     if (ended) this.liveCall()?.addContext(this.endedText());
   }
 
-  /** The user can keep a source open without the model seeing it. */
+  /**
+   * The user can pause everything the model gets from the open source, and still see it all.
+   * This includes the tools of its server, because a tool result can show the same content.
+   */
   setSharing(sharing: boolean): void {
     if (this.sharing === sharing) return;
     this.sharing = sharing;
     if (!sharing) this.cancelAutomaticTurn();
     this.updateMedia();
+    if (!this.live) return;
+    // After a pause the model gets the state again, also if it is the one it had before.
+    this.received = "";
+    this.append("system", sharing ? "You resumed what the model gets from this source." : "You paused what the model gets from this source. You still see everything.");
+    if (!sharing) this.liveCall()?.addContext(this.pausedText());
+  }
+
+  private pausedText() {
+    return "The user paused what you get from the open live source. What you know about it can be out of date, and its server's tools do not work until the user resumes.";
+  }
+
+  private isPaused(server: ConnectedServer): boolean {
+    return !this.sharing && this.live?.server.url === server.url;
   }
 
   /** The servers or their tools changed. */
@@ -222,7 +238,7 @@ export class LiveModelBridge {
   /** What the model should know about the open source now. Records it so that the user can see it. */
   private context({ frame, textOnly }: { frame?: string; textOnly?: boolean } = {}): AgentContent[] {
     if (!this.live) return this.lastEnded ? [{ type: "text", text: this.endedText() }] : [];
-    if (!this.sharing) return [{ type: "text", text: "The user keeps a live source open but does not share it with you." }];
+    if (!this.sharing) return [{ type: "text", text: this.pausedText() }];
     let content = liveContext(this.live, frame);
     if (textOnly) content = [{ type: "text", text: contextText(content) }];
     const { model, source } = this.live;
@@ -249,6 +265,7 @@ export class LiveModelBridge {
   /** Asks the selected model one question with only this state: no tools, no video frame and no earlier messages. */
   async ask(question: string, state: ObservationContent[], signal: AbortSignal): Promise<string> {
     if (!this.live) throw new Error("No source is open.");
+    if (!this.sharing) throw new Error("The model is paused.");
     const { text } = await this.requestTurn([{ role: "user", content: question }], liveContext(this.live, undefined, state), signal, []);
     return text || "No reply was returned.";
   }
@@ -284,7 +301,7 @@ export class LiveModelBridge {
   }
 
   private promptLive(model: AstraWebRTC | GeminiLiveSocket, prompt: string): Promise<void> {
-    return model.prompt([prompt, contextText(this.context({ textOnly: true }))].filter(Boolean).join("\n\n"));
+    return model.prompt(() => [prompt, contextText(this.context({ textOnly: true }))].filter(Boolean).join("\n\n"));
   }
 
   /** Only when the user turned this on. By default an observation waits for the next turn. */
@@ -422,6 +439,7 @@ export class LiveModelBridge {
     signal.throwIfAborted();
     const target = modelTools(this.callbacks.getServers()).get(call.name);
     if (!target) return { text: `Unknown tool: ${call.name}`, images: [], isError: true };
+    if (this.isPaused(target.server)) return { text: `Not called. ${this.pausedText()}`, images: [], isError: true };
     const before = this.live;
     const seen = before?.model?.state.observation;
     try {
@@ -433,9 +451,11 @@ export class LiveModelBridge {
       const { text, images } = toolResultForModel(result);
       await this.awaitEffect(target, before, seen, signal);
       signal.throwIfAborted();
+      if (this.isPaused(target.server)) return { text: `The tool ran, but its result is left out. ${this.pausedText()}`, images: [], isError: true };
       return { text: note ? `${text}\n\n[Note from the host] ${note}` : text, images, isError: result.isError };
     } catch (error) {
       signal.throwIfAborted();
+      if (this.isPaused(target.server)) return { text: `The tool failed. ${this.pausedText()}`, images: [], isError: true };
       return { text: errorText(error), images: [], isError: true };
     }
   }

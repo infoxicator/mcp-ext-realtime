@@ -336,10 +336,11 @@ export class AstraWebRTC {
     });
   }
 
-  async prompt(text: string): Promise<void> {
+  /** `getText` runs when the message is sent, so that a pause until then counts. */
+  async prompt(getText: () => string): Promise<void> {
     await this.ready;
     this.controller.signal.throwIfAborted();
-    this.send({ type: "response.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text }] } });
+    this.send({ type: "response.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: getText() }] } });
     this.send({ type: "response.create" });
   }
 
@@ -585,10 +586,12 @@ export class GeminiLiveSocket {
     this.lastTools = serialized;
   }
 
-  async prompt(text: string): Promise<void> {
+  /** `getText` runs when the message is sent, so that a pause until then counts. */
+  async prompt(getText: () => string): Promise<void> {
     await this.ready;
     this.controller.signal.throwIfAborted();
     if (!this.frameSentAt) this.sendFrame(await this.sampler.readWhenReady(this.controller.signal));
+    const text = getText();
     this.send(this.legacy
       ? { clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: true } }
       : { realtimeInput: { text } });

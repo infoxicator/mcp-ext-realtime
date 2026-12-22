@@ -1,11 +1,11 @@
-import { Eye, EyeOff, Mic, RefreshCw, Volume2, VolumeX, X } from "lucide-react";
+import { Mic, Pause, Play, RefreshCw, Volume2, VolumeX, X } from "lucide-react";
 import { acceptsMicrophone, type SourceState } from "./sources";
 
 interface LiveBarProps {
   state: SourceState;
   /** What arrived so far, such as "video". */
   receiving: string[];
-  /** What the selected model gets while sharing is on. */
+  /** What the selected model gets unless it is paused. */
   sharedWithModel: string;
   sharing: boolean;
   hasAudio: boolean;
@@ -48,11 +48,16 @@ export function LiveBar({
                 {soundOn ? <Volume2 size={14} /> : <VolumeX size={14} />} {soundOn ? "Sound on" : "Sound off"}
               </button>
             )}
-            <button type="button" className="button quiet" aria-pressed={sharing} onClick={() => onSharingChange(!sharing)}>
-              {sharing ? <Eye size={14} /> : <EyeOff size={14} />}
-              {sharing ? `Model gets ${sharedWithModel} · Stop` : "Not shared with the model · Share"}
-            </button>
           </>
+        )}
+        {state.status !== "ended" && (
+          <button type="button" className={`button ${sharing ? "secondary" : "model-paused"}`}
+            title={sharing ? "The model gets no video, audio, state or tool results from this server until you resume. You still see everything."
+              : "The model gets nothing from this server. You still see everything."}
+            onClick={() => onSharingChange(!sharing)}>
+            {sharing ? <Pause size={14} /> : <Play size={14} />}
+            {sharing ? `Model gets ${sharedWithModel} · Pause` : "Model paused, only you see this · Resume"}
+          </button>
         )}
         {state.status === "ended" && <button type="button" className="button secondary" onClick={onReopen}><RefreshCw size={14} /> Reopen</button>}
         <button type="button" className="button quiet" onClick={onClose}><X size={14} /> {state.status === "ended" ? "Dismiss" : state.status === "open" && !state.connection ? "Stop" : "Disconnect"}</button>
