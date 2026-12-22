@@ -174,9 +174,9 @@ const AuditLog = memo(function AuditLog({ events }: { events: OpsEvent[] }) {
       {events.length === 0 && <p className="empty">Reactor and interrupt events will appear here.</p>}
       <ol aria-live="polite">
         {events.map((event, index) => (
-          <li key={`${event.timestamp}-${event.actor}-${event.event}-${index}`}>
+          <li key={`${event.timestamp}-${event.event}-${index}`}>
             <div className="audit-entry">
-              <span className={`actor ${event.actor}`}>{event.actor === "human" ? "Human" : "Model (Auto-Watcher)"}</span>
+              <span className={`actor ${event.actor.via.replace(" ", "-")}`}>{event.actor.name} ({event.actor.via})</span>
               <span>{auditLabels[event.event]}</span>
             </div>
             {event.reason && <p>{event.reason}</p>}
@@ -297,7 +297,7 @@ function LiveOps() {
           <div className="control-content">
             <fieldset>
               <legend>Reactor</legend>
-              <button type="button" className="danger" disabled={!connected || status === "estop"} onClick={() => command({ type: "ops:estop", actor: "human", reason: "Console E-STOP" })}><CircleStop size={17} aria-hidden="true" />E-STOP</button>
+              <button type="button" className="danger" disabled={!connected || status === "estop"} onClick={() => command({ type: "ops:estop", reason: "Console E-STOP" })}><CircleStop size={17} aria-hidden="true" />E-STOP</button>
               <div className="reactor-actions">
                 {!processOnly && <button type="button" className="spike" disabled={!connected || status !== "nominal"} onClick={() => command({ type: "ops:inject_fault" })}><Thermometer size={16} aria-hidden="true" />Inject Thermal Spike</button>}
                 <button type="button" disabled={!connected || status === "nominal"} onClick={() => command({ type: "ops:reset" })}><RotateCcw size={15} aria-hidden="true" />Reset Nominal</button>
@@ -309,7 +309,7 @@ function LiveOps() {
                 <button type="button" disabled={!canStart} onClick={() => command({ type: "process:start", preset: "deploy-pipeline" })}><Play size={15} aria-hidden="true" />Start Deploy Job</button>
                 <button type="button" disabled={!canStart} onClick={() => command({ type: "process:start", preset: "stress-test-runaway" })}><Zap size={15} aria-hidden="true" />Start Runaway Job</button>
                 <button type="button" disabled={!canStart} onClick={() => command({ type: "process:start", preset: "system-diagnostics" })}><FlaskConical size={15} aria-hidden="true" />Run Diagnostics</button>
-                <button type="button" className="interrupt" disabled={!connected || processState?.state !== "running"} onClick={() => command({ type: "process:interrupt", actor: "human", reason: "Console Ctrl-C" })}><TerminalIcon size={16} aria-hidden="true" />Send Ctrl-C</button>
+                <button type="button" className="interrupt" disabled={!connected || processState?.state !== "running"} onClick={() => command({ type: "process:interrupt", reason: "Console Ctrl-C" })}><TerminalIcon size={16} aria-hidden="true" />Send Ctrl-C</button>
               </div>
             </fieldset>
             {(notice || error) && <p className="notice" role="status">{error || notice}</p>}

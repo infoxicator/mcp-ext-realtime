@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
+import { request, type IncomingMessage } from "node:http";
 import { access } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
@@ -33,28 +34,27 @@ function processExists(pid: number) {
 
 function collect(session: RealtimeConnection) {
   let messages: PtyMessage[] = [];
-  let transcript = { data: "", plain: "" };
+  let transcript = "";
   let wake: (() => void) | undefined;
   session.onApp((payload) => {
     const message = ptyMessageSchema.parse(payload);
     messages.push(message);
     if (message.type === "pty:output") {
-      transcript.data += message.data;
-      transcript.plain += message.plain;
+      transcript += message.data;
     }
     wake?.();
   });
   return {
     clear() {
       messages = [];
-      transcript = { data: "", plain: "" };
+      transcript = "";
     },
     // PTY reads can split anywhere, so match the joined stream instead of single chunks.
     async output(pattern: string | RegExp) {
-      const find = () => typeof pattern === "string" ? transcript.data.includes(pattern) : pattern.test(transcript.data);
-      await until(find, `terminal output ${pattern}`, () => transcript.data.slice(-600));
+      const find = () => typeof pattern === "string" ? transcript.includes(pattern) : pattern.test(transcript);
+      await until(find, `terminal output ${pattern}`, () => transcript.slice(-600));
       const matched = transcript;
-      transcript = { data: "", plain: "" };
+      transcript = "";
       return matched;
     },
     next<T extends PtyMessage["type"]>(
@@ -120,6 +120,10 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
     assert.ok(descriptors.some((descriptor) => descriptor.id === id), id);
   }
   await assert.rejects(() => connect("https://example.com"), /server denied access/);
+  const rebound = request(url, { method: "POST", headers: { Host: "example.com", "Content-Type": "application/json" } }).end("{}");
+  const [refusal] = await once(rebound, "response") as [IncomingMessage];
+  refusal.resume();
+  assert.equal(refusal.statusCode, 403, "A page that rebinds its own domain to this computer is refused");
 
   await assert.rejects(openSource(client, { sourceId: "missing", profile: "websocket" }), { code: -32602 });
   await assert.rejects(openSource(client, { sourceId: PTY_SOURCE, profile: "webrtc", offer: "x" }), { code: -32602 });
@@ -131,7 +135,7 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
     session.sendApp({ type: "pty:start", cols: 86, rows: 26, preset });
     return events.next("pty:state", (state) => state.running);
   };
-  const input = (data: string) => session.sendApp({ type: "pty:input", data, actor: "human" });
+  const input = (data: string) => session.sendApp({ type: "pty:input", data });
   const waitOutput = (pattern: string | RegExp) => events.output(pattern);
 
   const shell = await start();
@@ -139,9 +143,7 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   await access(shell.cwd + "/deploy-wizard.mjs");
   await waitOutput("live-ops:");
   input("test -t 0 && test -t 1 && printf '\\033[32mREAL_ANSI\\033[0m\\n'\r");
-  const ansi = await waitOutput("\x1b[32mREAL_ANSI\x1b[0m");
-  assert.match(ansi.plain, /REAL_ANSI/);
-  assert.ok(!ansi.plain.includes("\x1b"));
+  await waitOutput("\x1b[32mREAL_ANSI\x1b[0m");
 
   session.sendApp({ type: "pty:resize", cols: 102, rows: 31 });
   await events.next("pty:state", (state) => state.cols === 102 && state.rows === 31);
@@ -166,31 +168,31 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   session.sendApp({ type: "pty:input", data: "/w==", encoding: "base64" });
   await events.next("pty:output", (message) => message.bytes === "/w==");
 
-  session.sendApp({ type: "pty:signal", signal: "SIGINT", actor: "human" });
+  session.sendApp({ type: "pty:signal", signal: "SIGINT" });
   await waitOutput("live-ops:");
   assert.equal(processExists(shell.pid), true, "SIGINT reaches the foreground job in the shell");
 
   await start("deploy-wizard");
   const prompt = await events.next("pty:alert", (message) => message.kind === "prompt");
   assert.match(prompt.message, /Deploy to staging\? \[y\/N\]/);
-  const screen = await client.callTool({ name: "pty_get_screen", arguments: { connectionId: session.connectionId } });
+  const screen = await client.callTool({ name: "pty_get_screen", arguments: {} });
   assert.ok(!screen.isError);
   const content = screen.structuredContent as { screen: string };
   assert.match(content.screen, /Deploy to staging/);
   assert.ok(!content.screen.includes("\x1b"));
-  const typed = await client.callTool({ name: "pty_send_input", arguments: { data: "y\r" } });
+  const typed = await client.callTool({ name: "pty_send_input", arguments: { runId: prompt.runId, data: "y\r", expect: "[y/N]" } });
   assert.ok(!typed.isError);
   await waitOutput("Deployed to staging.");
   const deployed = await events.next("pty:state", (state) => state.exitCode === 0);
-  assert.equal(deployed.lastActor, "agent");
+  assert.equal(deployed.lastActor?.via, "tool");
 
   const runaway = await start("runaway-worker");
   await events.next("pty:alert", (message) => message.kind === "runaway");
-  const signaled = await client.callTool({ name: "pty_send_signal", arguments: { signal: "SIGINT", connectionId: session.connectionId } });
+  const signaled = await client.callTool({ name: "pty_send_signal", arguments: { runId: runaway.runId, signal: "SIGINT" } });
   assert.ok(!signaled.isError);
   await waitOutput("Worker interrupted (SIGINT).");
   const stopped = await events.next("pty:state", (state) => state.exitCode === 130);
-  assert.equal(stopped.lastActor, "agent");
+  assert.equal(stopped.lastActor?.via, "tool");
   assert.ok(runaway.pid && !processExists(runaway.pid));
 
   events.clear();
@@ -204,7 +206,7 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   session.sendApp({ type: "pty:resize", cols: 80, rows: 25 });
   await waitOutput("80×25");
   await waitOutput("Live system metrics"); // Another frame has been drawn over the resized one.
-  const monitor = await client.callTool({ name: "pty_get_screen", arguments: { connectionId: session.connectionId } });
+  const monitor = await client.callTool({ name: "pty_get_screen", arguments: {} });
   const frame = (monitor.structuredContent as { screen: string }).screen;
   assert.equal(frame.match(/Live system metrics/g)?.length, 1, "Redraws replace the previous frame");
   assert.match(frame, /TTY +80×25/);
@@ -214,20 +216,20 @@ test("Live Ops uses a real PTY over MCP and host-owned WS without an app", { tim
   // The actual CLI uses the same MCP + WS source and can run a prompt with no App resource.
   const cli = spawn(process.execPath, [
     "--import", "tsx", "src/index.ts", "--url", url.href, "--source", PTY_SOURCE,
-    "--terminal", "--duration", "1", "--send",
+    "--duration", "1", "--send",
     JSON.stringify({ type: "pty:start", preset: "deploy-wizard", cols: 80, rows: 24 }),
   ], { cwd: new URL("../../headless-cli/", import.meta.url) });
   const cliOutput = outputOf(cli);
   const cliClosed = once(cli, "close");
   t.after(() => { cli.kill("SIGTERM"); });
   await until(() => cliOutput().includes("Deploy to staging?"), "headless CLI prompt");
-  cli.stdin.write("n\r");
+  cli.stdin.write(`${JSON.stringify({ type: "pty:input", data: "n\r" })}\n`);
   await until(() => cliOutput().includes("Deployment cancelled."), "headless CLI input");
   assert.equal((await cliClosed)[0], 0, cliOutput());
 
   const beforeClose = await start();
   input("sleep 120 & printf 'BACKGROUND_PID=%s\\n' $!\r");
-  const childPid = Number((await waitOutput(/BACKGROUND_PID=\d+\r\n/)).data.match(/BACKGROUND_PID=(\d+)/)![1]);
+  const childPid = Number((await waitOutput(/BACKGROUND_PID=\d+\r\n/)).match(/BACKGROUND_PID=(\d+)/)![1]);
   assert.ok(processExists(childPid));
   await session.close();
   await until(() => !processExists(beforeClose.pid!) && !processExists(childPid), "source process cleanup");

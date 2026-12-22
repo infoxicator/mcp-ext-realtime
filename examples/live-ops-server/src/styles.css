@@ -216,8 +216,8 @@ button.interrupt { color: #ffacb7; }
 .audit li + li { border-top: 1px solid #202c3a; }
 .audit-entry { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; }
 .actor { font: 600 10px/1.4 var(--mono); border-radius: 4px; padding: 2px 6px; }
-.actor.human { color: #a2e9ce; background: #1a332d; }
-.actor.model { color: #d3c5ff; background: #322753; }
+.actor.live-view { color: #a2e9ce; background: #1a332d; }
+.actor.tool { color: #d3c5ff; background: #322753; }
 .audit time { grid-column: 2; grid-row: 1; color: var(--muted); font: 11px/1.8 var(--mono); }
 .audit li p { color: var(--muted); overflow-wrap: anywhere; grid-column: 1; }
 

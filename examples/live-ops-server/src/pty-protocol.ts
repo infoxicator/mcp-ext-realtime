@@ -1,8 +1,11 @@
 import { z } from "zod";
 
 export const PTY_SOURCE = "ops-pty";
+/** The live state of the caller's own terminal, as text. */
+export const PTY_STATE_URI = "live-ops://terminal/state";
 export const ptyPresetSchema = z.enum(["shell", "deploy-wizard", "runaway-worker", "live-metrics"]);
-export const ptyActorSchema = z.enum(["human", "agent"]);
+/** Who used the terminal last, and by which path. */
+export const actorSchema = z.object({ name: z.string(), via: z.enum(["tool", "live view"]) });
 export const ptySignalSchema = z.enum(["SIGINT", "SIGTERM", "EOF"]);
 
 export const ptySizeFields = {
@@ -10,16 +13,14 @@ export const ptySizeFields = {
   rows: z.number().int().min(1).max(200),
 };
 
-export const ptyInputFields = {
-  data: z.string().min(1).max(16_384),
-  encoding: z.literal("base64").optional(),
-};
+export const ptyInputSchema = z.string().min(1).max(16_384);
 
+/** What the live view sends. A model uses the terminal with tools, so its actions have a result. */
 export const ptyCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pty:start"), ...ptySizeFields, preset: ptyPresetSchema.optional() }),
-  z.object({ type: z.literal("pty:input"), ...ptyInputFields, actor: ptyActorSchema.optional() }),
+  z.object({ type: z.literal("pty:input"), data: ptyInputSchema, encoding: z.literal("base64").optional() }),
   z.object({ type: z.literal("pty:resize"), ...ptySizeFields }),
-  z.object({ type: z.literal("pty:signal"), signal: ptySignalSchema, actor: ptyActorSchema.optional() }),
+  z.object({ type: z.literal("pty:signal"), signal: ptySignalSchema }),
   z.object({ type: z.literal("pty:restart") }),
   z.object({ type: z.literal("pty:sync") }),
 ]);
@@ -33,7 +34,7 @@ const ptyStateSchema = z.object({
   cwd: z.string().nullable(),
   exitCode: z.number().nullable(),
   preset: ptyPresetSchema,
-  lastActor: ptyActorSchema.nullable(),
+  lastActor: actorSchema.nullable(),
 });
 
 export const ptyMessageSchema = z.discriminatedUnion("type", [
@@ -42,7 +43,6 @@ export const ptyMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("pty:output"),
     data: z.string(),
     bytes: z.string().optional().describe("Base64 PTY bytes when data cannot represent this chunk losslessly."),
-    plain: z.string(),
     seq: z.number(),
     ts: z.number(),
   }),
