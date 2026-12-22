@@ -1,27 +1,29 @@
 import { readFile } from "node:fs/promises";
-import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
-import { McpServer } from "@modelcontextprotocol/server";
+import { act, done, opened, type Actor } from "@mcp-realtime/demo-state";
 import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
+import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { McpServer, type AuthInfo } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { DiscoEngine } from "./src/engine.js";
 import {
-  applyPatchInput, SOURCE_ID, clientMessage, commandToPatch, describeInvalidCommand,
-  RESOURCE_URI, STUDIO_TITLE,
+  applyPatchInput, clientMessage, commandToPatch, describeInvalidCommand, RESOURCE_URI, SOURCE_ID, STATE_URI, STUDIO_TITLE,
 } from "./src/protocol.js";
 
 export const SERVER_NAME = "disco-synth-server";
 const htmlPath = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
+const source = {
+  id: SOURCE_ID,
+  title: STUDIO_TITLE,
+  description: "A shared four-bar groove: chords, stems, effects, what is queued and who changed what. The App plays it with Web Audio.",
+  stateResource: STATE_URI,
+};
 
 export function createStudio() {
-  const engine = new DiscoEngine();
   const registry = new RealtimeRegistry();
-  registry.registerSource({
-    id: SOURCE_ID,
-    title: STUDIO_TITLE,
-    description: "Shared four-bar disco sequencer. The server sends timed musical state for local Web Audio synthesis.",
-    profiles: ["websocket"],
-    data: ["app"], // TODO(realtime-data): publish observations too.
-  }, {
+  const engine = new DiscoEngine(() => registry.stateChanged(SOURCE_ID));
+
+  registry.registerSource({ ...source, profiles: ["websocket"], data: ["observations", "app"] }, {
+    describeState: () => [{ type: "text", text: engine.describe() }],
     onConnect: (connection) => engine.connect(connection.connectionId, (message) => connection.sendApp(message)),
     onClose: ({ connectionId }) => engine.disconnect(connectionId),
     onApp: (connection, payload) => {
@@ -35,56 +37,48 @@ export function createStudio() {
         return;
       }
       try {
-        engine.submit(commandToPatch(parsed.data));
+        engine.submit(commandToPatch(parsed.data), { caller: connection.caller, via: "live view" });
       } catch (error) {
         connection.sendApp({ type: "synth:error", message: error instanceof Error ? error.message : String(error) });
       }
     },
   });
 
-  function stateResult() {
-    const state = engine.getState();
-    const summary = `${state.transport.playing ? "Playing" : "Paused"} at ${state.transport.bpm} BPM. ${state.activeChord}, bar ${state.bar}, beat ${state.beat}.`;
-    return {
-      content: [{ type: "text" as const, text: summary }],
-      structuredContent: { ...state, sourceId: SOURCE_ID, profile: "websocket", params: {} },
-    };
-  }
+  const actorOf = (authInfo: AuthInfo | undefined): Actor => ({ caller: registry.callerId(authInfo), via: "tool" });
 
   function createServer(): McpServer {
-    const server = new McpServer(
-      { name: SERVER_NAME, version: "0.1.0" },
-      { extensions: [registry.createServerExtension()] },
-    );
+    const server = new McpServer({ name: SERVER_NAME, version: "0.1.0" }, { extensions: [registry.createServerExtension()] });
+
     registerAppTool(server, "open_disco_studio", {
       title: "Open Disco Studio",
-      description: "Find the studio's host-owned WebSocket connection and read the current groove.",
+      description: "Open the shared studio and read the current groove.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: RESOURCE_URI } },
-    }, async () => stateResult());
+    }, async () => opened(source, engine.describe()));
 
     server.registerTool("disco_get_state", {
       title: "Read the current groove",
-      description: "Read complete transport, chord progression, clock, stems, melody, effects, visuals and pending changes.",
+      description: "Read the groove, with the bar and beat playing now and exact values.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
-    }, async () => stateResult());
+    }, async () => {
+      const state = engine.getState();
+      return done(`Now at ${engine.where(state.clock.tick)}, chord ${state.activeChord}.\n${engine.describe()}`, state);
+    });
 
     server.registerTool("disco_apply_patch", {
       title: "Change the live groove",
-      description: "Apply an atomic patch shared by every listener. Defaults to next-bar for chords or presets, immediate for play/pause, and next-beat for other edits. While paused, edits apply immediately. Include prompt for the event ticker.",
+      description: "Change the groove for every listener. Either the whole patch is accepted or none of it. While playing, chords and presets "
+        + "start at the next bar, play and pause at once, and other changes at the next beat. While paused, all take effect at once.",
       inputSchema: applyPatchInput,
       annotations: { destructiveHint: false },
-    }, async (input) => {
-      try {
-        const result = engine.submit({ ...input, actor: input.actor ?? "agent" });
-        const text = result.status === "queued" ? `Queued for step ${result.change.targetTick}: ${result.change.summary}` : `Applied: ${result.change.summary}`;
-        return { content: [{ type: "text", text }], structuredContent: result };
-      } catch (error) {
-        return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] };
-      }
-    });
+    }, async (input, { http }) => act(() => {
+      const { status, change } = engine.submit(input, actorOf(http?.authInfo));
+      const { revision } = engine.getState();
+      const text = status === "queued" ? `Queued, not heard yet. From ${engine.where(change.targetTick)}` : "Applied";
+      return done(`${text}: ${change.summary}. The groove is at revision ${revision}.`, { status, change, revision });
+    }));
 
     registerAppResource(server, STUDIO_TITLE, RESOURCE_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
       contents: [{ uri: RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: await readFile(htmlPath, "utf8") }],

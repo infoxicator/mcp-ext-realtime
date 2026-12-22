@@ -4,10 +4,6 @@
   "private": true,
   "type": "module",
   "description": "Host-owned realtime disco sequencer and sandboxed Web Audio studio.",
-  "exports": {
-    "./music": "./src/music.ts",
-    "./protocol": "./src/protocol.ts"
-  },
   "scripts": {
     "build:ui": "vite build",
     "build:server": "tsc -p tsconfig.server.json",
@@ -19,6 +15,7 @@
     "smoke": "tsx --test test/headless-smoke.ts"
   },
   "dependencies": {
+    "@mcp-realtime/demo-state": "workspace:*",
     "@mcp-realtime/ext-realtime": "workspace:*",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modelcontextprotocol/server": "^2.6.0",

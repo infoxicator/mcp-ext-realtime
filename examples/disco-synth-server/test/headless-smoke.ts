@@ -38,10 +38,12 @@ test("a headless client jams with the real server process", { timeout: 30_000 },
   listener.send({ type: "synth:transport", playing: true, bpm: 120, swing: 0 });
   await listener.next("synth:clock", ({ playing }) => playing);
   const from = listener.messages.length;
-  listener.send({
-    type: "synth:patch", actor: "agent", prompt: "Phaser organ, tambourine, A minor 7",
+  const state = (await client.callTool({ name: "disco_get_state", arguments: {} })).structuredContent as { revision: number };
+  const changed = await client.callTool({ name: "disco_apply_patch", arguments: {
+    revision: state.revision, prompt: "Phaser organ, tambourine, A minor 7",
     bars: ["Am7", "Am7", "Cmaj7", "Em7"], stems: { chords: { timbre: "phaser-organ" }, tambourine: { enabled: true } },
-  });
+  } });
+  assert.ok(!changed.isError);
   const queued = await listener.next("synth:state", ({ pending }) => pending.length === 1, from);
   const { targetTick } = queued.pending[0];
   const landed = await listener.next("synth:clock", ({ tick }) => tick === targetTick, from);

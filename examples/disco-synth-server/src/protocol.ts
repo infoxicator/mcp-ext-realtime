@@ -3,8 +3,9 @@ import { CHORD_SYMBOL, KEY_SYMBOL, NOTE_SYMBOL } from "./music.js";
 
 export const SOURCE_ID = "disco-synth-studio";
 export const RESOURCE_URI = "ui://disco-synth/mcp-app.html";
+/** The live state of the groove, as text. */
+export const STATE_URI = "disco://studio/state";
 export const STUDIO_TITLE = "Live 3D Disco Synth & Voice Jam Studio";
-export const SAMPLE_PROMPT = "Switch to phaser organ, add tambourine, and play D minor 7 for two bars, then F major 7, then G7.";
 
 export const drumPatterns = ["disco", "house", "funk", "halftime", "minimal"] as const;
 export const bassPatterns = ["octave-disco", "funk-syncopated", "acid-16th", "walking"] as const;
@@ -17,7 +18,7 @@ export const grooveStems = ["drums", "tambourine", "bass", "chords", "lead"] as 
 
 const unit = z.number().min(0).max(1);
 const quantize = z.enum(["immediate", "next-beat", "next-bar"]);
-const actor = z.enum(["human", "agent"]);
+const actor = z.strictObject({ name: z.string(), via: z.enum(["tool", "live view"]) });
 const prompt = z.string().trim().min(1).max(500);
 const clientTime = z.number().nonnegative();
 const transport = z.strictObject({
@@ -66,8 +67,14 @@ const patch = z.strictObject({
   visuals: visuals.partial().optional(),
   preset: z.enum(presetNames).optional(),
 });
-const commandOptions = { quantize: quantize.optional(), actor: actor.optional(), prompt: prompt.optional() };
-export const applyPatchInput = patch.extend(commandOptions);
+const commandOptions = { quantize: quantize.optional() };
+const change = patch.extend(commandOptions);
+export const applyPatchInput = change.extend({
+  prompt: prompt.optional().describe("What the user asked for, in their words. Listeners see it with the change."),
+  revision: z.number().int().nonnegative()
+    .describe("The groove revision you last saw. Refused if someone else changed the same settings after it."),
+});
+/** What the App's controls send. A model changes the groove with a tool, so its changes have a result. */
 const stemOptions = { type: z.literal("synth:set_stem"), ...commandOptions };
 
 export const clientMessage = z.union([
@@ -80,11 +87,8 @@ export const clientMessage = z.union([
   stems.shape.chords.partial().extend({ ...stemOptions, stem: z.literal("chords") }),
   stems.shape.lead.partial().extend({ ...stemOptions, stem: z.literal("lead") }),
   stems.shape.fx.partial().extend({ ...stemOptions, stem: z.literal("fx") }),
-  melody.partial().extend({ type: z.literal("synth:set_melody"), ...commandOptions }),
-  fx.partial().extend({ type: z.literal("synth:set_fx"), ...commandOptions }),
   visuals.partial().extend({ type: z.literal("synth:set_visuals"), ...commandOptions }),
   z.strictObject({ type: z.literal("synth:apply_preset"), preset: z.enum(presetNames), ...commandOptions }),
-  applyPatchInput.extend({ type: z.literal("synth:patch") }),
 ]);
 
 const arrangement = z.strictObject({ transport, bars, progressionStartBar: z.number().int().positive(), stems, melody, fx, visuals });
@@ -100,7 +104,7 @@ const clock = z.strictObject({
 });
 const event = z.strictObject({
   type: z.literal("synth:event"), id: z.number().int(), timestamp: z.number(), actor,
-  event: z.enum(["voice.prompt", "agent.patch", "human.patch"]), summary: z.string(),
+  event: z.enum(["prompt", "patch"]), summary: z.string(),
   intent: patch.extend({ prompt: prompt.optional(), quantize, targetTick: z.number().int() }),
 });
 export const serverMessage = z.discriminatedUnion("type", [
@@ -117,16 +121,13 @@ export function describeInvalidCommand(error: z.ZodError): string {
   const branches = issue.code === "invalid_union" ? issue.errors : [error.issues];
   const intended = branches.filter((issues) => !issues.some(({ path }) => path[0] === "type" || path[0] === "stem"));
   const issues = intended.sort((a, b) => a.length - b.length)[0];
-  if (!issues) return "Unknown command type or stem. Check the advertised message schema.";
+  if (!issues) return "Unknown command type or stem.";
   return issues.slice(0, 3).map(({ path, message }) => path.length ? `${path.join(".")}: ${message}` : message).join("; ");
 }
 
-export const clientMessageSchema = z.toJSONSchema(clientMessage, { io: "input" }) as Record<string, unknown>;
-export const serverMessageSchema = z.toJSONSchema(serverMessage) as Record<string, unknown>;
-
 export type Arrangement = z.infer<typeof arrangement>;
 export type SynthPatch = z.infer<typeof patch>;
-export type PatchInput = z.infer<typeof applyPatchInput>;
+export type PatchInput = z.infer<typeof change> & { prompt?: string; revision?: number };
 export type SynthCommand = z.infer<typeof clientMessage>;
 export type SynthMessage = z.infer<typeof serverMessage>;
 export type SynthClock = z.infer<typeof clock>;
@@ -134,29 +135,21 @@ export type SynthEvent = z.infer<typeof event>;
 export type QueuedChange = z.infer<typeof queuedChange>;
 
 export function commandToPatch(command: Exclude<SynthCommand, { type: "synth:sync" }>): PatchInput {
-  const { type, actor, quantize, prompt } = command;
-  const options = { actor, quantize, prompt };
-  switch (type) {
+  const { quantize } = command;
+  switch (command.type) {
     case "synth:transport": {
-      const { playing, bpm, swing, key, style } = command;
-      return { ...options, transport: { playing, bpm, swing, key, style } };
+      const { type: _, quantize: _quantize, ...transport } = command;
+      return { quantize, transport };
     }
-    case "synth:set_chords": return { ...options, bars: command.bars };
+    case "synth:set_chords": return { quantize, bars: command.bars };
     case "synth:set_stem": {
-      const { type: _, actor: _actor, quantize: _quantize, prompt: _prompt, stem, ...settings } = command;
-      return { ...options, stems: { [stem]: settings } };
+      const { type: _, quantize: _quantize, stem, ...settings } = command;
+      return { quantize, stems: { [stem]: settings } };
     }
-    case "synth:set_melody": return { ...options, melody: { notes: command.notes, lyrics: command.lyrics } };
-    case "synth:set_fx": {
-      const { filterCutoffHz, filterResonance, phaserDepth, reverbMix, sidechainPump } = command;
-      return { ...options, fx: { filterCutoffHz, filterResonance, phaserDepth, reverbMix, sidechainPump } };
+    case "synth:set_visuals": {
+      const { type: _, quantize: _quantize, ...visuals } = command;
+      return { quantize, visuals };
     }
-    case "synth:set_visuals":
-      return { ...options, visuals: { theme: command.theme, palette: command.palette, intensity: command.intensity } };
-    case "synth:apply_preset": return { ...options, preset: command.preset };
-    case "synth:patch": {
-      const { type: _, ...input } = command;
-      return input;
-    }
+    case "synth:apply_preset": return { quantize, preset: command.preset };
   }
 }

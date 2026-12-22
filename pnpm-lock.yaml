@@ -130,6 +130,9 @@ importers:
 
   examples/disco-synth-server:
     dependencies:
+      '@mcp-realtime/demo-state':
+        specifier: workspace:*
+        version: link:../../packages/demo-state
       '@mcp-realtime/ext-realtime':
         specifier: workspace:*
         version: link:../../packages/ext-realtime
