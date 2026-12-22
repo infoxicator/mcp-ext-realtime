@@ -1,0 +1,33 @@
+{
+  "name": "@mcp-realtime/evidence",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Measures the proposed MCP realtime extension against the strongest version of each task built with existing MCP features.",
+  "scripts": {
+    "start": "tsx src/run.ts",
+    "live-model": "tsx src/live-model.ts",
+    "report": "tsx src/report.ts",
+    "test": "tsx --test --test-force-exit test/*.test.ts",
+    "discovery": "tsx src/discovery.ts",
+    "network": "tsx src/netlab/run.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mcp-realtime/ext-realtime": "workspace:*",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "opusscript": "^0.1.1",
+    "werift": "^0.22.0",
+    "ws": "^8.18.3",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,113 @@
+{
+ "date": "2026-12-22",
+ "rows": [
+  {
+   "design": "Tools only",
+   "adds": "nothing",
+   "servers": [
+    {
+     "sawVideo": true,
+     "sentMicrophone": false,
+     "note": "Guessed that a tool with no input is a camera, and got single pictures. 1 tools take a string; nothing says which of them wants audio.",
+     "microphoneArrived": false
+    },
+    {
+     "sawVideo": false,
+     "sentMicrophone": false,
+     "note": "No tool can be called without knowing what to send. 3 tools take a string; nothing says which of them wants audio.",
+     "microphoneArrived": false
+    }
+   ]
+  },
+  {
+   "design": "Subscribed picture resource",
+   "adds": "nothing",
+   "servers": [
+    {
+     "sawVideo": true,
+     "sentMicrophone": false,
+     "note": "Followed a changing picture. There is no audio in either direction, and nothing for a microphone.",
+     "microphoneArrived": false
+    },
+    {
+     "sawVideo": true,
+     "sentMicrophone": false,
+     "note": "Followed a changing picture. There is no audio in either direction, and nothing for a microphone.",
+     "microphoneArrived": false
+    }
+   ]
+  },
+  {
+   "design": "realtime/list and realtime/open",
+   "adds": "an extension with three methods",
+   "servers": [
+    {
+     "sawVideo": true,
+     "sentMicrophone": true,
+     "note": "Found both sources in the list, with kind and direction.",
+     "microphoneArrived": true
+    },
+    {
+     "sawVideo": true,
+     "sentMicrophone": true,
+     "note": "Found both sources in the list, with kind and direction.",
+     "microphoneArrived": true
+    }
+   ]
+  },
+  {
+   "design": "Tool with agreed fields for the offer and answer",
+   "adds": "one _meta field, and agreed input and output",
+   "servers": [
+    {
+     "sawVideo": true,
+     "sentMicrophone": true,
+     "note": "Found the live tools by their fields. A host that does not know the fields shows the model all 2 of them.",
+     "microphoneArrived": true
+    },
+    {
+     "sawVideo": true,
+     "sentMicrophone": true,
+     "note": "Found the live tools by their fields. A host that does not know the fields shows the model all 2 of them.",
+     "microphoneArrived": true
+    }
+   ]
+  },
+  {
+   "design": "Agreed live address on a resource (WebSocket)",
+   "adds": "one _meta field, and an agreed frame format",
+   "servers": [
+    {
+     "sawVideo": true,
+     "sentMicrophone": true,
+     "note": "Connected from the address alone. So did a stranger with the address and no MCP access.",
+     "microphoneArrived": true
+    },
+    {
+     "sawVideo": true,
+     "sentMicrophone": true,
+     "note": "Connected from the address alone. So did a stranger with the address and no MCP access.",
+     "microphoneArrived": true
+    }
+   ]
+  },
+  {
+   "design": "Fresh address from reading a resource (WebRTC over WHIP/WHEP)",
+   "adds": "one _meta field; no new MCP method",
+   "servers": [
+    {
+     "sawVideo": true,
+     "sentMicrophone": true,
+     "note": "Read the resource, then posted an offer to the address in it. A copy of the address, used again, got HTTP 404.",
+     "microphoneArrived": true
+    },
+    {
+     "sawVideo": true,
+     "sentMicrophone": true,
+     "note": "Read the resource, then posted an offer to the address in it. A copy of the address, used again, got HTTP 404.",
+     "microphoneArrived": true
+    }
+   ]
+  }
+ ]
+}
