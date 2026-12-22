@@ -9,7 +9,7 @@
     "build:server": "tsc -p tsconfig.server.json",
     "build": "pnpm run build:ui && pnpm run build:server",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-websocket --import tsx --test test/*.test.ts ../realtime-host/test/live-doc.test.ts",
+    "test": "node --experimental-websocket --import tsx --test test/*.test.ts",
     "start": "tsx main.ts",
     "dev": "concurrently \"vite build --watch\" \"tsx --watch main.ts\""
   },
@@ -21,6 +21,7 @@
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.38.6",
     "@lezer/highlight": "^1.2.5",
+    "@mcp-realtime/demo-state": "workspace:*",
     "@mcp-realtime/ext-realtime": "workspace:*",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modelcontextprotocol/server": "^2.6.0",

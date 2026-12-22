@@ -210,8 +210,7 @@ export class DocumentEditor {
         const anchor = resolve(peer.relativeAnchor);
         const head = resolve(peer.relativeHead);
         if (anchor === undefined || head === undefined) return [];
-        const name = peer.actor === "agent" ? peer.name : "Collaborator";
-        const widgets = [Decoration.widget({ widget: new PeerCaret(peer.connectionId, name, peer.color), side: 1 }).range(head)];
+        const widgets = [Decoration.widget({ widget: new PeerCaret(peer.connectionId, peer.name, peer.color), side: 1 }).range(head)];
         if (anchor !== head) {
           widgets.push(Decoration.mark({
             class: "peer-selection", attributes: { style: `--peer-color: ${peer.color}` },

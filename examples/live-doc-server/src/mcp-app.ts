@@ -75,7 +75,7 @@ function renderPeers() {
     const item = document.createElement("span");
     item.className = "peer";
     item.style.setProperty("--peer-color", peer.color);
-    item.textContent = peer.connectionId === localId ? "You" : peer.actor === "agent" ? peer.name : "Collaborator";
+    item.textContent = peer.connectionId === localId ? "You" : peer.name;
     item.title = `Line ${peer.line}, column ${peer.column}`;
     return item;
   }));
@@ -136,8 +136,6 @@ source.onApp((payload) => {
       renderCatalog();
       break;
     case "doc:error":
-      // The model sent this request, and the host reports the failure to it.
-      if (event.requestId) break;
       awaitingDocId = undefined;
       showNotice(event.message);
       renderCatalog();
