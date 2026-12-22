@@ -3,6 +3,7 @@ import { z } from "zod";
 
 export const SOURCE_ID = "tldraw-live-canvas";
 export const RESOURCE_URI = "ui://tldraw/mcp-app.html";
+export const STATE_URI = "tldraw://canvas/state";
 export const PAGE_ID = "page:page" as TLPageId;
 
 export const shapeId = z.string().regex(/^(?:shape:)?[\w-]{1,120}$/)
@@ -48,16 +49,10 @@ const edit = z.discriminatedUnion("op", [
 ]);
 const changeId = z.string().min(1).max(100);
 const selection = z.array(recordId).max(1000);
-const cursor = point.nullable().describe("Canvas page coordinates, or null to hide the cursor");
-const agentActions = { actions, changeId: changeId.optional() };
+export const cursor = point.nullable().describe("Canvas page coordinates, or null to hide the cursor");
 
-// Host/agent actions lead the advertised schema. The editor uses the native
-// record patch variant so freehand strokes, groups and arrow bindings keep fidelity.
+/** Input from the user's editor, as native records so that ink, groups and arrow bindings keep fidelity. The model acts with tools. */
 export const clientMessage = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("tldraw:apply_ops"), ...agentActions }),
-  z.object({ type: z.literal("tldraw:exec"), ...agentActions }),
-  z.object({ type: z.literal("tldraw:cursor"), cursor }),
-  z.object({ type: z.literal("tldraw:clear"), changeId: changeId.optional() }),
   z.object({ type: z.literal("tldraw:sync") }),
   z.object({ type: z.literal("tldraw:diff"), changeId, edits: z.array(edit).max(2000) }),
   z.object({ type: z.literal("tldraw:presence"), cursor, selectedIds: selection }),

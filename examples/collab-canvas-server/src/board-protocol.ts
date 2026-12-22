@@ -2,7 +2,8 @@ import { z } from "zod";
 
 export const SOURCE_ID = "collab-canvas";
 export const RESOURCE_URI = "ui://collab-canvas/mcp-app.html";
-export const SAMPLE_PROMPT = "Add a Redis cache and Postgres database and connect them to the API.";
+export const STATE_URI = "collab-canvas://board/state";
+export const SAMPLE_PROMPT = "Add a Redis cache and a Postgres database to the collaborative board and connect them to the API gateway.";
 export const BOARD_WIDTH = 1120;
 export const BOARD_HEIGHT = 620;
 export const NODE_WIDTH = 192;
@@ -17,52 +18,46 @@ export const nodeColors: Record<NodeKind, string> = {
   note: "#8c671a",
 };
 
-const idSchema = z.string().min(1).max(100);
+export const idSchema = z.string().regex(/^[\w-]{1,100}$/);
+export const labelSchema = z.string().trim().min(1).max(100);
+export const edgeLabelSchema = z.string().trim().max(40);
+/** By which path an edit came. A hint for the badge and cursor, not proof of who acted. */
 const authorSchema = z.enum(["human", "agent"]);
 const pointSchema = z.object({ x: z.number(), y: z.number() });
 const shapeSchema = pointSchema.extend({
   id: idSchema,
   kind: z.enum(nodeKinds),
-  label: z.string().trim().min(1).max(100),
-  width: z.number().positive().max(228),
-  height: z.number().positive().max(92),
-  color: z.string().regex(/^(?:#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{1,24})$/i),
-  author: authorSchema.optional(),
+  label: labelSchema,
+  width: z.number(),
+  height: z.number(),
+  color: z.string(),
+  author: authorSchema,
 });
-const fullShapeSchema = shapeSchema.extend({ author: authorSchema });
 const edgeSchema = z.object({
   id: idSchema,
   from: idSchema,
   to: idSchema,
-  label: z.string().trim().max(40).optional(),
+  label: edgeLabelSchema.optional(),
 });
 
+/** Input from the user's view. The model acts with tools. */
 export const boardInputSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("board:sync") }),
   z.object({ type: z.literal("board:reset") }),
-  z.object({ type: z.literal("shape:upsert"), shape: shapeSchema, actor: authorSchema.default("human") }),
-  pointSchema.extend({
-    type: z.literal("shape:move"),
-    id: idSchema,
-    actor: authorSchema.default("human"),
-    changeId: idSchema.optional(),
-  }),
-  z.object({ type: z.literal("shape:delete"), id: idSchema, actor: authorSchema.default("human") }),
-  z.object({ type: z.literal("edge:upsert"), edge: edgeSchema, actor: authorSchema.default("human") }),
-  pointSchema.extend({ type: z.literal("cursor:move"), actor: authorSchema.default("human") }),
-  z.object({ type: z.literal("agent:request"), prompt: z.string().trim().min(1).max(500) }),
+  pointSchema.extend({ type: z.literal("shape:add"), id: idSchema, kind: z.enum(nodeKinds), label: labelSchema }),
+  z.object({ type: z.literal("shape:rename"), id: idSchema, label: labelSchema }),
+  pointSchema.extend({ type: z.literal("shape:move"), id: idSchema, changeId: idSchema.optional() }),
+  z.object({ type: z.literal("shape:delete"), id: idSchema }),
+  z.object({ type: z.literal("edge:add"), id: idSchema, from: idSchema, to: idSchema }),
+  z.object({ type: z.literal("selection:set"), id: idSchema.nullable() }),
+  pointSchema.extend({ type: z.literal("cursor:move") }),
   z.object({ type: z.literal("agent:toggle"), enabled: z.boolean() }),
-  z.object({
-    type: z.literal("agent:status"),
-    status: z.string().trim().min(1).max(200),
-    enabled: z.boolean().optional(),
-  }),
 ]);
 
 export const boardEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("board:snapshot"),
-    nodes: z.array(fullShapeSchema),
+    nodes: z.array(shapeSchema),
     edges: z.array(edgeSchema),
     cursors: z.object({
       human: pointSchema.nullable(),
@@ -75,9 +70,8 @@ export const boardEventSchema = z.discriminatedUnion("type", [
     agentStatus: z.string(),
     humanEdits: z.number(),
     agentEdits: z.number(),
-    updateModelContextTurns: z.literal(0),
   }),
-  z.object({ type: z.literal("shape:upsert"), shape: fullShapeSchema, actor: authorSchema }),
+  z.object({ type: z.literal("shape:upsert"), shape: shapeSchema, actor: authorSchema }),
   pointSchema.extend({
     type: z.literal("shape:move"),
     id: idSchema,
@@ -87,18 +81,16 @@ export const boardEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("shape:delete"), id: idSchema, actor: authorSchema }),
   z.object({ type: z.literal("edge:upsert"), edge: edgeSchema, actor: authorSchema }),
   pointSchema.extend({ type: z.literal("cursor:move"), actor: authorSchema }),
-  z.object({ type: z.literal("agent:request"), prompt: z.string() }),
+  /** Only to the sender: its input did not take effect. */
+  z.object({ type: z.literal("board:error"), message: z.string() }),
 ]);
-
-export const collabClientMessageSchema = z.toJSONSchema(boardInputSchema) as Record<string, unknown>;
-export const collabServerMessageSchema = z.toJSONSchema(boardEventSchema) as Record<string, unknown>;
 
 export type BoardInput = z.input<typeof boardInputSchema>;
 export type Point = z.infer<typeof pointSchema>;
 export type Edge = z.infer<typeof edgeSchema>;
 export type NodeKind = (typeof nodeKinds)[number];
 export type Author = z.infer<typeof authorSchema>;
-export type Shape = z.infer<typeof fullShapeSchema>;
+export type Shape = z.infer<typeof shapeSchema>;
 export type Cursors = Record<Author, Point | null>;
 
 export type BoardSnapshot = Extract<z.infer<typeof boardEventSchema>, { type: "board:snapshot" }>;

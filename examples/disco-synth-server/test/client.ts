@@ -14,7 +14,7 @@ export async function connectClient(port: number): Promise<Client> {
   return client;
 }
 
-/** A headless listener that folds state patches exactly as the app and model bridge do. */
+/** A headless listener that folds state patches as the App does. */
 export class Listener {
   readonly messages: SynthMessage[] = [];
   private readonly waiters = new Set<() => void>();

@@ -146,15 +146,6 @@ h2 { font-size: 13px; font-weight: 750; }
 .prompt button { color: #fff; background: var(--agent); border-color: var(--agent); }
 .prompt button:hover:not(:disabled) { background: #53349c; color: white; }
 
-.comparison { margin-top: 15px; }
-.comparison h2 { margin-bottom: 6px; }
-.comparison-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.comparison article { min-width: 0; min-height: 61px; padding: 9px; border: 1px solid var(--line); background: white; border-radius: 8px; }
-.comparison .realtime { border-color: #ddd4fc; background: #f5f1ff; }
-.comparison h3 { font-size: 12px; }
-.comparison p { margin-top: 3px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
-.comparison p svg { vertical-align: middle; }
-.comparison p span { margin-inline: 3px; }
 
 .security { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .security > span { font-size: 12px; color: var(--muted); }
@@ -164,7 +155,6 @@ h2 { font-size: 13px; font-weight: 750; }
 @media (max-width: 450px) {
   .tools { gap: 7px; }
   .tool-group button { padding-inline: 6px; }
-  .comparison-grid { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

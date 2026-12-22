@@ -47,7 +47,7 @@ export function LiveTerminal({ connected, receive, send, error }: {
         let end = offset + 16_384;
         const last = data.charCodeAt(end - 1);
         if (last >= 0xd800 && last <= 0xdbff) end--;
-        send({ type: "pty:input", data: data.slice(offset, end), encoding, actor: "human" });
+        send({ type: "pty:input", data: data.slice(offset, end), encoding });
         offset = end;
       }
     };
@@ -140,7 +140,7 @@ export function LiveTerminal({ connected, receive, send, error }: {
           </fieldset>
           <div className="pty-actions">
             <button type="button" className="interrupt" disabled={!connected || !state?.running} onClick={() => {
-              send({ type: "pty:signal", signal: "SIGINT", actor: "human" });
+              send({ type: "pty:signal", signal: "SIGINT" });
               terminal.current?.focus();
             }}><CircleStop size={15} aria-hidden="true" /><kbd>Ctrl-C</kbd></button>
             <button type="button" disabled={!connected || !state?.runId} onClick={() => launch()}>
@@ -149,10 +149,10 @@ export function LiveTerminal({ connected, receive, send, error }: {
           </div>
           <div className="pty-actors" aria-label="Last terminal input">
             <span>Last input</span>
-            <span className={`actor ${state?.lastActor === "human" ? "human" : ""}`}
-              aria-current={state?.lastActor === "human"}>Human</span>
-            <span className={`actor ${state?.lastActor === "agent" ? "model" : ""}`}
-              aria-current={state?.lastActor === "agent"}>Agent</span>
+            {(["live view", "tool"] as const).map((via) => (
+              <span key={via} className={`actor ${state?.lastActor?.via === via ? via.replace(" ", "-") : ""}`}
+                aria-current={state?.lastActor?.via === via}>{via === "tool" ? "Tool" : "Live view"}</span>
+            ))}
           </div>
           {(error || notice) && <p className="notice" role="status">{error || notice}</p>}
         </div>

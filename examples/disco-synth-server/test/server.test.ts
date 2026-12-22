@@ -1,83 +1,91 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { listSources } from "@mcp-realtime/ext-realtime/client";
-import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
-import { createStudio, SERVER_NAME } from "../server.js";
-import { SOURCE_ID, RESOURCE_URI } from "../src/protocol.js";
-import { connectClient, Listener } from "./client.js";
+import { sameState, serve, textOf } from "@mcp-realtime/demo-state/testing";
+import { createStudio } from "../server.js";
+import { RESOURCE_URI } from "../src/protocol.js";
+import { Listener } from "./client.js";
 
 async function start(t: TestContext) {
-  const studio = createStudio();
-  const server = await startRealtimeMcpServer({
-    name: SERVER_NAME, host: "127.0.0.1", port: 0, registry: studio.registry, createMcpServer: studio.createServer,
-  });
-  const timer = setInterval(() => studio.engine.advance(), 10);
-  const address = server.httpServer.address();
-  assert.ok(address && typeof address !== "string");
-  const client = await connectClient(address.port);
-  t.after(async () => {
-    clearInterval(timer);
-    await client.close();
-    await server.close();
-  });
-  return client;
+  const { registry, createServer, engine } = createStudio();
+  const timer = setInterval(() => engine.advance(), 10);
+  t.after(() => clearInterval(timer));
+  return serve(t, { registry, createMcpServer: createServer });
 }
 
-test("advertises the source and links the app to the open tool", async (t) => {
-  const client = await start(t);
-  const source = (await listSources(client)).find(({ id }) => id === SOURCE_ID);
-  assert.deepEqual([source?.profiles, source?.media, source?.data], [["websocket"], undefined, ["app"]]);
-  const { tools } = await client.listTools();
+test("the open tool links the App, the state and the source, and only tools let a model act", async (t) => {
+  const { host } = await start(t);
+  const ada = await host("ada");
+  const { tools } = await ada.client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), ["disco_apply_patch", "disco_get_state", "open_disco_studio"]);
   assert.equal((tools.find(({ name }) => name === "open_disco_studio")?._meta?.ui as { resourceUri: string }).resourceUri, RESOURCE_URI);
+
+  const opened = await ada.call("open_disco_studio");
+  const live = await ada.follow(opened);
+  assert.ok(textOf(opened).startsWith(await sameState(live, /revision 0: paused at 120 BPM.*\nChords, one per bar: Dm7 \| Dm7 \| Fmaj7 \| G7[^]*Recent changes: none/)));
+  const listener = await Listener.open(ada.client);
+  listener.session.sendApp({ type: "synth:patch", stems: { bass: { enabled: false } } });
+  assert.match((await listener.next("synth:error")).message, /Unknown command/);
+  assert.match(live.resource.latest, /revision 0/);
 });
 
-test("every listener receives the same edits and clock", async (t) => {
-  const client = await start(t);
-  const [first, second] = [await Listener.open(client), await Listener.open(client)];
-  first.send({ type: "synth:transport", playing: true, bpm: 160 });
+test("a change is queued, then heard, and the state says so the same both ways", async (t) => {
+  const { host } = await start(t);
+  const [ada, ben] = [await host("ada"), await host("ben")];
+  const live = await ada.follow(await ada.call("open_disco_studio"));
+  const [first, second] = [await Listener.open(ben.client), await Listener.open(ada.client)];
+  first.send({ type: "synth:transport", playing: true, bpm: 80 });
   await second.next("synth:clock", (message) => message.playing);
-  first.send({ type: "synth:patch", bars: ["Am7", "Cmaj7", "Em7", "Bb7"], stems: { bass: { pattern: "walking" } }, actor: "agent", prompt: "walk it" });
-  const events = await Promise.all([first, second].map((listener) => listener.next("synth:event", ({ event }) => event === "agent.patch")));
+  await sameState(live, /revision 1: playing at 80 BPM[^]*ben changed play · 80 BPM \(live view\)/);
+
+  const result = await ada.call("disco_apply_patch", {
+    revision: 1, bars: ["Am7", "Cmaj7", "Em7", "Bb7"], stems: { bass: { pattern: "walking" } }, prompt: "walk it",
+  });
+  assert.match(textOf(result), /^Queued, not heard yet\. From bar \d+, beat 1: Am7 \/ Cmaj7 \/ Em7 \/ Bb7 · bass walking\. The groove is at revision 2/);
+  await sameState(live, /Dm7 \| Dm7[^]*Queued, not heard yet:\n- Am7 .*from bar \d+, beat 1 \(ada, tool\)/);
+  await sameState(live, /Am7 \| Cmaj7[^]*Nothing is queued[^]*ada changed Am7 .*asked for "walk it" \(tool\)/);
+
+  const events = await Promise.all([first, second].map((listener) => listener.next("synth:event", ({ event, actor }) => event === "patch" && actor.via === "tool")));
   assert.deepEqual(events[0], events[1]);
   assert.equal(events[0].intent.targetTick % 16, 0);
-  const clocks = await Promise.all([first, second].map((listener) =>
-    listener.next("synth:clock", ({ tick }) => tick === events[0].intent.targetTick)));
+  const clocks = await Promise.all([first, second].map((listener) => listener.next("synth:clock", ({ tick }) => tick === events[0].intent.targetTick)));
   assert.equal(clocks[0].stepAt, clocks[1].stepAt);
   assert.equal(clocks[0].chord, "Am7");
   assert.deepEqual(first.state, second.state);
-
-  const late = await Listener.open(client);
-  assert.deepEqual(late.state, first.state);
-  await Promise.all([first, second, late].map(({ session }) => session.close()));
+  assert.deepEqual((await Listener.open(ada.client)).state, first.state);
 });
 
-test("a stateless patch reaches live listeners and is readable without a source", async (t) => {
-  const client = await start(t);
-  const listener = await Listener.open(client);
-  const result = await client.callTool({ name: "disco_apply_patch", arguments: {
-    stems: { chords: { timbre: "phaser-organ" }, tambourine: { enabled: true } },
-    visuals: { theme: "disco-ball" }, prompt: "phaser organ and tambourine",
-  } });
-  assert.ok(!result.isError);
-  assert.equal((result.structuredContent as { status: string }).status, "applied");
-  const event = await listener.next("synth:event", ({ event }) => event === "agent.patch");
-  assert.equal(event.intent.prompt, "phaser organ and tambourine");
-  const state = (await client.callTool({ name: "disco_get_state", arguments: {} })).structuredContent as any;
-  assert.equal(state.stems.chords.timbre, "phaser-organ");
-  assert.ok(state.stems.tambourine.enabled);
-  assert.equal(state.visuals.theme, "disco-ball");
-  assert.equal(state.activeChord, "Dm7");
-  await listener.session.close();
-});
-
-test("invalid commands are reported only to the sender", async (t) => {
-  const client = await start(t);
-  const [sender, bystander] = [await Listener.open(client), await Listener.open(client)];
+test("invalid and outdated changes say why and change nothing", async (t) => {
+  const { host } = await start(t);
+  const [ada, ben] = [await host("ada"), await host("ben")];
+  const [sender, bystander] = [await Listener.open(ben.client), await Listener.open(ada.client)];
   sender.send({ type: "synth:transport", bpm: 900 });
   assert.match((await sender.next("synth:error")).message, /Invalid studio command\. bpm: .*160/);
   assert.ok(!bystander.messages.some(({ type }) => type === "synth:error"));
-  const empty = await client.callTool({ name: "disco_apply_patch", arguments: {} });
-  assert.ok(empty.isError);
-  await Promise.all([sender, bystander].map(({ session }) => session.close()));
+
+  sender.send({ type: "synth:set_stem", stem: "bass", enabled: false });
+  await bystander.next("synth:event");
+  for (const [args, reason] of [
+    [{ revision: 0, stems: { bass: { enabled: true } } }, /nothing changed.*revision 1 ben changed stems\.bass\.enabled/],
+    [{ revision: 1, stems: { bass: { enabled: false } } }, /already like that/],
+    [{ revision: 1 }, /at least one/],
+  ] as const) {
+    const result = await ada.call("disco_apply_patch", args);
+    assert.ok(result.isError);
+    assert.match(textOf(result), reason);
+  }
+  assert.equal(((await ada.call("disco_get_state")).structuredContent as { revision: number }).revision, 1);
+});
+
+test("the whole flow works with no realtime connection", async (t) => {
+  const { plainHost } = await start(t);
+  const [ada, ben] = [await plainHost("ada"), await plainHost("ben")];
+  const state = await ada.subscribeLinked(await ada.call("open_disco_studio"));
+  const applied = await ben.call("disco_apply_patch", {
+    revision: 0, stems: { chords: { timbre: "phaser-organ" } }, visuals: { theme: "disco-ball" }, prompt: "phaser organ",
+  });
+  assert.match(textOf(applied), /^Applied: chords phaser-organ · disco-ball/);
+  await state.until(/chords: on, level 64%, phaser-organ[^]*Visuals: disco-ball[^]*ben changed/);
+  assert.ok(!(await ada.call("disco_apply_patch", { revision: 0, transport: { playing: true } })).isError);
+  await state.until(/playing at 120 BPM/);
+  assert.match(textOf(await ben.call("disco_get_state")), /^Now at bar \d+, beat \d, chord Dm7/);
 });

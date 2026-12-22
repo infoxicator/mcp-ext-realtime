@@ -80,7 +80,7 @@ export function describeShape(shape: TLShape) {
     w: "w" in props ? props.w : undefined,
     h: "h" in props ? props.h : undefined,
     color: "color" in props ? props.color : undefined,
-    text: "richText" in props ? plainText(props.richText) : undefined,
+    text: "richText" in props ? plainText(props.richText) : type === "frame" ? shape.props.name : undefined,
     end: type === "arrow" ? shape.props.end : undefined,
   };
 }

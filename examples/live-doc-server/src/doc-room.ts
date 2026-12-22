@@ -1,18 +1,18 @@
+import { displayName, quote, RecentChanges, type Actor } from "@mcp-realtime/demo-state";
 import * as Y from "yjs";
 import {
-  DEFAULT_DOC_ID, docClientMessage, editInput,
-  type DocEdit, type DocPresence, type DocServerMessage, type DocSummary,
+  DEFAULT_DOC_ID, docClientMessage, type DocEdit, type DocPresence, type DocServerMessage, type DocSummary,
 } from "./doc-protocol.js";
 import { documents } from "./documents.js";
 
-type RoomDoc = { id: string; ydoc: Y.Doc; text: Y.Text };
+type RoomDoc = { id: string; ydoc: Y.Doc; text: Y.Text; revision: number };
 type Session = {
   docId: string;
-  actor: "human" | "collaborator";
+  caller: string;
   color: string;
   send: (event: DocServerMessage) => void;
 };
-type Cursor = Pick<DocPresence, "connectionId" | "docId" | "actor" | "name" | "color" | "updatedAt"> & {
+type Cursor = Pick<DocPresence, "connectionId" | "docId" | "agent" | "name" | "color" | "updatedAt"> & {
   anchor: Y.RelativePosition;
   head: Y.RelativePosition;
 };
@@ -34,6 +34,13 @@ function lineAt(text: string, offset: number) {
 
 function numberedLines(lines: string[], start = 1): string {
   return lines.map((line, index) => `${index + start} | ${line}`).join("\n");
+}
+
+/** The text itself is untrusted, so each line keeps its number and a long line is cut. */
+function cutLines(numbered: string, maxLines: number): string {
+  const lines = numbered.split("\n");
+  const shown = lines.slice(0, maxLines).map((line) => `  ${line.length > 200 ? `${line.slice(0, 199)}…` : line}`);
+  return [...shown, ...(lines.length > maxLines ? [`  (${lines.length - maxLines} more lines)`] : [])].join("\n");
 }
 
 function contextAt(text: string, start: number, end: number): string {
@@ -63,8 +70,11 @@ export class DocRoom {
   private readonly cursors = new Map<string, Cursor>();
   private activeDocId = DEFAULT_DOC_ID;
   private nextColor = 0;
+  private readonly changes: RecentChanges;
 
-  constructor() {
+  /** `onChange` runs after each change to what `describe()` says. */
+  constructor(private readonly onChange: () => void = () => {}) {
+    this.changes = new RecentChanges(onChange);
     for (const [id, text] of Object.entries(documents)) this.createDoc(id, text);
   }
 
@@ -72,7 +82,8 @@ export class DocRoom {
     const ydoc = new Y.Doc();
     const text = ydoc.getText("content");
     if (initialText) text.insert(0, initialText);
-    const doc = { id, ydoc, text };
+    const doc: RoomDoc = { id, ydoc, text, revision: 0 };
+    text.observe(() => { doc.revision += 1; });
     ydoc.on("update", (update: Uint8Array) => {
       this.broadcast({
         type: "doc:yjs_update", summary: this.summary(doc),
@@ -85,13 +96,14 @@ export class DocRoom {
 
   private getDoc(id: string): RoomDoc {
     const doc = this.docs.get(id);
-    if (!doc) throw new Error(`Unknown document "${id}". Use doc:switch_doc with create: true to create it.`);
+    if (!doc) throw new Error(`There is no document "${id}". The documents are ${[...this.docs.keys()].join(", ")}.`);
     return doc;
   }
 
   private summary(doc: RoomDoc): DocSummary {
     return {
       docId: doc.id,
+      revision: doc.revision,
       language: doc.id.endsWith(".md") ? "markdown" : doc.id.endsWith(".ts") ? "typescript" : "text",
       characterCount: doc.text.length,
       lineCount: doc.text.toString().split("\n").length,
@@ -102,20 +114,19 @@ export class DocRoom {
     return [...this.docs.values()].map((doc) => this.summary(doc));
   }
 
-  private setCursor(doc: RoomDoc, connectionId: string, actor: Cursor["actor"], color: string,
-    anchor: Y.RelativePosition, head: Y.RelativePosition,
-  ): void {
+  private setCursor(doc: RoomDoc, cursor: Omit<Cursor, "docId" | "updatedAt">): void {
     // Insertion order breaks ties between cursor updates in the same millisecond.
-    this.cursors.delete(connectionId);
-    this.cursors.set(connectionId, {
-      docId: doc.id, connectionId, actor, color, anchor, head, updatedAt: Date.now(),
-      name: { human: "Human", collaborator: "Collaborator", agent: "Agent" }[actor],
-    });
+    this.cursors.delete(cursor.connectionId);
+    this.cursors.set(cursor.connectionId, { ...cursor, docId: doc.id, updatedAt: Date.now() });
   }
 
-  private setAgentCursor(doc: RoomDoc, connectionId: string, start: number, end: number): void {
-    this.setCursor(doc, connectionId, "agent", agentColor,
-      wirePosition(doc, undefined, start, 0), wirePosition(doc, undefined, end, start === end ? 0 : -1));
+  /** Tools have no connection, so each caller has one tool cursor. */
+  private setAgentCursor(doc: RoomDoc, caller: string, start: number, end: number): void {
+    const name = displayName(caller);
+    this.setCursor(doc, {
+      connectionId: `tool:${caller}`, agent: true, color: agentColor, name: name === "Someone" ? "Agent" : `${name}'s agent`,
+      anchor: wirePosition(doc, undefined, start, 0), head: wirePosition(doc, undefined, end, start === end ? 0 : -1),
+    });
   }
 
   private presence(doc: RoomDoc): DocPresence[] {
@@ -146,6 +157,7 @@ export class DocRoom {
   }
 
   private publishPresence(doc: RoomDoc): void {
+    this.onChange();
     this.broadcast({ type: "doc:presence", docId: doc.id, presence: this.presence(doc) }, doc.id);
   }
 
@@ -158,32 +170,36 @@ export class DocRoom {
     });
   }
 
-  connect(id: string, send: Session["send"]): void {
-    const actor = [...this.sessions.values()].some((peer) => peer.actor === "human") ? "collaborator" : "human";
-    const color = peerColors[this.nextColor++ % peerColors.length];
-    const session: Session = { docId: this.activeDocId, actor, color, send };
+  connect(id: string, caller: string, send: Session["send"]): void {
+    const session: Session = { docId: this.activeDocId, caller, color: peerColors[this.nextColor++ % peerColors.length], send };
     this.sessions.set(id, session);
     this.sync(session);
   }
 
   disconnect(id: string): void {
     this.sessions.delete(id);
-    const changed = new Set<string>();
-    for (const cursorId of [id, `${id}:agent`]) {
-      const cursor = this.cursors.get(cursorId);
-      if (!cursor) continue;
-      changed.add(cursor.docId);
-      this.cursors.delete(cursorId);
-    }
-    for (const docId of changed) this.publishPresence(this.getDoc(docId));
+    const cursor = this.cursors.get(id);
+    if (!cursor) return;
+    this.cursors.delete(id);
+    this.publishPresence(this.getDoc(cursor.docId));
+  }
+
+  close(): void {
+    this.changes.close();
+  }
+
+  create(id: string, actor: Actor): DocSummary {
+    if (this.docs.has(id)) throw new Error(`"${id}" already exists.`);
+    const doc = this.createDoc(id);
+    this.changes.add(actor, `created ${id}`);
+    this.broadcast({ type: "doc:catalog", documents: this.catalog() });
+    this.onChange();
+    return this.summary(doc);
   }
 
   receive(id: string, payload: unknown): void {
     const session = this.sessions.get(id);
     if (!session) return;
-    const rawId = typeof payload === "object" && payload !== null && "requestId" in payload ? payload.requestId : undefined;
-    const requestId = typeof rawId === "string" ? rawId : undefined;
-    let edit: Extract<DocServerMessage, { type: "doc:ack" }>["edit"];
     try {
       const input = docClientMessage.parse(payload);
       switch (input.type) {
@@ -193,65 +209,49 @@ export class DocRoom {
           break;
         case "doc:switch_doc": {
           const previous = this.getDoc(session.docId);
-          const created = !this.docs.has(input.docId) && input.create;
-          const doc = created ? this.createDoc(input.docId) : this.getDoc(input.docId);
+          if (input.create && !this.docs.has(input.docId)) this.create(input.docId, { caller: session.caller, via: "live view" });
+          const doc = this.getDoc(input.docId);
           session.docId = this.activeDocId = doc.id;
           if (previous !== doc && this.cursors.delete(id)) this.publishPresence(previous);
           this.sync(session);
-          if (created) this.broadcast({ type: "doc:catalog", documents: this.catalog() });
           break;
         }
         case "doc:cursor": {
           if (input.docId !== session.docId) throw new Error("Switch to the document before moving a cursor.");
           const doc = this.getDoc(input.docId);
-          const agent = input.actor === "agent";
           const anchor = wirePosition(doc, input.relativeAnchor, input.anchor, input.anchor <= input.head ? 0 : -1);
           const head = wirePosition(doc, input.relativeHead, input.head, input.head <= input.anchor ? 0 : -1);
-          if (!agent) this.activeDocId = doc.id;
-          this.setCursor(doc, agent ? `${id}:agent` : id, agent ? "agent" : session.actor,
-            agent ? agentColor : session.color, anchor, head);
+          this.activeDocId = doc.id;
+          const name = displayName(session.caller);
+          this.setCursor(doc, {
+            connectionId: id, agent: false, color: session.color, name: name === "Someone" ? "Collaborator" : name, anchor, head,
+          });
           this.publishPresence(doc);
           break;
         }
         case "doc:yjs_update": {
           const doc = this.getDoc(input.docId);
           if (doc.id !== session.docId) throw new Error("Switch to the document before sending an update.");
-          this.applyUpdate(doc, Buffer.from(input.update, "base64"), input.actor === "agent" ? `${id}:agent` : undefined);
-          break;
-        }
-        case "doc:replace_selection":
-        case "doc:replace_match":
-        case "doc:insert":
-        case "doc:replace_range": {
-          const operation = editInput.parse({ ...input, operation: input.type.slice(4) });
-          const { docId, diff, snippet } = this.applyEdit(operation, id, `${id}:agent`);
-          edit = { docId, start: diff.start, end: diff.start + diff.inserted.length, snippet };
+          this.applyUpdate(doc, Buffer.from(input.update, "base64"), id, session.caller);
           break;
         }
       }
-      if (requestId) session.send({ type: "doc:ack", requestId, edit });
     } catch (error) {
-      session.send({ type: "doc:error", message: error instanceof Error ? error.message : String(error), requestId });
+      session.send({ type: "doc:error", message: error instanceof Error ? error.message : String(error) });
     }
   }
 
-  private applyUpdate(doc: RoomDoc, update: Uint8Array, agentId?: string): void {
-    let changed = false;
+  private applyUpdate(doc: RoomDoc, update: Uint8Array, connectionId: string, caller: string): void {
+    let range: { start: number; end: number } | undefined;
     const observe = (event: Y.YTextEvent) => {
       let position = 0;
-      let start: number | undefined;
-      let end = 0;
       for (const part of event.delta) {
         if (part.retain) position += part.retain;
-        if (part.insert !== undefined || part.delete) {
-          start ??= position;
-          if (part.insert !== undefined) position += typeof part.insert === "string" ? part.insert.length : 1;
-          end = position;
-        }
+        if (part.insert === undefined && !part.delete) continue;
+        const start = range?.start ?? position;
+        if (part.insert !== undefined) position += typeof part.insert === "string" ? part.insert.length : 1;
+        range = { start, end: position };
       }
-      if (start === undefined) return;
-      changed = true;
-      if (agentId) this.setAgentCursor(doc, agentId, start, end);
     };
     doc.text.observe(observe);
     try {
@@ -259,67 +259,108 @@ export class DocRoom {
     } finally {
       doc.text.unobserve(observe);
     }
-    if (changed) this.publishPresence(doc);
+    if (!range) return;
+    const text = doc.text.toString();
+    const first = lineAt(text, range.start).line;
+    const last = lineAt(text, range.end).line;
+    const now = quote(text.split("\n").slice(first - 1, last).join("\n"));
+    // Typing on one line is one change, with the line as it is now.
+    this.changes.add({ caller, via: "live view" }, first === last
+      ? `edited line ${first} of ${doc.id}, which now reads ${now}`
+      : `edited lines ${first} to ${last} of ${doc.id}, which now read ${now}`, `${connectionId}:${doc.id}:${first}`);
+    this.publishPresence(doc);
+  }
+
+  /** The state for a model. It has no full text, which can be long: `doc_get_state` returns that. */
+  describe(): string {
+    const people = [...this.docs.values()].flatMap((doc) => this.presence(doc)).filter(({ agent }) => !agent);
+    return [
+      "Live documents:",
+      ...this.catalog().map(({ docId, revision, lineCount, characterCount }) =>
+        `- ${docId}: revision ${revision}, ${lineCount} lines, ${characterCount} characters`),
+      "",
+      people.length ? "Where each person is, with the text around it:" : "Nobody has placed a cursor in a live view.",
+      ...people.map((peer) => {
+        const where = `- ${peer.name} in ${peer.docId} (connectionId ${peer.connectionId})`;
+        const what = peer.selectedText
+          ? `selected ${quote(peer.selectedText, 1_000)}, offsets ${peer.selectionStart} to ${peer.selectionEnd}`
+          : `cursor on line ${peer.line}`;
+        return `${where}: ${what}\n${cutLines(peer.surroundingContext, 12)}`;
+      }),
+      "",
+      this.changes.describe(),
+    ].join("\n");
   }
 
   getState(id?: string, connectionId?: string) {
+    if (connectionId && !this.sessions.has(connectionId)) throw new Error(`There is no open live view "${connectionId}".`);
     const doc = this.getDoc(id ?? this.sessions.get(connectionId ?? "")?.docId ?? this.activeDocId);
     const text = doc.text.toString();
     const presence = this.presence(doc);
+    const people = presence.filter((peer) => !peer.agent && (!connectionId || peer.connectionId === connectionId));
     return {
       ...this.summary(doc), text, numberedText: numberedLines(text.split("\n")), documents: this.catalog(), presence,
-      selection: this.humanCursor(presence, connectionId) ?? null,
+      selection: people.at(-1) ?? null,
     };
   }
 
-  private humanCursor(presence: DocPresence[], connectionId?: string): DocPresence | undefined {
-    return [...presence].reverse().find((peer) => peer.actor !== "agent" && (!connectionId || peer.connectionId === connectionId));
-  }
-
-  applyEdit(edit: DocEdit, connectionId?: string, agentId = "agent") {
-    const targetSession = edit.operation === "replace_selection" ? edit.selectionConnectionId ?? connectionId : connectionId;
-    const doc = this.getDoc(edit.docId ?? this.sessions.get(targetSession ?? "")?.docId ?? this.activeDocId);
-    const before = doc.text.toString();
-    let start: number;
-    let end: number;
+  /** Where the edit goes. Throws the reason if what the model saw is no longer there. */
+  private locate(doc: RoomDoc, edit: DocEdit): [start: number, end: number] {
+    const text = doc.text.toString();
     switch (edit.operation) {
       case "replace_selection": {
-        const selection = this.humanCursor(this.presence(doc), targetSession);
-        if (!selection?.selectedText) throw new Error("The requested human session has no selection in this document.");
-        start = selection.selectionStart;
-        end = selection.selectionEnd;
-        break;
+        const selections = this.presence(doc).filter((peer) => !peer.agent && peer.selectedText
+          && (!edit.connectionId || peer.connectionId === edit.connectionId));
+        if (!selections.length) throw new Error(`Nobody${edit.connectionId ? " on that connection" : ""} has text selected in ${doc.id} now.`);
+        const matches = selections.filter(({ selectedText }) => selectedText === edit.expectedText);
+        if (!matches.length) {
+          throw new Error(`The selection changed. Selected now: ${selections.map(({ name, selectedText }) => `${name} ${quote(selectedText)}`).join("; ")}.`);
+        }
+        const [{ selectionStart, selectionEnd }] = matches;
+        if (matches.some((peer) => peer.selectionStart !== selectionStart)) {
+          throw new Error("That text is selected in more than one place. Pass the connectionId of the selection you mean.");
+        }
+        return [selectionStart, selectionEnd];
       }
-      case "replace_match":
-        start = before.indexOf(edit.match);
-        if (start < 0) throw new Error("The exact match was not found.");
-        if (before.indexOf(edit.match, start + 1) >= 0) throw new Error("The match is ambiguous. Supply more surrounding text.");
-        end = start + edit.match.length;
-        break;
+      case "replace_match": {
+        const start = text.indexOf(edit.match);
+        if (start < 0) throw new Error(`${doc.id} does not contain that text now.`);
+        if (text.indexOf(edit.match, start + 1) >= 0) throw new Error("The match is ambiguous. Include more of the text around it.");
+        return [start, start + edit.match.length];
+      }
       case "insert":
-        start = end = edit.offset;
-        break;
-      case "replace_range":
-        start = edit.start;
-        end = edit.end;
-        break;
+        if (edit.revision !== doc.revision) {
+          throw new Error(`${doc.id} is at revision ${doc.revision}, not ${edit.revision}, so the offset may point elsewhere. Read it again, or use replace_match.`);
+        }
+        checkRange(text.length, edit.offset, edit.offset);
+        return [edit.offset, edit.offset];
+      case "replace_range": {
+        checkRange(text.length, edit.start, edit.end);
+        const current = text.slice(edit.start, edit.end);
+        if (current !== edit.expectedText) throw new Error(`The range changed. It now holds ${quote(current)}.`);
+        return [edit.start, edit.end];
+      }
     }
+  }
 
-    checkRange(before.length, start, end);
-    const removed = before.slice(start, end);
-    if ("expectedText" in edit && edit.expectedText !== undefined && removed !== edit.expectedText) {
-      throw new Error("The selected text has changed. Read the current document before retrying.");
-    }
+  applyEdit(edit: DocEdit, actor: Actor) {
+    const doc = this.getDoc(edit.docId);
+    const [start, end] = this.locate(doc, edit);
+    const removed = doc.text.toString().slice(start, end);
     const inserted = edit.text.replace(/\r\n?/g, "\n");
-    if (removed !== inserted) {
-      doc.ydoc.transact(() => {
-        if (end > start) doc.text.delete(start, end - start);
-        if (inserted) doc.text.insert(start, inserted);
-      }, agentId);
-    }
+    if (removed === inserted) throw new Error("The document already reads like that.");
+    doc.ydoc.transact(() => {
+      if (end > start) doc.text.delete(start, end - start);
+      if (inserted) doc.text.insert(start, inserted);
+    });
+    const text = doc.text.toString();
     const newEnd = start + inserted.length;
-    this.setAgentCursor(doc, agentId, start, newEnd);
+    const where = `line ${lineAt(text, start).line} of ${doc.id}`;
+    this.changes.add(actor, !removed ? `inserted ${quote(inserted)} at ${where}`
+      : !inserted ? `deleted ${quote(removed)} at ${where}`
+        : `replaced ${quote(removed)} with ${quote(inserted)} at ${where}`);
+    this.setAgentCursor(doc, actor.caller, start, newEnd);
     this.publishPresence(doc);
-    return { ...this.summary(doc), diff: { start, end, removed, inserted }, snippet: contextAt(doc.text.toString(), start, newEnd) };
+    return { ...this.summary(doc), diff: { start, end, removed, inserted }, snippet: contextAt(text, start, newEnd) };
   }
 }

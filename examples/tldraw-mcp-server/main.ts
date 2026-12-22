@@ -1,6 +1,7 @@
 import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
-import { createServer, registry, SERVER_NAME } from "./server.js";
+import { createCanvasServer, SERVER_NAME } from "./server.js";
 
+const { registry, createServer } = createCanvasServer();
 await startRealtimeMcpServer({
   name: SERVER_NAME,
   port: Number(process.env.PORT ?? 3107),
