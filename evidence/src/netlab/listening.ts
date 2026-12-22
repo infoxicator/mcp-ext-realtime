@@ -57,7 +57,7 @@ function serve(job: Job): ServerTask {
         let stop = () => {};
         stats = link.stats;
         link.onTrack((track) => {
-          stop = rtcEar(track, (samples, rate) => { if (recogniser.push(samples, rate)) link.send({ word: recogniser.words.at(-1) }); });
+          stop = rtcEar(track, (samples, rate) => { if (recogniser.push(samples, rate)) link.send({ word: recogniser.words.at(-1), recognisedAt: clock() }); });
         });
         return { close: () => stop() };
       },
@@ -100,6 +100,8 @@ const host: HostTask = async (job, url) => {
   const hear = (from: number, fresh: number[]) => {
     fresh.forEach((word, index) => { if (from + index === heard.length) heard.push({ word, at: clock() }); });
   };
+  /** Realtime only: how long the word spent on its way back. The rest of the delay is the user's audio. */
+  const replyTook: number[] = [];
   const rtt = job.condition.rttMs;
   const connecting = clock();
   let connectedAt = Infinity;
@@ -113,7 +115,7 @@ const host: HostTask = async (job, url) => {
       const at = (index - LEAD_MS / 10) * 160;
       return at >= 0 && at < pcm.length ? pcm.subarray(at, at + 160) : undefined;
     });
-    const link = await openRealtime(url, "audio", { tracks: [voice.track], onMessage: ({ word }) => heard.push({ word, at: clock() }) });
+    const link = await openRealtime(url, "audio", { tracks: [voice.track], onMessage: ({ word, recognisedAt }) => { heard.push({ word, at: clock() }); replyTook.push(clock() - recognisedAt); } });
     connectedAt = clock();
     stop = async () => { extra = { reconnects: link.reconnects() }; await link.close(); };
   } else {
@@ -194,7 +196,7 @@ const host: HostTask = async (job, url) => {
   await until(job.endAt);
   await stop();
   const { delays, missing, wrong } = align(words, heard, job.startAt);
-  return { connectMs: connectedAt - connecting, ...extra, words: words.length, delays, delayMs: spread(delays), wordsLostPercent: 100 * missing / words.length, wrongWords: wrong };
+  return { connectMs: connectedAt - connecting, ...extra, words: words.length, delays, delayMs: spread(delays), replyTook, wordsLostPercent: 100 * missing / words.length, wrongWords: wrong };
 };
 
 export const listening: TaskDefinition = { arms: ["tool-250ms", "tool-adaptive", "websocket", "realtime"], seconds: SECONDS + 3, register, serve, host };

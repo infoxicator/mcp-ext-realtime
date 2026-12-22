@@ -23,6 +23,7 @@ export function summariseNetwork(rows: Row[]): Row[] {
       ...(good.some((row) => row.recoveredAfterMs !== undefined) && { recoveredAfterPerRunMs: good.map((row) => row.recoveredAfterMs), worstBehindPerRunMs: good.map((row) => row.worstBehindMs) }),
       ...(good.some((row) => row.longestFreezeMs !== undefined) && { longestFreezePerRunMs: good.map((row) => row.longestFreezeMs) }),
       ...(good.some((row) => row.server?.concealed?.concealedMs !== undefined) && { concealedMsPerRun: good.map((row) => row.server.concealed.concealedMs) }),
+      ...(good.some((row) => row.replyTook?.length) && { replyTookMs: spread(good.flatMap((row) => row.replyTook)) }),
       ...(good.some((row) => row.udpRttMs) && { udpRttMs: good[0]!.udpRttMs }),
       average: Object.fromEntries(keys.map((key) => [key, average(key)])),
       timerLatenessP99Ms: Math.max(0, ...numbers(good, (row) => Math.max(row.eventLoop?.p99Ms ?? 0, row.server?.eventLoop?.p99Ms ?? 0))),
@@ -51,8 +52,8 @@ const sections: Record<string, { title: string; note: string; table: (rows: Row[
   },
   listening: {
     title: "6. Listening on a poor network", note: "Delay is from the end of a spoken word to the host holding it: median / 95th / worst, in ms. Concealed sound was lost or late, so the receiver made something up.",
-    table: (rows) => table(["Condition", "Option", "Delay", "Median per run", "Words lost", "Wrong words per run", "Concealed ms per run", "Host sent kbit/s", "Connect ms"],
-      rows.map((row) => [row.condition, row.arm + failed(row), three(row.delayMs), list(row.p50PerRunMs), `${n(row.average.wordsLostPercent, 1)}%`, n(row.average.wrongWords, 1), row.concealedMsPerRun ? list(row.concealedMsPerRun) : "0", n(row.average.upKbit), n(row.average.connectMs)])),
+    table: (rows) => table(["Condition", "Option", "Delay", "Of which the reply on its way back", "Median per run", "Words lost", "Wrong words per run", "Concealed ms per run", "Host sent kbit/s", "Connect ms"],
+      rows.map((row) => [row.condition, row.arm + failed(row), three(row.delayMs), row.replyTookMs ? three(row.replyTookMs) : "", list(row.p50PerRunMs), `${n(row.average.wordsLostPercent, 1)}%`, n(row.average.wrongWords, 1), row.concealedMsPerRun ? list(row.concealedMsPerRun) : "0", n(row.average.upKbit), n(row.average.connectMs)])),
   },
   conversation: {
     title: "7. Spoken conversation", note: "First sound is from the end of the user's sentence, and includes the 300 ms of quiet that ends a turn. Stop is from the start of an interruption to the last sound of the old reply, and includes the 60 ms of speech that counts as one. Median / 95th / worst, in ms.",
