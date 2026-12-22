@@ -30,6 +30,20 @@ const results = fileURLToPath(new URL("../results/", import.meta.url));
 mkdirSync(results, { recursive: true });
 const git = (...command: string[]) => execFileSync("git", command, { encoding: "utf8", cwd: results }).trim();
 
+/** How busy the whole machine was between two readings, this test included. */
+function watchLoad() {
+  const read = () => os.cpus().reduce((sum, { times }) => ({
+    idle: sum.idle + times.idle, all: sum.all + times.user + times.nice + times.sys + times.idle + times.irq,
+  }), { idle: 0, all: 0 });
+  const before = read();
+  const loadBefore = os.loadavg()[0]!;
+  return () => {
+    const after = read();
+    const busy = 100 * (1 - (after.idle - before.idle) / (after.all - before.all));
+    return { cpuBusyPercent: Math.round(busy), loadAverageBefore: loadBefore, loadAverageAfter: os.loadavg()[0]!, cores: os.cpus().length };
+  };
+}
+
 // One task and one repeat at a time, so that timing tests never compete with each other.
 for (const name of chosen as Array<keyof typeof tasks>) {
   const task = tasks[name];
@@ -37,7 +51,9 @@ for (const name of chosen as Array<keyof typeof tasks>) {
   const runs = [];
   for (let seed = 1; seed <= count; seed += 1) {
     const started = Date.now();
-    runs.push(await task.run(seed));
+    const load = watchLoad();
+    const run = await task.run(seed);
+    runs.push({ load: load(), ...run });
     console.log(`${name}: run ${seed} of ${count} finished in ${Math.round((Date.now() - started) / 1000)} s`);
   }
   const report = {

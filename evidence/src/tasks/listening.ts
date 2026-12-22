@@ -52,6 +52,9 @@ export class Recogniser {
   private votes: number[] = [];
   private quiet = 0;
 
+  /** Frees the decoder. It lives in WebAssembly memory, which is not collected. */
+  close(): void { this.opus.delete(); }
+
   push(packet: Buffer): void {
     const pcm = this.opus.decode(packet);
     const samples = Array.from({ length: FRAME }, (_, index) => pcm.readInt16LE(index * 2));
@@ -111,6 +114,7 @@ export async function runListening(seed: number) {
     }, async ({ audio: data }) => {
       const recogniser = new Recogniser();
       for (const packet of unpack(Buffer.from(data, "base64"))) recogniser.push(packet);
+      recogniser.close();
       return { content: [{ type: "text", text: say(recogniser.words) }] };
     });
     server.registerTool("transcribe_chunk", {
@@ -132,8 +136,10 @@ export async function runListening(seed: number) {
     });
   } });
 
+  const live: Recogniser[] = [];
   const listen = (send: (text: string) => void) => {
     const recogniser = new Recogniser();
+    live.push(recogniser);
     let known = 0;
     return (packet: Buffer) => {
       recogniser.push(packet);
@@ -238,6 +244,7 @@ export async function runListening(seed: number) {
   }));
   await Promise.all(arms.map((arm) => arm.close()));
   await Promise.all([baseline.close(), realtime.close()]);
+  for (const recogniser of [...live, ...[...streams.values()].map((stream) => stream.recogniser)]) recogniser.close();
   return { seed, speechSeconds: speechMs / 1000, words: words.length, eventLoop: loop, arms: rows };
 }
 

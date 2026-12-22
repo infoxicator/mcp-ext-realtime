@@ -20,6 +20,7 @@ test("the recogniser hears every word, however the packets were uploaded", () =>
         for (const packet of unpack(pack(packets.slice(start, start + size)))) recogniser.push(packet);
       }
       assert.deepEqual(recogniser.words, words.map(({ word }) => word));
+      recogniser.close();
     }
   }
 });
