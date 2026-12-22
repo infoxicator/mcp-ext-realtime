@@ -1,0 +1,11 @@
+{
+  "voice": "Moira",
+  "pitch": 440,
+  "lines": [
+    {
+      "when": "keep that setting",
+      "from": "agent",
+      "say": "That fits what customers say. The first complaint came at three minutes past two, and only card payments fail."
+    }
+  ]
+}

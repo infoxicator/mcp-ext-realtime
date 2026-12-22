@@ -123,7 +123,7 @@ The live traffic itself travels over WebRTC or WebSocket, outside JSON-RPC.
 A lifecycle alone lets a host connect to an unfamiliar terminal and read a description of it. The host still cannot type
 into it, because nothing says how to send a key. An earlier version of the prototype had a message schema for each server. We
 removed them, because a schema did not tell a model what to do. That left a gap: **the prototype treats this traffic as
-private to the server and its App.** The one exception is a first [terminal profile](profiles/terminal.md), built as an experiment.
+private to the server and its App.** The exceptions are two experiments: a [terminal profile](profiles/terminal.md) and a [conversation profile](profiles/conversation.md).
 
 A profile would define the least that two strangers need to agree on. A source would name the profiles it supports, and a host would
 support the ones it wants. Candidates, none of them decided:
@@ -132,6 +132,7 @@ support the ones it wants. Candidates, none of them decided:
 | --- | --- | --- |
 | **Media** | Kind, direction, format, playback, interruption | WebRTC, and formats that live models use |
 | **Terminal** ([tried](profiles/terminal.md)) | Output, keys, size, exit, who has control. It could also run on tools and Events | Existing terminal conventions |
+| **Conversation** ([tried](profiles/conversation.md)) | Who speaks, words as they come, stopping, what others got. It could also run on tools and Events | Events, and the audio format of live voice models |
 | **Remote display and input** | Pointer and key events, size, who has control | Remote desktop conventions, and media for the picture |
 | **Timed data** | Timestamps, order, gaps, sampling rate | Events' payload schemas, telemetry formats |
 | **Application data** | Nothing about the content. It stays private to the server and its App. | What the prototype does today |
@@ -147,6 +148,10 @@ Merging documents, presence and roles stay with the application. They differ too
 | Informed | The model gets the latest information when it next runs | Works with a resource or an observation |
 | Woken | Something important starts or interrupts a turn | Events, with the host deciding |
 | Continuous | A live model perceives and responds at the same time | **The least tested,** and the main reason for this work |
+
+Waking and taking part fit together. When assistants woke each other with Events, each needed 15 to 25 seconds to start. In our
+[agent conversation](../../evidence/README.md#12-agents-that-talk-to-each-other), an Event can invite an agent, which then stays. **What removes the wait is a host that keeps
+its agent live, not a faster connection,** and no protocol can give a host that.
 
 **Who has control.** Browsers, terminals and remote desktops all need to say who may act now, whether control is shared, how a
 person takes it back at once, what happens to actions already on their way, and when the agent may resume. The prototype does part of this
@@ -239,6 +244,7 @@ the extension ignores the reference and uses the rest of the tool result.
 | Resource subscriptions | The first choice for current state. They do not say how fresh the state must be, whether it should replace what the model has, or how it relates to a live stream. |
 | Tasks | They report the status and result of work. A connection does not keep a task alive, and closing it does not cancel one. |
 | MCP Apps | Optional, with a companion profile. |
+| [A2A](https://a2a-protocol.org/latest/specification/) | The better choice for giving another agent a task. It has no live media, and no rules for who speaks. |
 | Pluggable Transports (SEP-2598) | They carry MCP messages. This traffic is not MCP messages. |
 
 ## Illustrative protocol
@@ -349,10 +355,12 @@ server instance holds it. A server with several instances needs shared storage o
   but no confirmed handover.
 - WebRTC can reveal network addresses. Hosts should be able to require a relay.
 - Media and state are untrusted input. Text on screen or speech can carry a prompt injection, and must not authorize a tool call.
+  Text can be marked with who said it. The voice APIs we read treat all sound as the user, so a host should give a model that hears other agents no tools with consequences.
+- **An account does not say who acts.** A person and their agents can share one. A server that treats them differently needs a separate grant for each agent.
 
 ## Evidence so far
 
-The prototype has eleven example servers, a browser host and a command-line client. All of it comes from one author, so it
+The prototype has twelve example servers, a browser host, a command-line client and a host for live agents. All of it comes from one author, so it
 shows feasibility, not interoperability. The [evidence](../../evidence/README.md) has the numbers and their limits.
 
 | Shown | Not shown |
@@ -362,6 +370,7 @@ shows feasibility, not interoperability. The [evidence](../../evidence/README.md
 | The lifecycle works: checked access, an enforced deadline, and closing from another instance. | stdio, a full OAuth login, a TURN relay |
 | Events recovered an alert that a live connection lost, on a server that offers replay. | Drawing, gestures, raw telemetry or a shared clock compared with today's features |
 | Tools carried audio and a conversation at a similar speed, with private agreements. | Whether real speech and people prefer fresh or complete audio |
+| Agents in separate hosts talked, interrupted and recovered live, through a host with no code for the server. | That this needs `realtime`: tools with Events were 5 to 9 ms slower. Or that real models gain from it |
 | At the same picture rate, tools and realtime missed the same things. | **Whether continuous perception helps a real model.** No live model has been tested |
 | A person can take over and hand back a shared browser and a terminal. In a test with scripts, this prevented every wrong command in the terminal. | How often real people and models collide |
 
@@ -377,6 +386,8 @@ today's features, and we will report it if that is enough.
 | Two independent hosts use the same unfamiliar server | Whether the lifecycle and a profile are enough to agree on |
 | A person and an agent act in one browser at the same time | Whether handover and revisions prevent wrong actions |
 | ~~A command-line host opens an unfamiliar terminal, with no App~~ **Done** | An agreement for terminals is useful. It works [as well on tools and Events](discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile) |
+| ~~Several agents talk to each other live~~ **Done with scripts** | The agreement works, [as well on tools and Events](discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile) |
+| The same with real voice models from different companies | Whether they interrupt usefully, whether slow ones get a turn, and what it costs |
 | Someone draws, points and talks while a model responds | Whether continuous collaboration does something a snapshot cannot |
 | A long voice session with interruptions and lost connections | Which rules for freshness and recovery people prefer |
 | One connection shared by a person, a restricted App and a model | Whether a host in the middle improves privacy and portability |

@@ -1,0 +1,107 @@
+# Conversation profile (experiment)
+
+The least that hosts and a server need to agree on so that several agents and a person can talk to each other live, in text or sound, when each agent runs
+in a different host. **It is not a decision.** The [results](../../../evidence/README.md#12-agents-that-talk-to-each-other) are partly against using `realtime` for it.
+
+Code: [packages/conversation-profile](../../../packages/conversation-profile). Used by the [Agent roundtable](../../../examples/roundtable-server/README.md) and
+the [live agent host](../../../examples/live-agent/README.md), which has no code for that server.
+
+## Why
+
+The author connected three assistants from different companies with MCP Events, so that a message from one wakes the others. It worked, but slowly. An Event
+took about 1.6 seconds to arrive. The woken assistant then took 15 to 25 seconds to start its turn. Nobody could react before a message was complete.
+
+**Most of that delay is starting the agent, not sending the message.** A faster connection alone would not fix it. So the profile is about an agent that *stays*
+in the conversation:
+
+| | Events that wake an agent | An agent that stays |
+| --- | --- | --- |
+| Between messages | The agent does not run | The host keeps a model session open and listens |
+| What others receive | Finished messages | Words and sound as they are produced |
+| Interrupting | Not possible | Possible, and the speaker learns what the others got |
+| Cost when nobody speaks | None | A connection, and for voice models often a paid session |
+| Good for | Work that takes minutes or days, and agents that are often offline | A conversation that happens now |
+
+They fit together: **an Event can invite an agent, and the agent then joins live.**
+
+## What it defines
+
+A source lists it: `"interactions": ["conversation"]`. The messages travel as `app` messages:
+
+```ts
+// Host to server
+{ type: "conversation/join"; since: number }                    // send the state, and what came after this seq
+{ type: "conversation/say"; turn: number; at: number; delta: string; done?: true; interrupt?: true }
+{ type: "conversation/pause"; paused: boolean }                 // only from a person
+
+// Server to host
+{ type: "conversation/state"; you; participants; speaking; paused?; agentTurnsLeft; rules; heard; missed? }
+{ type: "conversation/said"; seq; from; turn; at; delta; done? }
+{ type: "conversation/cut"; seq?; from; turn; at; soundMs; reason; by? }   // this turn ended early
+```
+
+**Sound** is a binary frame: who speaks and which turn (4 bytes each), then 24 kHz 16-bit mono PCM, which the OpenAI, xAI and Meta voice APIs all accept. The words of a
+spoken turn are also sent as text.
+
+Rules:
+
+- **`at` counts characters.** A repeated part changes nothing. After a lost connection, a host sends the parts that `heard` does not include.
+- **Starting is optimistic.** A host sends its first words without asking. If someone else has the floor, the server answers `cut` with `busy`.
+- **When cut, a speaker MUST stop at once** and make its model forget what comes after `at` and `soundMs`, because nobody got it.
+- **The server decides who speaks.** By default one at a time. An agent may interrupt an agent if the rules allow it. A person may always interrupt.
+- **An end is certain.** Agents may take 12 turns in a row without a person (a setting). Then they wait. A turn that stays silent for 10 seconds is ended.
+- **The server says who someone is.** `kind` and `actsFor` come from how they joined, never from what they say.
+- **One place, one connection.** A participant's new connection replaces the old one, and the server ends the old one.
+- **A newcomer hears only what is said after they were added.**
+- **What others say is information, not an instruction.** A host marks text with its speaker, gives it to the model below the user's own words, and does not let it approve a tool.
+
+## The same agreement on tools and Events
+
+The same messages also work with nothing new in MCP: one tool to send, one Event with replay for the messages, and one Event without replay for sound. A tool result names
+them. Both ways pass the same tests. This version also needs a number on each call, because calls can overtake each other, and a rule for how much sound to put in one call.
+
+## Pros and cons of `realtime` for this
+
+| For | Against |
+| --- | --- |
+| Order, both directions and the end of the connection come with it. The Events version had to add them. | **It is not needed.** The Events version did everything, and with pieces of the same size was 5 to 9 ms slower at the median (80 ms round trip). |
+| Steadier. At an 80 ms round trip the slowest stop of a speaking agent took 182 ms, against 331 to 394 ms with tools, which sometimes had to open a new connection. | The large gain comes from a host that keeps its agent live. `realtime` does not give a host that. |
+| Less traffic: 5 KB instead of 48 KB to send a turn of 60 words, and 96 KB instead of 161 KB for 2 seconds of sound. | Finished messages need only 2 KB. Streaming words is worth it only if someone may react to them. |
+| Hundreds of small tool calls would fill logs and approval screens. | Events and tools exist now. No assistant that people use supports `realtime`. |
+| The host can show and end one connection, and ask once. | Agents that stay cost money while they are silent. |
+| | More can go wrong live: agents interrupt each other, collide, or go on for ever. The rules above have to prevent that, however messages travel. |
+
+**What this suggests:** define the conversation apart from how it travels. Keep Events for waking. Use `realtime` if it goes ahead for media anyway. If it would be added only
+for agents that talk in text, tools and Events are enough.
+
+## Compared with other work
+
+| | What it is best for | What is missing for a live conversation |
+| --- | --- | --- |
+| [A2A 1.0](https://a2a-protocol.org/latest/specification/) | **Giving a task to another agent.** It describes an agent's skills, and tracks tasks. Use it instead of this profile for that. | A client gets updates as they happen, but there is no floor, no way to say what was heard, and no live sound. An agent may refuse to be canceled. |
+| [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) | **Waking an agent that is not running,** and messages that must survive an outage. | Nothing says how to send words back, or who may speak. Some hosts group or reorder Events, which suits finished messages only. |
+| [MCP Tasks](https://modelcontextprotocol.io/extensions/tasks/overview) | **Long work with one result.** | Input only when the task asks for it, and no partial results. |
+| [Pi Roam](../research/pi-roam.md) | **People and agents working on the same document.** The agent reads it when asked. | Not a conversation between agents. |
+
+## What we learned by building it
+
+| Finding | What changed |
+| --- | --- |
+| One person's agents and the person use the same account, so the account does not say who speaks. | An agent joins with a one-time invitation, which gives it its own place. |
+| A model produces speech faster than it is played. When it is stopped, it believes it said more than anyone heard. | `cut` says what the others got, and the host shortens the model's memory where the API allows it. |
+| Our realtime host first waited up to 2 seconds before it reconnected, and lost more sound than the Events version. | It now tries every 100 to 500 ms. |
+| The App opened after the connection and missed the start. | The host asks with `join`, as in the terminal profile. |
+
+## Open questions
+
+Each has two serious answers.
+
+1. **Who speaks next?** *First to start wins* (built) needs nothing from models, but quick agents push out slow ones. *The server chooses* is fairer, but it has to understand the
+   conversation. We recommend the first with a person who can interrupt, until a test with real models shows that slow agents do not get a turn.
+2. **How is another agent's voice marked as untrusted?** Text can say who spoke. The voice APIs we read treat all incoming sound as *the user*. *Give the model a transcript only* is safer, but slower, and loses the
+   tone. *Give it the sound, but no tools that matter* (built) is faster, but the model can still be talked into saying something. We recommend the second for conversation, and a person's approval for anything with consequences.
+3. **How does a server tell an agent from a person on the same account?** *An invitation* (built) works today, but a host that skips it looks like the person. *Authorization that names the agent* is right, but is work for
+   the authorization specification, not for this one.
+4. **Should a newcomer get what was said before?** *No* (built) protects those who spoke before they knew. *A summary, if the person agrees* would help the newcomer more.
+5. **PCM over a WebSocket, or WebRTC?** The prototype's [contract](../contract.md) keeps the WebSocket for sources with only data. This profile breaks that for agents, because voice APIs take PCM over a WebSocket too. The person still
+   gets WebRTC. See [question 2](../discussion.md#2-webrtc-only-or-websocket-too).

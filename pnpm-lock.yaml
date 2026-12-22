@@ -20,6 +20,9 @@ importers:
 
   evidence:
     dependencies:
+      '@mcp-realtime/conversation-profile':
+        specifier: workspace:*
+        version: link:../packages/conversation-profile
       '@mcp-realtime/ext-realtime':
         specifier: workspace:*
         version: link:../packages/ext-realtime
@@ -240,6 +243,37 @@ importers:
       werift:
         specifier: ^0.22.0
         version: 0.22.9(supports-color@8.1.1)
+      ws:
+        specifier: ^8.18.3
+        version: 8.23.4
+      zod:
+        specifier: ^4.2.0
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.8
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
+      tsx:
+        specifier: ^4.20.3
+        version: 4.23.16
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  examples/live-agent:
+    dependencies:
+      '@mcp-realtime/conversation-profile':
+        specifier: workspace:*
+        version: link:../../packages/conversation-profile
+      '@mcp-realtime/ext-realtime':
+        specifier: workspace:*
+        version: link:../../packages/ext-realtime
+      '@modelcontextprotocol/client':
+        specifier: ^2.6.0
+        version: 2.6.0
       ws:
         specifier: ^8.18.3
         version: 8.23.4
@@ -559,6 +593,82 @@ importers:
         specifier: ^8.18.3
         version: 8.23.4
 
+  examples/roundtable-server:
+    dependencies:
+      '@mcp-realtime/conversation-profile':
+        specifier: workspace:*
+        version: link:../../packages/conversation-profile
+      '@mcp-realtime/demo-state':
+        specifier: workspace:*
+        version: link:../../packages/demo-state
+      '@mcp-realtime/ext-realtime':
+        specifier: workspace:*
+        version: link:../../packages/ext-realtime
+      '@modelcontextprotocol/ext-apps':
+        specifier: ^2.2.0
+        version: 2.2.0(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
+      '@modelcontextprotocol/server':
+        specifier: ^2.6.0
+        version: 2.6.0
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@19.3.1)
+      opusscript:
+        specifier: ^0.1.1
+        version: 0.1.1
+      react:
+        specifier: ^19.2.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(react@19.3.1)
+      werift:
+        specifier: ^0.22.0
+        version: 0.22.9(supports-color@8.1.1)
+      zod:
+        specifier: ^4.2.0
+        version: 4.6.7
+    devDependencies:
+      '@mcp-realtime/live-agent':
+        specifier: workspace:*
+        version: link:../live-agent
+      '@modelcontextprotocol/client':
+        specifier: ^2.6.0
+        version: 2.6.0
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.8
+      '@types/react':
+        specifier: ^19.2.2
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.2.2
+        version: 19.3.0(@types/react@19.3.4)
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
+      '@vitejs/plugin-react':
+        specifier: ^4.3.4
+        version: 4.7.0(supports-color@8.1.1)(vite@6.4.6(@types/node@22.20.8)(tsx@4.23.16))
+      concurrently:
+        specifier: ^9.2.1
+        version: 9.2.5
+      tsx:
+        specifier: ^4.20.3
+        version: 4.23.16
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^6.0.0
+        version: 6.4.6(@types/node@22.20.8)(tsx@4.23.16)
+      vite-plugin-singlefile:
+        specifier: ^2.3.0
+        version: 2.3.4(rollup@4.71.1)(vite@6.4.6(@types/node@22.20.8)(tsx@4.23.16))
+      ws:
+        specifier: ^8.18.3
+        version: 8.23.4
+
   examples/security-cam-server:
     dependencies:
       '@mcp-realtime/ext-realtime':
@@ -784,6 +894,40 @@ importers:
       vite-plugin-singlefile:
         specifier: ^2.3.0
         version: 2.3.4(rollup@4.71.1)(vite@6.4.6(@types/node@22.20.8)(tsx@4.23.16))
+
+  packages/conversation-profile:
+    dependencies:
+      '@mcp-realtime/ext-realtime':
+        specifier: workspace:*
+        version: link:../ext-realtime
+      zod:
+        specifier: ^4.2.0
+        version: 4.6.7
+    devDependencies:
+      '@mcp-realtime/demo-state':
+        specifier: workspace:*
+        version: link:../demo-state
+      '@modelcontextprotocol/client':
+        specifier: ^2.6.0
+        version: 2.6.0
+      '@modelcontextprotocol/server':
+        specifier: ^2.6.0
+        version: 2.6.0
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.8
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
+      tsx:
+        specifier: ^4.20.3
+        version: 4.23.16
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      ws:
+        specifier: ^8.18.3
+        version: 8.23.4
 
   packages/demo-state:
     dependencies:

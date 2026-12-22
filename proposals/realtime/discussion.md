@@ -12,7 +12,7 @@ Questions 7, 9, 10 and 11 shape the work. The others are about how to build it.
 | --- | --- | --- | --- |
 | **9** | Should MCP define a common way to hand over control? | Announce changes of control in a common way, and leave the rules to servers | Low to medium. Built for a terminal |
 | **10** | How should a host relate media, state and actions in time? | Try revisions and timestamps, with conditions on actions | Low, partly built |
-| **11** | Which interactions, beyond media, deserve a shared profile? | A terminal, but not yet on what it should be built | Medium that it helps. Low on `realtime` or Events |
+| **11** | Which interactions, beyond media, deserve a shared profile? | A terminal and a conversation, but not yet on what they should be built | Medium that they help. Low on `realtime` or Events |
 | **7** | Where does this work belong? | Start in Transports, with others involved | Low |
 | 1 | How should a model follow the current state? | A subscribed resource | Medium |
 | 2 | WebRTC only, or WebSocket too? | Both as profiles. Nobody has to support both | Low |
@@ -75,7 +75,8 @@ does not by itself ([question 10](#10-how-should-a-host-relate-media-state-and-a
 In a 2-second outage WebRTC lost 6% of the words, and WebSocket lost none.
 
 **What we have not measured.** Browsers, relays, proxies, loss in bursts, real speech, or a WebRTC setup tuned for low delay.
-The prototype's own contract allows WebSocket only for sources with no media, so the audio results come from test code.
+The prototype's own contract allows WebSocket only for sources with no media, so the audio results come from test code. The [conversation profile](profiles/conversation.md)
+also breaks this rule: agents send PCM over a WebSocket, because the voice APIs of OpenAI, xAI and Meta take exactly that, and a host without a browser then needs no WebRTC.
 
 Delay is not the only question. After an outage, the WebSocket and the best tool delivered everything, up to 5.5 seconds late. WebRTC dropped
 what was lost and was live again at once. A transcript wants the first. A conversation may want the second. **A media profile
@@ -230,6 +231,7 @@ Without a profile, a host can open an unfamiliar source and read a description o
 | Candidate | Why it might deserve one | Why it might not |
 | --- | --- | --- |
 | **Terminal** | Its parts are well known: output, keys, size, interrupt, exit. A command-line host could use any server's terminal with no App. | An App with its own connection works where Apps are supported. SSH exists. |
+| **Conversation** between agents and people | Agents in different hosts can answer and stop each other before a message is complete. | Only useful if hosts keep agents live. Finished messages by Events are enough for most work. |
 | **Remote display and input** | Browsers, desktops and hardware consoles need the same pointer, keys and control. | The person can use an App. |
 | **Timed data** | Waveforms, pointer paths and clocks lose their meaning as "latest state". | Events might carry it. A model may only need a summary made by the server. |
 | **Shared editing and drawing** | Models could follow and join in as it happens. | Every app merges changes differently. Pi Roam's agent reads on demand. |
@@ -252,6 +254,16 @@ other designs an equally exact agreement and [compared them](../../evidence/READ
 what is specified today it cannot, in any design. With an agreement it can, and the two differ by about 1 ms for each key. So the test supports the *agreement*
 and does not show that it needs `realtime`.
 
-**Recommendation:** define what a terminal is, apart from how it travels. Prefer A if `realtime` goes ahead for media anyway, because less has to be invented. **Choose B** if
-`realtime` would be added mainly for terminals. We are not sure, and would like the group's view. Leave merging, presence and roles to applications. Next, try
-an interaction where the timing of each sample matters, such as drawing while speaking, because a terminal did not separate A from B.
+**A second test gave the same answer.** We built a [conversation profile](profiles/conversation.md) for agents that talk to each other in text and sound, on `realtime` and on tools with Events, and
+[compared them](../../evidence/README.md#12-agents-that-talk-to-each-other). Both did everything. At an 80 ms round trip:
+
+| | **`realtime`** | **Tools and Events** |
+| --- | --- | --- |
+| Stop an agent that says something wrong | 165 ms, at most 167 | 173 ms, at most 332 |
+| Send a turn of 60 words | 5 KB | 48 KB, in 61 requests |
+| New things to agree on | `realtime`, six messages, a sound frame | The same messages, a tool, two Events, numbered calls, and how much sound goes in one |
+| Exists today | No | Yes, but Events are new, and hosts do not keep agents live |
+
+**Recommendation:** define what a terminal or a conversation is, apart from how it travels. Prefer A if `realtime` goes ahead for media anyway, because less has to be invented. **Choose B** if
+`realtime` would be added mainly for terminals or for agents that talk in text. We are not sure, and would like the group's view. Leave merging, presence and roles to applications. Next, try
+an interaction where the timing of each sample matters, such as drawing while speaking, because neither the terminal nor the conversation separated A from B. Also try the conversation with real voice models.

@@ -20,12 +20,14 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 ├── packages/
 │   ├── ext-realtime/            # Experimental `io.modelcontextprotocol/realtime` SDK (server, client, app-bridge, react)
 │   ├── terminal-profile/        # Experiment: a terminal that any host can use, over realtime
+│   ├── conversation-profile/    # Experiment: agents and people that talk to each other live, over realtime or tools and Events
 │   ├── video-feed/              # Shared by the three public video servers
 │   └── testing/                 # A host without a UI, for the media servers' tests
 ├── examples/
 │   ├── run-all.ts               # One-command dev runner for realtime-host + all implemented demo servers
 │   ├── realtime-host/           # Dual-origin Host Playground (:8080 host + :8081 connect-src 'none' sandbox)
 │   ├── headless-cli/            # The same host without a UI, for any realtime server
+│   ├── live-agent/              # A host that keeps an agent in a live conversation on any server
 │   ├── security-cam-server/     # Demo 1 (:3101, WebRTC) — a camera that a person and a model both aim
 │   ├── collab-canvas-server/    # Demo 2 (:3102, WebSocket) — Live whiteboard for people and models
 │   ├── live-ops-server/         # Demo 3 (:3103, WebSocket) — Live PTY, telemetry and allowlisted jobs
@@ -34,6 +36,7 @@ Modeled on [`modelcontextprotocol/ext-apps`](https://github.com/modelcontextprot
 │   ├── watering-hole-server/    # Wildlife cameras, one live, two recorded (:3106, WebRTC)
 │   ├── browser-kvm-server/      # Main example (:3108, WebRTC) — a browser that a person and a model share
 │   ├── live-audio-server/       # Live audio (:3111, WebRTC) — a motor to listen to, and the user's microphone
+│   ├── roundtable-server/       # Agent roundtable (:3112, WebSocket + WebRTC) — agents from different hosts talk to each other and a person
 │   ├── disco-synth-server/      # Disco Studio (:3109, WebSocket) — Voice-driven synth jam on a server-owned musical clock
 │   └── live-doc-server/         # Live document and code co-editor (:3110, WebSocket)
 └── docs/
@@ -50,6 +53,11 @@ The extension is described in [proposals/realtime/proposal.md](proposals/realtim
 - [Questions for the working group](proposals/realtime/discussion.md): the open choices, with the case for and against each.
 - [Evidence](evidence/README.md): each task done with today's MCP features and with realtime, measured on good and poor networks.
 - [Decisions](proposals/realtime/decisions.md) and [prototype changes](proposals/realtime/prototype-changes.md): what was removed or changed, and why.
+
+### Agents that talk to each other
+
+The [agent roundtable](examples/roundtable-server/README.md) puts several agents from separate hosts in one live conversation with a person. It compares Events that wake an agent, tools with Events, and realtime.
+It needs no keys. The [live agent](examples/live-agent/README.md) host brings your own agent.
 
 ### What a model gets from the data servers
 

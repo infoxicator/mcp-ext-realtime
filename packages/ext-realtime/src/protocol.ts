@@ -237,4 +237,10 @@ export const DEFAULT_DEMO_SERVERS = [
     port: 3111,
     url: "http://localhost:3111/mcp",
   },
+  {
+    id: "roundtable-server",
+    title: "Agent Roundtable (WebRTC + WebSocket)",
+    port: 3112,
+    url: "http://localhost:3112/mcp",
+  },
 ] as const;

@@ -92,6 +92,13 @@ const DEMO_TARGETS: DemoTarget[] = [
     url: "http://localhost:3111/mcp",
     filter: "@mcp-realtime/live-audio-server",
   },
+  {
+    name: "roundtable-server",
+    dir: path.join(__dirname, "roundtable-server"),
+    port: 3112,
+    url: "http://localhost:3112/mcp",
+    filter: "@mcp-realtime/roundtable-server",
+  },
 ];
 
 function isImplemented(target: DemoTarget): boolean {

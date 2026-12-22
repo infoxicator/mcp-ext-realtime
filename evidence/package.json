@@ -13,9 +13,11 @@
     "network": "tsx src/netlab/run.ts",
     "typecheck": "tsc --noEmit",
     "terminal": "tsx src/terminal/run.ts",
-    "terminal-control": "tsx src/terminal/control.ts"
+    "terminal-control": "tsx src/terminal/control.ts",
+    "agents": "tsx src/agents/run.ts"
   },
   "dependencies": {
+    "@mcp-realtime/conversation-profile": "workspace:*",
     "@mcp-realtime/ext-realtime": "workspace:*",
     "@mcp-realtime/terminal-profile": "workspace:*",
     "@modelcontextprotocol/client": "^2.6.0",

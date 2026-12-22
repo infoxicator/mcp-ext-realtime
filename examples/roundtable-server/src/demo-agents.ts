@@ -1,0 +1,48 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { DEMO_AGENTS, type DemoSetup } from "./room-protocol.js";
+
+/** The official live voice services, and where each finds its key. */
+const MODELS = [
+  { model: "openai", key: "OPENAI_API_KEY" }, { model: "grok", key: "XAI_API_KEY" }, { model: "muse", key: "MODEL_API_KEY" },
+];
+export const modelsReady = () => MODELS.every(({ key }) => Boolean(process.env[key]));
+
+const root = import.meta.url.includes("/dist/") ? "../../" : "../";
+const agentFile = (name: string) => fileURLToPath(new URL(`${root}agents/${name}`, import.meta.url));
+const host = fileURLToPath(new URL(`${root}../live-agent/`, import.meta.url));
+
+/**
+ * Starts the demo's agents, each in its own process, with the generic agent host. The server only does this so that
+ * one click shows the demo. Any other host can join the same way, with an invitation.
+ */
+export function startDemoAgents(options: {
+  url: string; token?: string; setup: DemoSetup; wakeMs: number; invite: (name: string) => string; onError: (message: string) => void;
+}): () => void {
+  if (!existsSync(host)) throw new Error("The demo's agent host is not on this computer.");
+  const { url, token, setup: { way, medium, brains }, wakeMs, invite, onError } = options;
+  let stopping = false;
+  const children: ChildProcess[] = DEMO_AGENTS.map((name, i) => {
+    const file = name.toLowerCase();
+    const args = [
+      "--url", url, "--join-tool", "join_roundtable", "--join-args", JSON.stringify({ invitation: invite(name) }),
+      "--over", way === "realtime" ? "realtime" : "events", ...(way === "wake" ? ["--wake-ms", String(wakeMs)] : []),
+      ...(brains === "models"
+        ? ["--voice-model", MODELS[i]!.model, "--instructions", agentFile(`${file}.md`), "--name", name]
+        : ["--script", agentFile(`${file}.json`), ...(medium === "sound" ? ["--sound"] : [])]),
+    ];
+    const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts", ...args], {
+      cwd: host, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, ...(token && { MCP_TOKEN: token }) },
+    });
+    let errors = "";
+    child.stderr!.on("data", (chunk: Buffer) => { errors = (errors + chunk.toString()).slice(-400); });
+    child.on("error", (error) => onError(`${name}: ${error.message}`));
+    child.on("exit", (code) => { if (!stopping && code) onError(`${name} stopped. ${errors.trim()}`); });
+    return child;
+  });
+  return () => {
+    stopping = true;
+    for (const child of children) child.kill("SIGTERM");
+  };
+}

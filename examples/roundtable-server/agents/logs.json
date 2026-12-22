@@ -1,0 +1,16 @@
+{
+  "voice": "Daniel",
+  "pitch": 220,
+  "lines": [
+    {
+      "when": "checkout",
+      "from": "person",
+      "say": "I have the payment service logs. Since two minutes past two, requests wait for a database connection. The pool is full, with five connections in use. So I suggest that we restart the payment service now, because that frees every connection at once, and after the restart we watch the error rate for ten minutes, and if it stays low we close the incident and write the report."
+    },
+    {
+      "when": "first complaint",
+      "from": "agent",
+      "say": "Then I take back the restart. Deploys, can you prepare a rollback of that change?"
+    }
+  ]
+}
