@@ -9,7 +9,7 @@ import type { Transcribe } from "./src/transcriber.js";
 
 export const name = "live-audio-server";
 const MOTOR = "motor-sound";
-const MICROPHONE = "microphone";
+const MICROPHONE = "microphone-input";
 const NOT_LISTENING = "No microphone is connected.";
 const CLIP_RATE = 16_000;
 

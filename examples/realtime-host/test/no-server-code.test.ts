@@ -18,8 +18,18 @@ test("the host and the CLI name nothing that belongs to an example server", () =
   const names = new Map<string, string>();
   for (const server of servers) {
     const source = files([`${server}/*.ts`, `${server}/src/**/*.{ts,tsx}`]).map(read).join("\n");
-    const sourceIds = matches(source, /\b\w*SOURCE(?:_\w+)?\s*=\s*"([^"]+)"/g);
-    const tools = matches(source, /register(?:App)?Tool\((?:\w+,\s*)?"([^"]+)"/g);
+    const constants = new Map([...source.matchAll(/\bconst ([A-Z][A-Z_]*)\s*=\s*"([^"]+)"/g)].map(([, name, value]) => [name, value]));
+    const sourceIds = [
+      ...matches(source, /\b\w*SOURCE(?:_\w+)?\s*=\s*"([^"]+)"/g),
+      ...matches(source, /\bid: ([A-Z][A-Z_]*),/g).flatMap((name) => constants.get(name) ?? []),
+      // One source per camera, as in `security-cam-${cameraId}`: look for the part they share.
+      ...matches(source, /\bsourceIdOf = [^`]*`([\w-]+-)\$\{/g),
+    ];
+    const tools = [
+      ...matches(source, /register(?:App)?Tool\((?:\w+,\s*)?"([^"]+)"/g),
+      // The public video servers pass theirs to a shared package.
+      ...matches(source, /\bname: "(\w+)", title:/g),
+    ];
     // Fail when a server is written in a way that this scan does not understand.
     assert.ok(sourceIds.length, `No source ID found in ${server}. Update the scan.`);
     assert.ok(tools.length, `No tool found in ${server}. Update the scan.`);
@@ -28,7 +38,7 @@ test("the host and the CLI name nothing that belongs to an example server", () =
   }
   const found = clients.flatMap((path) => {
     const text = read(path);
-    return [...names].filter(([name]) => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(text))
+    return [...names].filter(([name]) => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${name.endsWith("-") ? "" : "(?![\\w-])"}`).test(text))
       .map(([name, server]) => `${path} names "${name}" of ${server}`);
   });
   assert.deepEqual(found, []);
