@@ -1,0 +1,27 @@
+{
+  "name": "@mcp-realtime/state-compare",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Follows a source's live state as a subscribed resource and as observations at once, and compares them. Used by the host and the CLI.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@mcp-realtime/ext-realtime": "workspace:*",
+    "@modelcontextprotocol/client": "^2.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.3"
+  }
+}

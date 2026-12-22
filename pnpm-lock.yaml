@@ -191,6 +191,9 @@ importers:
       '@mcp-realtime/ext-realtime':
         specifier: workspace:*
         version: link:../../packages/ext-realtime
+      '@mcp-realtime/state-compare':
+        specifier: workspace:*
+        version: link:../../packages/state-compare
       '@modelcontextprotocol/client':
         specifier: ^2.6.0
         version: 2.6.0
@@ -429,6 +432,9 @@ importers:
       '@mcp-realtime/ext-realtime':
         specifier: workspace:*
         version: link:../../packages/ext-realtime
+      '@mcp-realtime/state-compare':
+        specifier: workspace:*
+        version: link:../../packages/state-compare
       '@modelcontextprotocol/client':
         specifier: ^2.6.0
         version: 2.6.0
@@ -801,6 +807,25 @@ importers:
       werift:
         specifier: ^0.22.0
         version: 0.22.9(supports-color@8.1.1)
+
+  packages/state-compare:
+    dependencies:
+      '@mcp-realtime/ext-realtime':
+        specifier: workspace:*
+        version: link:../ext-realtime
+      '@modelcontextprotocol/client':
+        specifier: ^2.6.0
+        version: 2.6.0
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.8
+      tsx:
+        specifier: ^4.20.3
+        version: 4.23.16
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
 
 packages:
 

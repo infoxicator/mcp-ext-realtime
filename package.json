@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build:ext": "pnpm --filter @mcp-realtime/ext-realtime build",
+    "build:ext": "pnpm --filter @mcp-realtime/ext-realtime --filter @mcp-realtime/state-compare build",
     "build:host": "pnpm --filter @mcp-realtime/realtime-host build",
     "build:cli": "pnpm --filter @mcp-realtime/headless-cli build",
     "build:live-doc": "pnpm --filter @mcp-realtime/live-doc-server build",
@@ -21,6 +21,7 @@
     "cli": "pnpm --filter @mcp-realtime/headless-cli start --",
     "disco": "pnpm --filter @mcp-realtime/disco-synth-server dev",
     "test:ext": "pnpm --filter @mcp-realtime/ext-realtime test",
+    "test:compare": "pnpm --filter @mcp-realtime/state-compare test",
     "test:host": "pnpm --filter @mcp-realtime/realtime-host test",
     "test:cli": "pnpm --filter @mcp-realtime/headless-cli test",
     "test:disco": "pnpm --filter @mcp-realtime/disco-synth-server test",
