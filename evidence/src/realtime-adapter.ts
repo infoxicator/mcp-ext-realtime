@@ -144,11 +144,11 @@ export async function startRealtimeServer(sources: {
 // ---- Host side -----------------------------------------------------------------------------------
 
 /** Lists the server's sources, as a host does, and connects to one. */
-async function open(url: string, sourceId: string, work: (client: Client, source: Awaited<ReturnType<typeof listSources>>[number]) => Promise<RealtimeConnection>) {
+async function open(url: string, wanted: string | ((source: Awaited<ReturnType<typeof listSources>>[number]) => boolean), work: (client: Client, source: Awaited<ReturnType<typeof listSources>>[number]) => Promise<RealtimeConnection>) {
   const client = await connect(url, [createRealtimeClientExtension()]);
   try {
-    const source = (await listSources(client)).find(({ id }) => id === sourceId);
-    if (!source) throw new Error(`The server has no source "${sourceId}"`);
+    const source = (await listSources(client)).find((item) => (typeof wanted === "string" ? item.id === wanted : wanted(item)));
+    if (!source) throw new Error(typeof wanted === "string" ? `The server has no source "${wanted}"` : "The server has no such source");
     const connection = await work(client, source);
     return { connection, close: async () => { await connection.close(); await client.close(); } };
   } catch (error) {
@@ -176,7 +176,7 @@ export async function openState(
 export interface MediaStats { packets: number; lost: number; wireBytes: number }
 /** IPv4, UDP and SRTP authentication tag. */
 const PACKET_OVERHEAD = 20 + 8 + 10;
-const createPeer = () => new RTCPeerConnection({ bundlePolicy: "max-bundle", codecs: { audio: [useOPUS()], video: [useVP8()] } });
+export const createPeer = () => new RTCPeerConnection({ bundlePolicy: "max-bundle", codecs: { audio: [useOPUS()], video: [useVP8()] } });
 
 export interface VideoFrame { data: Buffer; keyframe: boolean; at: number }
 
@@ -208,12 +208,15 @@ export async function openVideo(
   return { stats, close };
 }
 
+/** Finds the source by its ID or, for a host that knows none, by what it accepts. */
 export async function openAudio(
-  url: string, sourceId: string, listener: (text: string) => void,
+  url: string, sourceId: string, listener: (text: string) => void, findBy: "id" | "kind" = "id",
 ): Promise<{ stats: MediaStats; send: (opus: Buffer) => void; close: () => Promise<void> }> {
   const stats: MediaStats = { packets: 0, lost: 0, wireBytes: 0 };
   const track = new MediaStreamTrack({ kind: "audio" });
-  const { connection, close } = await open(url, sourceId, (client, source) =>
+  const wanted = findBy === "id" ? sourceId : ({ media }: { media?: Array<{ kind: string; direction: string }> }) =>
+    media?.some((item) => item.kind === "audio" && item.direction === "host-to-server") ?? false;
+  const { connection, close } = await open(url, wanted, (client, source) =>
     connectSource(client, source, { createPeer: () => createPeer() as never, tracks: [track as never] }));
   onText(connection, listener);
   let sequence = 0;
@@ -233,7 +236,7 @@ export async function openAudio(
 
 // ---- WebRTC details ------------------------------------------------------------------------------
 
-function* vp8Packets(frame: Buffer, timestamp: number): Generator<RtpPacket> {
+export function* vp8Packets(frame: Buffer, timestamp: number): Generator<RtpPacket> {
   const size = 1150;
   for (let offset = 0; offset < frame.length; offset += size) {
     const header = new RtpHeader({ timestamp, marker: offset + size >= frame.length, payloadType: 96 });
@@ -243,7 +246,7 @@ function* vp8Packets(frame: Buffer, timestamp: number): Generator<RtpPacket> {
 }
 
 /** Joins packets into frames. A frame with a missing packet is dropped, and the loss counted. */
-class FrameAssembler {
+export class FrameAssembler {
   private parts: Buffer[] = [];
   private expected: number | undefined;
   private broken = true;
