@@ -1,13 +1,15 @@
 import crypto from "node:crypto";
-import { ProtocolError, ProtocolErrorCode, type AuthInfo, type ServerExtension } from "@modelcontextprotocol/server";
+import {
+  ProtocolError, ProtocolErrorCode, type AuthInfo, type McpRequestContext, type McpServer, type ServerExtension,
+} from "@modelcontextprotocol/server";
 import type { RTCPeerConnection } from "werift";
 import type { WebSocket } from "ws";
-import { ServerConnection, type ConnectionHandlers, type RealtimeServerConnection } from "./connection.js";
+import { OBSERVATION_INTERVAL_MS, ServerConnection, type ConnectionHandlers, type RealtimeServerConnection } from "./connection.js";
 import { resolveServerWebRtcConfig } from "./ice.js";
 import {
-  REALTIME_EXTENSION_ID, REALTIME_METHODS, RealtimeCloseParamsSchema, RealtimeCloseResultSchema, RealtimeListParamsSchema,
+  ObservationContentSchema, REALTIME_EXTENSION_ID, REALTIME_METHODS, RealtimeCloseParamsSchema, RealtimeCloseResultSchema, RealtimeListParamsSchema,
   RealtimeListResultSchema, RealtimeOpenParamsSchema, RealtimeOpenResultSchema, RealtimeSourceSchema,
-  type RealtimeOpenParams, type RealtimeOpenResult, type RealtimeSource,
+  type ObservationContent, type RealtimeOpenParams, type RealtimeOpenResult, type RealtimeSource,
 } from "./protocol.js";
 import { MemoryRealtimeStore, type ConnectionRecord, type RealtimeStore } from "./store.js";
 import { answerOffer } from "./webrtc.js";
@@ -29,6 +31,13 @@ export interface RealtimeSourceHandlers extends ConnectionHandlers {
    */
   authorize?: (request: { caller: string; params: Record<string, unknown> }) =>
     boolean | { authorizedUntil: Date } | Promise<boolean | { authorizedUntil: Date }>;
+  /**
+   * The complete current state, for the model, with only what this caller may see. Call the registry's
+   * `stateChanged` when it changes. It feeds the source's `stateResource` and, if the source's `data` has
+   * "observations", its connections, so don't also call `publishObservation`. Answer from memory: it can
+   * run often, and for a caller without access, who is then not sent the result.
+   */
+  describeState?: (request: { caller: string }) => ObservationContent[];
   /** WebRTC only, before the answer: add the source's tracks, or listen for the host's with `peer.onTrack`. */
   onPeer?: (connection: RealtimeServerConnection, peer: RTCPeerConnection) => void | Promise<void>;
 }
@@ -49,6 +58,7 @@ export interface RealtimeRegistryOptions {
 export class RealtimeRegistry {
   private readonly sources = new Map<string, { source: RealtimeSource; handlers: RealtimeSourceHandlers }>();
   private readonly connections = new Set<ServerConnection>();
+  private readonly stateWatchers = new Set<{ sourceId: string; changed: () => void }>();
   private readonly store: RealtimeStore;
   private readonly ticketTtlMs: number;
   /** From the options. The HTTP server sets it when `MCP_BEARER_TOKEN` is the only account. */
@@ -62,7 +72,107 @@ export class RealtimeRegistry {
   }
 
   registerSource(source: RealtimeSource, handlers: RealtimeSourceHandlers): void {
+    if ((handlers.describeState || source.data?.includes("observations")) && !source.stateResource) {
+      throw new Error(`Source "${source.id}" has live state, so it needs a stateResource.`);
+    }
+    if (source.stateResource && !handlers.describeState) {
+      throw new Error(`Source "${source.id}" has a stateResource, so it needs describeState.`);
+    }
+    if (source.stateResource && [...this.sources.values()].some((other) =>
+      other.source.id !== source.id && other.source.stateResource === source.stateResource)) {
+      throw new Error(`Another source already uses the stateResource ${source.stateResource}.`);
+    }
     this.sources.set(source.id, { source: RealtimeSourceSchema.parse(source), handlers });
+  }
+
+  /** The source's state changed. Subscribers and connections hear of it at most twice a second, and only if their view of it changed. */
+  stateChanged(sourceId: string): void {
+    for (const watcher of this.stateWatchers) if (watcher.sourceId === sourceId) watcher.changed();
+    for (const connection of this.connections) if (connection.sourceId === sourceId) this.sendState(connection);
+  }
+
+  private describe(sourceId: string, caller: string): ObservationContent[] {
+    return ObservationContentSchema.array().parse(this.sources.get(sourceId)!.handlers.describeState!({ caller }));
+  }
+
+  private sendState(connection: ServerConnection) {
+    if (!this.sources.get(connection.sourceId)?.source.data?.includes("observations")) return;
+    connection.publishState(() => this.describe(connection.sourceId, connection.caller));
+  }
+
+  /** Adds the state resources this caller may read. `startRealtimeMcpServer` does this for every request. */
+  async addStateResources(server: McpServer, { authInfo, era }: Pick<McpRequestContext, "authInfo" | "era">): Promise<void> {
+    const sources = [...this.sources.values()].flatMap(({ source }) => source.stateResource ? [{ ...source, uri: source.stateResource }] : []);
+    if (sources.length === 0) return;
+    if (era === "modern") server.server.registerCapabilities({ resources: { subscribe: true } });
+    const caller = this.callerOf(authInfo);
+    await Promise.all(sources.map(async ({ id, title, description, uri }) => {
+      const resource = server.registerResource(id, uri, { title, description }, () => ({
+        contents: this.describe(id, caller.id).map((item) => item.type === "text"
+          ? { uri, mimeType: "text/plain", text: item.text }
+          : { uri, mimeType: item.mimeType, blob: item.data }),
+      }));
+      // Removed, not left out, so that a refused resource and an unknown one get the same answer.
+      if (!await this.hasAccess(id, caller)) resource.remove();
+    }));
+  }
+
+  private async hasAccess(sourceId: string, caller: RealtimeCaller): Promise<boolean> {
+    try {
+      return Boolean(await this.access(sourceId, caller, {}));
+    } catch (error) {
+      console.error(`[ext-realtime] Could not check access to ${sourceId}:`, error);
+      return false;
+    }
+  }
+
+  /** Reports changes to one subscriber, for the subscriptions in the HTTP server. Returns a function that stops it. */
+  watchState(authInfo: AuthInfo | undefined, uris: string[], notify: (uri: string) => void): () => void {
+    const caller = this.callerOf(authInfo);
+    const stops = [...this.sources.values()].flatMap(({ source: { id, stateResource } }) =>
+      stateResource && uris.includes(stateResource) ? [this.watchSource(id, caller, () => notify(stateResource))] : []);
+    return () => stops.forEach((stop) => stop());
+  }
+
+  private watchSource(sourceId: string, caller: RealtimeCaller, notify: () => void) {
+    const describe = () => {
+      try {
+        return JSON.stringify(this.describe(sourceId, caller.id));
+      } catch (error) {
+        console.error(`[ext-realtime] Could not describe the state of ${sourceId}:`, error);
+        return undefined;
+      }
+    };
+    let seen = describe();
+    let notifiedAt = -Infinity;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    let allowed = false;
+    void this.hasAccess(sourceId, caller).then((access) => { allowed ||= access; });
+
+    const flush = async () => {
+      timer = undefined;
+      seen = describe();
+      notifiedAt = Date.now();
+      const before = allowed;
+      allowed = await this.hasAccess(sourceId, caller);
+      // One last time after losing access, so that the host reads again and finds out.
+      if (!stopped && (allowed || before)) notify();
+    };
+    const watcher = {
+      sourceId,
+      changed: () => {
+        // Compared on every change, not only when sending: the host may have read a state that has since been undone.
+        if (timer || describe() === seen) return;
+        timer = setTimeout(() => void flush(), Math.max(0, notifiedAt + OBSERVATION_INTERVAL_MS - Date.now()));
+      },
+    };
+    this.stateWatchers.add(watcher);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      this.stateWatchers.delete(watcher);
+    };
   }
 
   private async access(sourceId: string, caller: RealtimeCaller, params: Record<string, unknown>) {
@@ -154,6 +264,7 @@ export class RealtimeRegistry {
       await this.store.remove(record.connectionId);
     });
     this.connections.add(connection);
+    this.sendState(connection);
     const unwatch = this.store.watch(record.connectionId, () => void connection.close());
     return connection;
   }
@@ -203,30 +314,33 @@ export class RealtimeRegistry {
     return id;
   }
 
+  private callerOf(authInfo: AuthInfo | undefined): RealtimeCaller {
+    return {
+      id: this.callerId(authInfo),
+      ...(authInfo?.expiresAt !== undefined && { expiresAt: new Date(authInfo.expiresAt * 1000) }),
+    };
+  }
+
   /** Serves the `realtime/*` methods. */
   createServerExtension(): ServerExtension {
     return {
       id: REALTIME_EXTENSION_ID,
       setup: (ctx) => {
-        const callerOf = (authInfo: AuthInfo | undefined): RealtimeCaller => ({
-          id: this.callerId(authInfo),
-          ...(authInfo?.expiresAt !== undefined && { expiresAt: new Date(authInfo.expiresAt * 1000) }),
-        });
         ctx.setRequestHandler(
           REALTIME_METHODS.LIST,
           { params: RealtimeListParamsSchema, result: RealtimeListResultSchema },
-          async (_params, { http }) => ({ sources: await this.list(callerOf(http?.authInfo)) }),
+          async (_params, { http }) => ({ sources: await this.list(this.callerOf(http?.authInfo)) }),
         );
         ctx.setRequestHandler(
           REALTIME_METHODS.OPEN,
           { params: RealtimeOpenParamsSchema, result: RealtimeOpenResultSchema },
-          async (params, { http }) => this.open(params, callerOf(http?.authInfo), http?.req),
+          async (params, { http }) => this.open(params, this.callerOf(http?.authInfo), http?.req),
         );
         ctx.setRequestHandler(
           REALTIME_METHODS.CLOSE,
           { params: RealtimeCloseParamsSchema, result: RealtimeCloseResultSchema },
           async ({ connectionId }, { http }) => {
-            await this.close(connectionId, callerOf(http?.authInfo));
+            await this.close(connectionId, this.callerOf(http?.authInfo));
             return {};
           },
         );

@@ -3,8 +3,8 @@ import {
 } from "./protocol.js";
 import type { ConnectionRecord } from "./store.js";
 
-const OBSERVATION_INTERVAL_MS = 500;
-const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+export const OBSERVATION_INTERVAL_MS = 500;
+export const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /** One open connection, the same for both profiles. */
 export interface RealtimeServerConnection {
@@ -60,7 +60,7 @@ export class ServerConnection implements RealtimeServerConnection {
   private open = false;
   private closing?: Promise<void>;
   private deadline?: ReturnType<typeof setTimeout>;
-  private pending?: ObservationContent[];
+  private pending?: () => ObservationContent[];
   private lastObservation?: string;
   private lastObservationAt = -Infinity;
   private observationTimer?: ReturnType<typeof setTimeout>;
@@ -143,7 +143,13 @@ export class ServerConnection implements RealtimeServerConnection {
   }
 
   publishObservation(content: ObservationContent[]) {
-    this.pending = ObservationContentSchema.array().parse(content);
+    const parsed = ObservationContentSchema.array().parse(content);
+    this.publishState(() => parsed);
+  }
+
+  /** Like `publishObservation`, but the state is described only when it is sent. */
+  publishState(describe: () => ObservationContent[]) {
+    this.pending = describe;
     this.flushObservation();
   }
 
@@ -157,8 +163,15 @@ export class ServerConnection implements RealtimeServerConnection {
       }, wait);
       return;
     }
-    const content = this.pending;
+    const describe = this.pending;
     this.pending = undefined;
+    let content;
+    try {
+      content = describe();
+    } catch (error) {
+      console.error(`[ext-realtime] Could not describe the state of ${this.sourceId}:`, error);
+      return;
+    }
     const serialized = JSON.stringify(content);
     if (serialized === this.lastObservation) return;
     this.lastObservation = serialized;

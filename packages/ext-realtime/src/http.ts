@@ -1,12 +1,14 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import type http from "node:http";
 import type { Duplex } from "node:stream";
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
-import { createMcpHandler, type AuthInfo, type McpServer } from "@modelcontextprotocol/server";
+import { createMcpHandler, InMemoryServerEventBus, type AuthInfo, type McpServer } from "@modelcontextprotocol/server";
 import cors from "cors";
 import type { Express, Request, Response } from "express";
 import { WebSocketServer } from "ws";
+import { MAX_TIMEOUT_MS } from "./connection.js";
 import { resolveServerWebRtcConfig } from "./ice.js";
 import { TICKET_PROTOCOL_PREFIX, WEBSOCKET_PROTOCOL } from "./protocol.js";
 import type { RealtimeRegistry } from "./registry.js";
@@ -82,6 +84,24 @@ function ticketFrom(request: http.IncomingMessage): string | undefined {
   return protocols.find((protocol) => protocol.startsWith(TICKET_PROTOCOL_PREFIX))?.slice(TICKET_PROTOCOL_PREFIX.length);
 }
 
+/** Who is subscribing, and to which resources. The SDK's event bus is not told. */
+const subscriber = new AsyncLocalStorage<{ auth: AuthInfo | undefined; uris: string[] }>();
+
+/** The SDK's bus sends an event to everyone. State changes go only to the callers whose view changed. */
+class StateEventBus extends InMemoryServerEventBus {
+  constructor(private readonly registry: RealtimeRegistry) { super(); }
+
+  override subscribe(listener: Parameters<InMemoryServerEventBus["subscribe"]>[0]) {
+    const unsubscribe = super.subscribe(listener);
+    const request = subscriber.getStore();
+    const stop = request && this.registry.watchState(request.auth, request.uris, (uri) => listener({ kind: "resource_updated", uri }));
+    return () => {
+      stop?.();
+      unsubscribe();
+    };
+  }
+}
+
 /** Stateless MCP over HTTP, plus the WebSocket endpoint for the registry's sources. */
 export async function startRealtimeMcpServer(options: StartRealtimeMcpServerOptions): Promise<RunningRealtimeMcpServer> {
   const { name, registry } = options;
@@ -131,7 +151,12 @@ export async function startRealtimeMcpServer(options: StartRealtimeMcpServerOpti
   options.configureApp?.(app);
 
   // Modern 2026-07-28 stateless per-request MCP handler (`server/discover` + pure JSON responses).
-  const mcpHandler = createMcpHandler(() => options.createMcpServer(), {
+  const mcpHandler = createMcpHandler(async (context) => {
+    const server = options.createMcpServer();
+    await registry.addStateResources(server, context);
+    return server;
+  }, {
+    bus: new StateEventBus(registry),
     legacy: legacyMode,
     responseMode: options.responseMode ?? "auto",
     onerror: (error) => console.error(`[${name}] MCP handler error:`, error),
@@ -156,7 +181,13 @@ export async function startRealtimeMcpServer(options: StartRealtimeMcpServerOpti
       });
       return;
     }
-    await nodeHandler(Object.assign(req, { auth }), res, req.body);
+    const uris: unknown = req.body?.method === "subscriptions/listen" && req.body.params?.notifications?.resourceSubscriptions;
+    if (!Array.isArray(uris)) return void await nodeHandler(Object.assign(req, { auth }), res, req.body);
+    // A subscription must not outlive the token. The host subscribes again with a new one.
+    const expiry = auth?.expiresAt === undefined ? undefined
+      : setTimeout(() => res.destroy(), Math.min(Math.max(0, auth.expiresAt * 1000 - Date.now()), MAX_TIMEOUT_MS));
+    res.on("close", () => clearTimeout(expiry));
+    await subscriber.run({ auth, uris }, () => nodeHandler(Object.assign(req, { auth }), res, req.body));
   });
 
   const wss = new WebSocketServer({ noServer: true, handleProtocols: () => WEBSOCKET_PROTOCOL });
@@ -200,7 +231,11 @@ export async function startRealtimeMcpServer(options: StartRealtimeMcpServerOpti
     await options.onShutdown?.();
     await mcpHandler.close().catch(() => {});
     await new Promise<void>((resolve) => wss.close(() => resolve()));
-    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      httpServer.close(() => resolve());
+      // Hosts that keep subscribing again would otherwise hold their connections, and this, open.
+      httpServer.closeAllConnections();
+    });
   };
   process.on("SIGINT", handleSignal);
   process.on("SIGTERM", handleSignal);

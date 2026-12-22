@@ -1,4 +1,5 @@
 import type { Client, ClientExtension } from "@modelcontextprotocol/client";
+import type { LiveState } from "./follow-state.js";
 import { Listeners } from "./listeners.js";
 import {
   DATA_CHANNEL_LABEL, REALTIME_EXTENSION_ID, REALTIME_METHODS, RealtimeCloseResultSchema, RealtimeListResultSchema,
@@ -7,6 +8,7 @@ import {
   type RealtimeProfile, type RealtimeSource,
 } from "./protocol.js";
 
+export { followState, type FollowedState, type LiveState } from "./follow-state.js";
 export { getRealtimeReference } from "./protocol.js";
 
 export function createRealtimeClientExtension(): ClientExtension {
@@ -28,31 +30,25 @@ export async function closeConnection(client: Client, connectionId: string): Pro
 }
 
 /** A connection the host owns, the same for both profiles. */
-export interface RealtimeConnection {
+export interface RealtimeConnection extends LiveState {
   readonly connectionId: string;
   readonly sourceId: string;
   readonly profile: RealtimeProfile;
   /** The server ends the connection then. Connect again to continue. */
   readonly authorizedUntil?: Date;
-  readonly state: RealtimeConnectionState;
   /** Why the server ended the connection, if it said. */
   readonly ended?: EndReason;
-  /** The latest observation. Older ones are not kept. Give it to the model as untrusted content. */
-  readonly observation?: Observation;
   /** All audio and video from the server, or null before any arrived. */
   readonly mediaStream: MediaStream | null;
   /** Pass the user's input from the view to the server. */
   sendApp(payload: unknown): void;
   sendBinary(bytes: Uint8Array): void;
   /** Each returns a function that removes the listener. */
-  onObservation(listener: (observation: Observation) => void): () => void;
   onApp(listener: (payload: unknown) => void): () => void;
   onBinary(listener: (bytes: Uint8Array) => void): () => void;
-  onStateChange(listener: (state: RealtimeConnectionState) => void): () => void;
   /** Also runs at once if media already arrived. */
   onMediaStream(listener: (stream: MediaStream) => void): () => void;
   getStats(): { messagesIn: number; messagesOut: number };
-  close(): Promise<void>;
 }
 
 type WebSocketConstructor = new (url: string, protocols: string[]) => WebSocket;

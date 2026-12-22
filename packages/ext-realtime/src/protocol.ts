@@ -42,6 +42,8 @@ export const RealtimeSourceSchema = z.object({
   profiles: z.array(RealtimeProfileSchema).min(1),
   media: z.array(RealtimeMediaSchema).optional(),
   data: z.array(z.enum(["observations", "app"])).optional(),
+  /** URI of a resource with the current state, for the model. Hosts can subscribe to it with `followState`. */
+  stateResource: z.url().optional(),
   /** Needed before the host creates its offer. */
   iceServers: z.array(IceServerSchema).optional(),
 }).refine((source) => !source.media?.length || source.profiles.includes("webrtc"), {

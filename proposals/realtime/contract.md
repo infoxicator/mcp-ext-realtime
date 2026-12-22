@@ -31,9 +31,18 @@ interface RealtimeSource {
   profiles: Array<"webrtc" | "websocket">;
   media?: Array<{ kind: "audio" | "video"; direction: "server-to-host" | "host-to-server" }>;
   data?: Array<"observations" | "app">;
+  stateResource?: string; // URI of a resource with the current state, for the model
   iceServers?: IceServer[]; // needed before the host creates its offer
 }
 ```
+
+`stateResource` and `observations` are two ways to give the model the same state. The group has not chosen
+between them ([question 1](discussion.md#1-how-should-a-model-follow-live-state)), so the prototype supports
+both. A source with live state MUST have a `stateResource`, and SHOULD also send observations so that the two
+can be compared. Both MUST come from the same description of the state. The host subscribes to the resource,
+reads it when it changes, and drops a read that a newer one has overtaken.
+
+The `websocket` profile is also open for discussion ([question 2](discussion.md#2-webrtc-only-or-websocket-too)).
 
 A source with `media` MUST offer `webrtc`. `websocket` is for sources with only `data`.
 

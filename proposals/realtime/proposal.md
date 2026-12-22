@@ -4,6 +4,7 @@
 - **Author:** Ruben Casas ([@infoxicator](https://github.com/infoxicator))
 - **Related:** [Tool Streaming Brief (PR #43)](https://github.com/modelcontextprotocol/transports-wg/pull/43), [Pluggable Transports (SEP-2598)](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2598), [Sessionless MCP (PR #25)](https://github.com/modelcontextprotocol/transports-wg/pull/25)
 - **Prototype:** [mcp-realtime-channels-poc](https://github.com/infoxicator/mcp-realtime-channels-poc)
+- **More:** [questions for the group](discussion.md), [evidence](../../evidence/README.md), [decisions and earlier versions](decisions.md)
 
 ## Summary
 
@@ -20,7 +21,8 @@ The extension defines only what has to be shared for any host to work with any s
 
 1. How a server describes a source, and how a tool result refers to one.
 2. How a host opens and closes a connection to it.
-3. How live state is presented to a model, so the host needs no code for each server.
+3. How a model learns the current state of a source, so the host needs no code for each server.
+   We have two options for this and would like the group's view.
 
 The model still acts through ordinary tools. Nothing here replaces them.
 
@@ -49,35 +51,34 @@ same access, with no iframe to run code in.
 The fair comparison is with everything MCP has today, used well: tools, resource
 subscriptions, Events, and an MCP App with its own connection to the server.
 
-| Need | Best option today | Is it enough? |
+| Need | Best option today | Was it enough in our tests? |
 | --- | --- | --- |
 | Model acts on something | Tool | **Yes.** Realtime does not change this. |
 | Model checks something when asked | Tool | **Yes.** |
 | Model learns that something happened | Events | **Yes.** |
 | Person sees something live | App with its own connection | **Yes.** |
 | Model knows what a person selected in an App | `ui/update-model-context` | **Yes,** if the host shows Apps. |
-| Model watches or listens | Repeated snapshots from a tool | **No.** It misses what happens between snapshots, and has no audio. |
-| Server listens to the user | Upload recorded audio to a tool | **No.** Results arrive only after the user stops. |
-| Model follows live state with no App | Resource subscription, then a read | **For slow changes, yes.** For fast ones we are still measuring it. |
+| Model looks at a scene now and then | Repeated snapshots, or a tool that returns recent history | **Yes.** At the same image rate, realtime misses the same things. |
+| Live model watches or listens continuously | None that a host can recognize | **No.** Tools can return pieces, but nothing tells a host that they are a live source. |
+| Server listens to the user | Short audio chunks sent to a tool | **Partly.** Results arrive while the user speaks. No standard tells a host to stream a microphone this way. |
+| Model follows live state with no App | Resource subscription, then a read, or an Event | **Yes,** including fast changes. |
 | Host controls what an App streams | None. The App's connection is private to it. | **No.** The host cannot show, pause, record or stop it. |
 
-The extension is for the rows marked "No." Whether it should also carry fast-changing state
-with no media depends on the comparison we are running.
+The rows that are not "Yes" are the main case for the extension. For live state, our tests
+suggest that existing features may be enough. We would like the group to check that
+conclusion, because it affects how much the extension should cover.
 
 ### When to use something simpler
 
-Use `realtime` only if at least one of these is true:
+Based on what we have measured, we suggest `realtime` only if at least one of these is true:
 
 - It carries continuous audio or video.
-- A person and a model act on the same live thing, and the model must follow the
-  person's changes as they happen.
-- The model must follow state that changes faster than it can usefully ask, in a host
-  that may have no UI.
+- A person shares control of that audio or video, such as a remote browser.
 
 Otherwise:
 
-- **Alerts, thresholds and state changes:** use Events or resource subscriptions, even if
-  the server receives the underlying data quickly.
+- **Alerts, thresholds and live state with no media:** use Events or resource subscriptions,
+  even if the state changes quickly.
 - **Partial output from a tool:** use Tool Streaming.
 - **A live display for a person only:** use an MCP App.
 - **Machine control loops:** keep them on the server. A model is too slow.
@@ -87,8 +88,8 @@ Otherwise:
 | Feature | Why it does not fit |
 | --- | --- |
 | Tool Streaming (PR #43) | It covers output from one call, with a start and an end. These sources exist before the call and continue after it. PR #43 lists handover to live models as something to consider; this is a proposal for that part. |
-| Events | Each event matters and should arrive. In live state, only the latest view matters and older ones should be dropped. Events also do not carry a person's input back. |
-| Resource subscriptions | They say that a resource changed, and the host then reads it. This works for slow changes. It does not carry media or a person's input. |
+| Events | They work well for alerts and for live state. They do not carry media or a person's input. |
+| Resource subscriptions | They say that a resource changed, and the host then reads it. This works well for live state. It does not carry media or a person's input. |
 | Tasks | They report the status and result of work. |
 | MCP Apps | They need a UI, and the host cannot see their private connections. |
 | Pluggable Transports (SEP-2598) | They carry MCP messages. This traffic is not MCP messages. |
@@ -144,8 +145,15 @@ Live state does not. A terminal sends bytes and a whiteboard sends shape updates
 host cannot know what either means to a model. In our prototype this led to separate host
 code for every server, which defeats the purpose of a protocol.
 
-So the server says what the model should see. It sends an **observation**: a complete
-description of the current state, as ordinary MCP content blocks.
+So the server should say what the model needs to see: a complete description of the current
+state, as ordinary MCP content. We have two ways to deliver it, and both stay in the prototype so
+that they can be compared.
+
+**A subscribed resource.** The source names a resource with its current state. The host subscribes
+to it and reads the latest version when it changes. This uses only existing MCP features, and is
+what we currently recommend.
+
+**An observation.** The server sends the state on the live connection:
 
 ```json
 {
@@ -157,9 +165,9 @@ description of the current state, as ordinary MCP content blocks.
 }
 ```
 
-Each observation replaces the one before it. The host can discard older ones and give the
-model the latest when it is ready. This is the same idea as `ui/update-model-context` in
-MCP Apps, sent by the server so that it works without an App.
+Each observation replaces the one before it, much like `ui/update-model-context` in MCP Apps. This
+keeps everything on one connection and saves a request, but adds a message type for something MCP can
+already do. [Question 1](discussion.md#1-how-should-a-model-follow-live-state) compares them.
 
 Everything else on the connection, such as keystrokes or document changes, is
 application data. The host passes it between the server and the user's view without
@@ -214,7 +222,8 @@ A tool result refers to a source:
     "title": "Shared browser",
     "profiles": ["webrtc"],
     "media": [{ "kind": "video", "direction": "server-to-host" }],
-    "data": ["observations", "app"]
+    "data": ["observations", "app"],
+    "stateResource": "browser://browser-1/state"
   }]
 }
 ```
@@ -265,9 +274,9 @@ If the group prefers to split the work, media could go first without changing th
 
 ### Why two connection types?
 
-WebRTC handles audio and video over poor networks, and is what live models use. WebSocket is
-enough for sources with only state, and avoids a WebRTC stack in those servers and hosts. A
-server supports whichever its source needs.
+The prototype supports both. WebRTC is built for audio and video, and live models use it. WebSocket is
+simpler for sources with only data. Whether the second is worth its cost is
+[question 2](discussion.md#2-webrtc-only-or-websocket-too).
 
 ### Can people on different hosts share a source?
 
@@ -337,10 +346,14 @@ match this document.
 | Can one client open different video sources with the same code? | **Yes, locally.** The command-line client received video from all five video servers. |
 | Does it work without an MCP App? | **Yes.** The same client has no UI. |
 | Is one request and response enough to connect WebRTC? | **Yes** in these tests, with ICE candidates in the offer and answer. |
-| Are message schemas enough for a model to follow live state? | **No.** The host needed separate code for each source. Observations are the response to this, and are not yet tested. |
+| Are message schemas enough for a model to follow live state? | **No.** The host needed separate code for each source. Observations fix this, but so does a subscribed resource. |
 | Can the server run as several instances? | **Not without routing or shared state.** |
 | Can a live model watch a remote MCP feed? | **Built, not yet covered by a repeatable test.** |
-| Is this better than tools, resource subscriptions, Events and Apps? | **Not yet measured.** We are building a comparison of the same tasks done both ways. |
+| Is it better for live state with no media? | **No.** A subscription cost one more round trip. An Event was as fast. |
+| Is it better for alerts? | **No.** Events also recovered an alert raised while disconnected. |
+| Is it better for video? | **Not shown.** It is faster and uses less data above about three images a second, but we have not shown that a model benefits. |
+| Is it better for listening to a user? | **Faster, not essential.** About 60 ms, against 195 ms for 250 ms chunks sent to a tool. |
+| Does it hold up better on a poor network? | **Not yet measured** |
 | Audio in either direction, stdio, enforced expiry, OAuth | Not built or not tested |
 | Independent host or server | None yet |
 
@@ -364,19 +377,21 @@ match this document.
 
 ## Questions for the group
 
-1. Does the comparison above identify a real gap, and is anything in it already solvable?
-2. Should sources be resources with extra metadata, or have their own list method?
-3. Is a reference in tool result `_meta` the right handoff, and should it match what PR #43
-   adopts?
-4. Are observations the right way to present live state to a model?
-5. What must a host tell a server, or the user, when it samples or drops live input?
-6. Which group should own this?
+These are open. [discussion.md](discussion.md) gives the options, the case for and against each, what we
+measured and what we recommend.
+
+1. How should a model follow live state: a subscribed resource, or messages on the connection?
+2. WebRTC only, or WebSocket too?
+3. Do we need new methods, or only an agreed address?
+4. How does a host find a source?
+5. Should the model act through tools or over the connection?
+6. Should the first version include the user's microphone and camera?
+7. Where does this work belong?
 
 ## Next steps
 
-1. Finish the comparison with tools, resource subscriptions, Events and Apps, and remove any use case that does not
-   need this.
-2. Update the prototype to this design and test audio, stdio, expiry and several instances.
+1. Discuss the questions above with the group, and finish testing media on poor networks.
+2. Finish the prototype with both options working, and test it with audio, stdio and several instances.
 3. Find a second, independent host or server and test them together.
 4. Agree on an owner and an experimental repository.
 5. Use the results to decide whether to write an Extensions Track SEP.

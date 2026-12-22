@@ -23,6 +23,13 @@ test("a source with media must offer webrtc", () => {
   assert.equal(RealtimeSourceSchema.safeParse({ ...source, profiles: ["webrtc"] }).success, true);
 });
 
+test("a state resource is a URI, and optional", () => {
+  const source = { id: "browser", title: "Browser", profiles: ["websocket"] };
+  assert.equal(RealtimeSourceSchema.parse({ ...source, stateResource: "browser://browser-1/state" }).stateResource, "browser://browser-1/state");
+  assert.equal(RealtimeSourceSchema.safeParse(source).success, true);
+  assert.equal(RealtimeSourceSchema.safeParse({ ...source, stateResource: "not a uri" }).success, false);
+});
+
 test("webrtc needs an offer", () => {
   assert.equal(RealtimeOpenParamsSchema.safeParse({ sourceId: "a", profile: "webrtc" }).success, false);
   assert.equal(RealtimeOpenParamsSchema.safeParse({ sourceId: "a", profile: "websocket" }).success, true);

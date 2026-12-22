@@ -12,11 +12,12 @@ import {
   type StartRealtimeMcpServerOptions,
 } from "../src/server.js";
 
+// These two do not declare live state. Tests publish observations on their connections by hand.
 export const socketSource: RealtimeSource = {
-  id: "state", title: "State", profiles: ["websocket"], data: ["observations", "app"],
+  id: "state", title: "State", profiles: ["websocket"], data: ["app"],
 };
 export const peerSource: RealtimeSource = {
-  id: "camera", title: "Camera", profiles: ["webrtc"], data: ["observations", "app"],
+  id: "camera", title: "Camera", profiles: ["webrtc"], data: ["app"],
   media: [{ kind: "video", direction: "server-to-host" }],
 };
 export const voiceSource: RealtimeSource = {
