@@ -352,3 +352,7 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 ```
 
 To deploy the stateless WebRTC servers remotely on **Docker/VPS**, **Fly.io**, or **Cloudflare Workers + Containers** (including TURN/STUN configuration), see [`deploy/README.md`](deploy/README.md).
+
+## License
+
+[MIT](LICENSE). The recorded footage in the Tokyo Traffic and Watering Hole demos is not covered: each clip keeps its own Creative Commons license, which its App shows and [`tokyo-traffic-server`](examples/tokyo-traffic-server/src/archives.ts) and [`watering-hole-server`](examples/watering-hole-server/src/archives.ts) list.

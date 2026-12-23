@@ -2,6 +2,7 @@
   "name": "mcp-realtime-channels-poc",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Proof-of-concept for Host-Owned MCP Realtime Connections (WebSocket + WebRTC) paired with MCP Apps (SEP-1865) and remote multimodal model feeds.",
   "engines": {
