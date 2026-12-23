@@ -1,10 +1,10 @@
-import type { ObservationContent, RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
+import type { ObservationContent } from "@mcp-realtime/ext-realtime/protocol";
 import {
-  arrivalDifference, BYTES_INCLUDED, DELAYS, markChanges, offeredWays, STATE_WAYS, StateComparison, summarize,
+  arrivalDifference, BYTES_INCLUDED, DELAYS, markChanges, STATE_WAYS, StateComparison, summarize,
   type Comparison, type SideView, type StateWay, type TimelineRow,
 } from "@mcp-realtime/state-compare";
+import { X } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { ConnectedServer } from "./mcp-client";
 import type { SourceState } from "./sources";
 
 const SIDES: Record<StateWay, { title: string; how: string; advantage: string; cost: string }> = {
@@ -19,60 +19,42 @@ const SIDES: Record<StateWay, { title: string; how: string; advantage: string; c
 };
 
 interface CompareProps {
-  live: SourceState;
-  feeds: Array<{ server: ConnectedServer; source: RealtimeSource }>;
+  live: Extract<SourceState, { status: "open" }>;
   sharing: boolean;
   modelLabel: string;
-  /** Called when a model runs elsewhere in the host while this view is open. */
+  /** Called when a model runs elsewhere in the host while this panel is open. */
   stateUsedRef: RefObject<(() => void) | null>;
-  onOpen: (server: ConnectedServer, source: RealtimeSource) => void;
+  onClose: () => void;
   ask: (question: string, state: ObservationContent[], signal: AbortSignal) => Promise<string>;
 }
 
-/** Follows one source both ways at once, so that people can judge the difference themselves. */
+/** Below the App or video of a source, next to the chat. Follows the source both ways at once, so that people can judge the difference themselves. */
 export function Compare(props: CompareProps) {
-  const { live, feeds, onOpen } = props;
-  const offered = live.status === "open" ? offeredWays(live.source) : [];
+  const { live, onClose } = props;
   return (
-    <section id="compare-view" className="compare" aria-label="Compare">
+    <section id="compare-panel" className="compare" aria-label="Compare">
       <header>
-        <h2>Two ways to give a model live state</h2>
-        <p className="muted">
-          Both sides follow the same source at the same time. The working group has not chosen between them:{" "}
-          <a href="/discussion.md" target="_blank" rel="noreferrer">question 1 in discussion.md</a>.
-        </p>
-      </header>
-      {live.status === "open" && offered.length === 2 && live.connection
-        ? <Running key={live.connection.connectionId} {...props} live={{ ...live, connection: live.connection }} />
-        : live.status === "open" ? (
-          <p className="compare-note" role="status">
-            {offered.length === 0 ? `${live.source.title} has no live state for a model, so there is nothing to compare.`
-              : offered.length === 1 ? `${live.source.title} offers only ${offered[0] === "resource" ? "a subscribed resource" : "observations"}, so there is nothing to compare.`
-                : "Observations need the live connection. Choose Connect above to compare."}
+        <div>
+          <h2>Two ways to give a model live state</h2>
+          <p className="muted compare-small">
+            Both follow {live.source.title} at the same time. The working group has not chosen between them:{" "}
+            <a href="/discussion.md" target="_blank" rel="noreferrer">question 1 in discussion.md</a>.
           </p>
-        ) : <p className="compare-note" role="status">{live.status === "connecting" ? "Connecting…" : "Open a source to compare."}</p>}
-      {(live.status !== "open" || offered.length < 2) && (
-        <ul className="compare-sources" aria-label="Sources">
-          {feeds.map(({ server, source }) => {
-            const ways = offeredWays(source);
-            return (
-              <li key={`${server.url}:${source.id}`}>
-                <span><strong>{source.title}</strong> <small className="muted">{server.name}</small></span>
-                {ways.length === 2
-                  ? <button type="button" className="button secondary" disabled={live.status === "connecting"} onClick={() => onOpen(server, source)}>Compare</button>
-                  : <small className="muted">{ways.length === 0 ? "No live state" : ways[0] === "resource" ? "Only a subscribed resource" : "Only observations"}</small>}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+        </div>
+        <button type="button" className="button icon-button quiet" aria-label="Close the comparison" title="Close the comparison" onClick={onClose}>
+          <X size={15} aria-hidden="true" />
+        </button>
+      </header>
+      {live.connection
+        ? <Running key={live.connection.connectionId} {...props} live={{ ...live, connection: live.connection }} />
+        : <p className="compare-note" role="status">Observations need the live connection. Choose Connect above to compare.</p>}
     </section>
   );
 }
 
-type OpenLive = Extract<SourceState, { status: "open" }> & { connection: NonNullable<Extract<SourceState, { status: "open" }>["connection"]> };
+type OpenLive = CompareProps["live"] & { connection: NonNullable<CompareProps["live"]["connection"]> };
 
-function Running({ live, sharing, modelLabel, stateUsedRef, ask }: CompareProps & { live: OpenLive }) {
+function Running({ live, sharing, modelLabel, stateUsedRef, ask }: Omit<CompareProps, "live"> & { live: OpenLive }) {
   const { connection, server, source } = live;
   const [comparison, setComparison] = useState<StateComparison | null>(null);
   const [data, setData] = useState<Comparison | null>(null);

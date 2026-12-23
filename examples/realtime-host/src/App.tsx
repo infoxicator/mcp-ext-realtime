@@ -69,7 +69,7 @@ const initialCspProof: CspProofState = {
   detail: "Run the network test inside an MCP App to verify the policy.",
 };
 
-type View = "chat" | "compare" | "mcp-client";
+type View = "chat" | "mcp-client";
 interface ActiveApp {
   ui: UiResourcePayload;
   server: ConnectedServer;
@@ -91,6 +91,8 @@ export function App() {
   const feedsOpen = openPopover === "feeds";
   const modelPickerOpen = openPopover === "model";
   const [stageCollapsed, setStageCollapsed] = useState(false);
+  /** Shows both ways to give a model the live state of the open source, below its App. */
+  const [comparing, setComparing] = useState(false);
   /** Opened from a link to one App. The chat is out of the way until the person wants it. */
   const [appOnly, setAppOnly] = useState(() => new URLSearchParams(location.search).has("open"));
   const [inspectorError, setInspectorError] = useState<string | null>(null);
@@ -492,6 +494,7 @@ export function App() {
   const handleCloseStage = useCallback(() => {
     handleDisconnect();
     setActiveApp(null);
+    setComparing(false);
     setCspProof(initialCspProof);
   }, [handleDisconnect]);
 
@@ -580,8 +583,10 @@ export function App() {
       .map((source) => ({ server, source }))),
   [servers]);
 
-  const handleAttachFeed = (server: ConnectedServer, source: RealtimeSource, stateOnly = false) => {
+  const handleAttachFeed = (server: ConnectedServer, source: RealtimeSource, { stateOnly = false, compare = false } = {}) => {
     closePopover();
+    setComparing(compare);
+    if (compare) setStageCollapsed(false);
     feedsButtonRef.current?.focus();
     void openSource(server, source, { stateOnly }).catch(showNotice);
   };
@@ -651,6 +656,8 @@ export function App() {
 
   const stageAvailable = Boolean(activeAppUi || live.status === "open");
   const stageVisible = stageAvailable && !stageCollapsed;
+  const canCompare = live.status === "open" && offeredWays(live.source).length === 2;
+  const compareVisible = canCompare && comparing && view === "chat" && stageVisible;
   const observed = observation && observation.from === modelState ? observation.content : null;
   const stateFrom = modelState && STATE_WAY_LABELS[modelState.way];
   const receiving = [activeVideoStream && "video", activeAudioStream && "audio", observed && `live state (${stateFrom})`,
@@ -699,7 +706,6 @@ export function App() {
 
         <nav className="view-switcher" aria-label="Host views">
           <button type="button" aria-controls="chat-view" aria-pressed={view === "chat"} onClick={() => selectView("chat")}>Chat</button>
-          <button type="button" aria-controls="compare-view" aria-pressed={view === "compare"} onClick={() => selectView("compare")}>Compare</button>
           <button type="button" aria-controls="mcp-client-view" aria-pressed={view === "mcp-client"} onClick={() => selectView("mcp-client")}>MCP Client</button>
         </nav>
 
@@ -756,6 +762,12 @@ export function App() {
 
       <LiveBar state={live} receiving={receiving} sharedWithModel={sharedWithModel} sharing={sharing} modelInUse={!appOnly}
         hasAudio={Boolean(activeAudioStream)} soundOn={soundOn}
+        comparing={canCompare ? compareVisible : undefined} onCompare={() => {
+          setComparing(!compareVisible);
+          if (compareVisible) return;
+          setStageCollapsed(false);
+          selectView("chat");
+        }}
         onSharingChange={setSharing} onSoundChange={setSoundOn}
         onStopMicrophone={() => sourcesRef.current?.stopMicrophone()} onReopen={handleReopen} onClose={handleDisconnect}
         onConnect={() => { if (live.status === "open") void openSource(live.server, live.source).catch(showNotice); }} />
@@ -763,9 +775,9 @@ export function App() {
       {consent && <ConsentDialog key={consent.request.kind} request={consent.request} modelInUse={!appOnly} onAnswer={consent.answer} />}
 
       <main className="host-main">
-        <section id="chat-view" aria-label="Chat" className={`chat-view ${appOnly && stageAvailable ? "app-only" : stageVisible ? "split-view" : ""} ${view === "compare" ? "compare-layout" : ""}`} hidden={view === "mcp-client"}>
+        <section id="chat-view" aria-label="Chat" className={`chat-view ${appOnly && stageAvailable ? "app-only" : stageVisible ? "split-view" : ""}`} hidden={view === "mcp-client"}>
           {/* Keep the same iframe node attached across view and stage visibility changes. */}
-          <section id="app-stage" className="app-stage" aria-label="App stage" hidden={!stageVisible}>
+          <section id="app-stage" className={`app-stage ${compareVisible ? "comparing" : ""}`} aria-label="App stage" hidden={!stageVisible}>
             <div className="stage-toolbar">
               <strong className="stage-title" title={title}>{title}</strong>
               {activeAppUi && (
@@ -797,9 +809,14 @@ export function App() {
                 <LiveState content={observed} />
               )}
             </div>
+            {compareVisible && live.status === "open" && (
+              <Compare live={live} sharing={sharing} modelLabel={activeModelLabel(provider, model)} stateUsedRef={stateUsedRef}
+                onClose={() => setComparing(false)}
+                ask={(question, state, signal) => modelBridgeRef.current!.ask(question, state, signal)} />
+            )}
           </section>
 
-          <section className="chat-column" aria-label="Conversation" hidden={view !== "chat" || (appOnly && stageAvailable)}>
+          <section className="chat-column" aria-label="Conversation" hidden={appOnly && stageAvailable}>
             {stageAvailable && (
               <div className="chat-toolbar">
                 <button type="button" className="button quiet stage-toggle" aria-controls="app-stage"
@@ -981,8 +998,14 @@ export function App() {
                             </button>
                             {offeredWays(source).includes("resource") && !attached && (
                               <button type="button" className="button quiet" disabled={live.status === "connecting"}
-                                title="Follow its state for the model, without a live connection" onClick={() => handleAttachFeed(server, source, true)}>
+                                title="Follow its state for the model, without a live connection" onClick={() => handleAttachFeed(server, source, { stateOnly: true })}>
                                 State only
+                              </button>
+                            )}
+                            {offeredWays(source).length === 2 && !attached && (
+                              <button type="button" className="button quiet" disabled={live.status === "connecting"}
+                                title="Open it, and see two ways to give a model its live state next to each other" onClick={() => handleAttachFeed(server, source, { compare: true })}>
+                                Compare
                               </button>
                             )}
                             </div>
@@ -996,11 +1019,6 @@ export function App() {
             </div>
           </section>
 
-          {view === "compare" && (
-            <Compare live={live} feeds={feeds} sharing={sharing} modelLabel={activeModelLabel(provider, model)}
-              stateUsedRef={stateUsedRef} onOpen={(server, source) => void openSource(server, source).catch(showNotice)}
-              ask={(question, state, signal) => modelBridgeRef.current!.ask(question, state, signal)} />
-          )}
         </section>
 
         <McpInspector

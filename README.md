@@ -94,10 +94,10 @@ Open **http://localhost:8080** in your browser.
 
 ### Compare the two ways to get live state
 
-Open **Compare** in the host and choose a source. Both ways follow it at the same time, next to its App or video. You see the state each one would give the model, when each update arrived, and the updates, requests and bytes so far. You can simulate the same network delay on both, and ask the selected model one question with each state. The CLI prints the same comparison as text:
+Choose **Compare** next to a source under Feeds, or in the bar above the stage once a source is open. Both ways follow it at the same time, below its App or video and beside the chat. You see the state each one would give the model, when each update arrived, and the updates, requests and bytes so far. You can simulate the same network delay on both, and ask the selected model one question with each state. The CLI prints the same comparison as text:
 
 ```bash
-pnpm cli --url http://localhost:3103/mcp --source tldraw-live-canvas --compare --delay 80
+pnpm cli --url http://localhost:3102/mcp --source collab-canvas --compare --delay 80
 ```
 
 `pnpm test:compare` checks how updates are matched and counted.

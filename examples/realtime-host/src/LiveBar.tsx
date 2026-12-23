@@ -1,4 +1,4 @@
-import { Mic, Pause, Play, RefreshCw, Volume2, VolumeX, X } from "lucide-react";
+import { Columns2, Mic, Pause, Play, RefreshCw, Volume2, VolumeX, X } from "lucide-react";
 import { acceptsMicrophone, type SourceState } from "./sources";
 
 interface LiveBarProps {
@@ -12,6 +12,9 @@ interface LiveBarProps {
   modelInUse: boolean;
   hasAudio: boolean;
   soundOn: boolean;
+  /** Is the comparison of its two ways to give live state shown? Undefined if it offers only one. */
+  comparing?: boolean;
+  onCompare: () => void;
   onSharingChange: (sharing: boolean) => void;
   onSoundChange: (on: boolean) => void;
   onStopMicrophone: () => void;
@@ -23,7 +26,7 @@ interface LiveBarProps {
 
 /** Always visible while anything is received or sent, with a way to stop each part. */
 export function LiveBar({
-  state, receiving, sharedWithModel, sharing, modelInUse, hasAudio, soundOn, onSharingChange, onSoundChange, onStopMicrophone, onReopen, onConnect, onClose,
+  state, receiving, sharedWithModel, sharing, modelInUse, hasAudio, soundOn, comparing, onCompare, onSharingChange, onSoundChange, onStopMicrophone, onReopen, onConnect, onClose,
 }: LiveBarProps) {
   if (state.status === "idle") return null;
   const { source, server } = state;
@@ -49,6 +52,10 @@ export function LiveBar({
               <button type="button" className="button quiet" aria-pressed={soundOn} onClick={() => onSoundChange(!soundOn)}>
                 {soundOn ? <Volume2 size={14} /> : <VolumeX size={14} />} {soundOn ? "Sound on" : "Sound off"}
               </button>
+            )}
+            {comparing !== undefined && (
+              <button type="button" className={`button ${comparing ? "secondary" : "quiet"}`} aria-pressed={comparing} aria-controls="compare-panel"
+                title="Two ways to give a model the live state of this source, next to each other" onClick={onCompare}><Columns2 size={14} /> Compare</button>
             )}
           </>
         )}
