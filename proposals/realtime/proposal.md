@@ -2,427 +2,278 @@
 
 - **Status:** Draft for discussion. Not a SEP.
 - **Author:** Ruben Casas ([@infoxicator](https://github.com/infoxicator))
-- **Related:** [Tool Streaming Brief (PR #43)](https://github.com/modelcontextprotocol/transports-wg/pull/43), [Events (SEP-3415)](https://modelcontextprotocol.io/seps/3415-events-extension), [Pluggable Transports (SEP-2598)](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2598), [Sessionless MCP (PR #25)](https://github.com/modelcontextprotocol/transports-wg/pull/25)
+- **Related:** [Tool Streaming Brief (PR #43)](https://github.com/modelcontextprotocol/transports-wg/pull/43), [Events (SEP-3415)](https://modelcontextprotocol.io/seps/3415-events-extension), [Sessionless MCP (SEP-2567)](https://modelcontextprotocol.io/seps/2567-sessionless-mcp), [Pluggable Transports (SEP-2598)](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2598)
 - **Prototype:** [mcp-realtime-channels-poc](https://github.com/infoxicator/mcp-realtime-channels-poc)
-- **More:** [questions for the group](discussion.md), [evidence](../../evidence/README.md), [how and why this changed](decisions.md), [prototype changes](prototype-changes.md)
+- **More:** [questions for the group](discussion.md), [evidence](../../evidence/README.md), [how and why this changed](decisions.md), [prototype contract](contract.md)
 
 ## Summary
 
-> How can any MCP host and server set up a live, supervised interaction in which people, apps and
-> models take part continuously, whatever they exchange and however it travels?
+> Should MCP define how people, apps and models take part in a live interaction, and let each interaction
+> use the delivery that suits it?
 
-MCP lets a model ask a question, start work, or learn that something happened. It has no
-agreed way to **take part in something while it is happening**: a conversation, a browser or
-terminal that a person is also using, a drawing in progress, a camera.
+MCP lets a model ask a question, start work, or learn that something happened. It has no agreed way to
+**take part in something while it is happening**: a browser or terminal that a person is also using, a conversation, a camera.
+Servers can build these today, but each one works only with hosts written for it.
 
-Servers can already build these with private connections and conventions. Each one then works
-only with hosts written for it. MCP Apps solved the same problem for user interfaces: servers could
-already return HTML, and what was missing was a form that every host understood.
+We suggest exploring an optional extension, `realtime`, with two parts kept apart:
 
-This proposes exploring an optional extension, `realtime`, in three parts that can be decided separately:
+- **What the interaction means:** what the source is, who may follow it, who has control, how it pauses and ends, and what
+  happens after a gap.
+- **How it travels (a binding):** existing tools and Events where they fit, or a WebSocket or WebRTC connection where they do not.
 
-1. **A common lifecycle.** How a host finds, opens, authorizes, pauses and ends a live interaction.
-2. **Interaction profiles.** What each kind of interaction needs, such as media, a terminal, or remote
-   display and input.
-3. **Taking part.** How people, apps and models share an interaction, hand over control, and
-   know what the others were seeing.
+**The question is broad. The [first specification](#a-small-first-specification) should be small.** Most of this page is a candidate design
+or an open experiment, and [the status table](#what-exists-today) says which. We ask the group to discuss the problem, help choose experiments, and
+say where the work belongs. We are not asking for space in the March 2027 release.
 
-**We want to keep the question broad and the first specification small.** The first version could be the
-lifecycle and one or two profiles. The rest is for experiments, some of which may show that MCP already
-has what is needed.
+## Two requirements
 
-We would like the working group to discuss the problem, help choose the first experiments, and say where the
-work belongs. We are not asking for space in the March 2027 release.
+### 1. Take over the exact browser the agent is using
+
+> Let me take over the exact browser the agent is operating, inspect its current state, interact with it freely, and
+> hand it back at any moment.
+
+Signing in is one example. Others are choosing a seat, correcting a form, or stopping a mistake. MCP already has features for parts of this, and they
+should be used where they fit:
+
+| Approach | Good at | Leaves open |
+| --- | --- | --- |
+| [URL elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation#url-mode-elicitation-requests) | **Secrets and third-party access.** The host opens an address and must not be able to inspect the page or what is typed. | It gives the *server* a credential. It does not sign in the browser the agent is using. The server asks, in reply to a request, and the host is not told the outcome. |
+| URL elicitation to a page that shows the agent's own browser. **Not tested** | The person gets the exact browser, and the host sees nothing. | The host cannot show who has control or stop its model by an agreed signal. The person cannot start it directly. Needs a web page. |
+| [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview) | **Long work that stops to ask for input,** and survives a lost connection. | The server chooses when to ask. Cancelling is a request that the server [may not honor](https://modelcontextprotocol.io/seps/2663-tasks-extension#task-cancellation), so it does not stop the agent at once. Carries no picture or input. |
+| [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) with its own connection | Seeing and controlling it, today, as fast as or faster than our prototype. | Needs a host that shows Apps. No agreed way to give its stream to a model or manage it. |
+| `realtime`, as proposed | Watching, control and handover that any host could offer. | A new agreement. The host passes on what the person types and sees, so it is trusted with it. |
+
+If the need is only "sign in to this service for me", URL elicitation may be enough. The case for something new is taking over *this* browser, at a moment the
+person chooses.
+
+### 2. Realtime with no iframe and no App
+
+The host follows a source on the model's behalf. The model observes, reacts and acts with ordinary tools, and no UI has to exist. An App is optional, and
+could show the same source to a person.
+
+1. The host opens or subscribes to the source, within what the user allowed in advance.
+2. It keeps what is recent, and decides what the model gets and when to start or interrupt a turn.
+3. The model acts through tools. Results say whether the action took effect.
+
+With no person watching, consent, a deadline, limits on cost and rules for which tools may run have to be set beforehand.
+
+**This does not always need a new connection.** Resources and Events already do it for current state and for things that happen. What is missing is an agreement for
+continuous or ordered sources, and for control.
+
+**What about Apps?** Our earlier drafts were too negative. An App from an unfamiliar server works in any host that supports Apps. The host
+[builds its network policy and may restrict it further](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx), and can
+tear the view down, which ends its connections. What nobody has agreed is how a host follows, pauses or passes to a model **one stream** inside an App. An App can send the
+model content, which the host may hold until the next user message.
 
 ## The gap
 
-Four uses lead this proposal, because each asks something different of a design.
-
-**Shared browser.** An agent gets stuck at a login page. The user takes over, signs in, and hands
-back. The person needs live video and input. The agent must not see the password, must stop
-acting while the person has control, and must know what is true when it resumes.
-
-**Voice conversation.** A user talks with a server that translates or answers. Sound goes both ways, and the
-user can interrupt. After a bad connection, old speech should be dropped, not played five seconds late.
-
-**Interactive terminal.** A person and an agent share one running program. Both need its output in order, and a
-way to type, interrupt, resize and take over. This should work in a command-line host with no UI for Apps.
-
-**Collaborative canvas.** "While I draw this, tell me which dependencies I forgot. What about *this*
-service?" The model needs to connect speech, pointing and drawing in time, and perhaps sketch
-alongside.
-
-Cameras, machine sounds, telemetry and shared documents raise the same questions, and we keep them in
-[the experiments](#what-to-try-next).
-
-### What today's features can do
-
-There are two questions here, and an earlier draft mostly asked the first: can today's features do it, and can a host
-do it with **a server it has never seen**?
+Two questions matter: can today's features do it, and can a host do it with **a server it has never seen**?
 
 | Need | Best option today | Can it be done? | With an unfamiliar server? |
 | --- | --- | --- | --- |
-| Model acts, or checks something | Tools | Yes | **Yes** |
+| Model acts, or reads the current state | Tools, resources | Yes | **Yes** |
 | Model learns that something happened | Events | Yes | **Yes** |
-| Model reads the current state | Resource and subscription | Yes | **Yes** |
 | Model looks at a picture now and then | Subscribed picture resource | Yes | **Yes** |
-| Person sees and controls something live | App with its own connection | Yes, as fast or faster | **Partly.** Needs a host with Apps. The host cannot see, pause or stop the stream. |
-| Model watches or listens continuously | Video or audio pieces from a tool | Yes, on good networks | **No.** Nothing says which tool is a live source, or how to read it. |
-| User speaks to a server | Audio chunks to a tool | Yes, at similar speed | **No.** Nothing says which tool wants the microphone, in what format, or to ask first. |
-| User holds a conversation | The same, with Events for the reply | Yes, at similar speed | **No.** Also needs rules for playback and interruption. |
-| Person and agent share a terminal, with no App | Tools to type, and Events for the output | Yes, as fast | **No.** Nothing says which tool types, or what the output looks like. |
+| Person signs in to a service for the server | URL elicitation | Yes | **Yes** |
+| Person sees and controls something live | App with its own connection | Yes, as fast or faster | **Yes, with Apps.** Not without, and the model does not share the stream |
+| Person takes over the agent's browser, with no App | URL elicitation to a page that shows it | **Not tested** | **No.** Nothing says who has control, or stops the model |
+| Model watches or listens continuously | Video or audio pieces from a tool | Yes, on good networks | **No.** Nothing says which tool is a live source, or how to read it |
+| User speaks to a server | Audio chunks to a tool, with Events for a reply | Yes, at similar speed | **No.** Nothing says which tool wants the microphone, in what format, or to ask first |
+| Person and agent share a terminal, with no App | Tools to type, Events for output | Yes, with similar delay and more traffic | **No.** Nothing says which tool types, or what the output looks like |
 | Model follows a drawing, gestures or raw measurements | Tools, Events or resources | **Not tested** | **Not tested** |
 
-The first question decides whether MCP needs a new *ability*. The second decides whether it needs an *agreement*, which is what a
-protocol provides. In our tests, every working design for continuous audio, video and terminals needed agreements that MCP does not have,
-and more than one design worked once it had them.
+The gap is mostly a missing **agreement**, not a missing ability. In our tests several designs worked once they had one.
+**Speed is not the case for this extension.** Today's features were often as fast on a good network. WebRTC gave sharper and steadier video on poor ones.
 
-**Speed is not the case for this extension.** Today's features were often as fast on a good network. WebRTC did give
-sharper and steadier video on slow or unreliable ones.
+## Candidate design
 
-### What we do not know
+### Meaning, separate from delivery
 
-Our tests measured how quickly small pieces of state and media arrive. They did not measure what an agent does with them.
-These questions are open:
+An earlier draft assumed that live traffic always needs a connection outside MCP. The terminal experiment showed otherwise.
 
-- Does a live model make better decisions when it perceives continuously?
-- Can a host supervise a whole interaction, including pausing it and handing over control?
-- What does live data other than media need? We tested a short text description of the current state, which resources handle well, and
-  a terminal, where tools with Events matched `realtime` once both had an agreement. Drawing, gestures and raw measurements are untested.
-
-An earlier draft limited `realtime` to audio and video because of those tests. They did not support that, and we
-[withdrew it](decisions.md#why-we-widened-the-scope-again).
-
-### Different information needs different delivery
-
-"Live data" is not one thing. This is the distinction the earlier draft missed.
-
-| Kind | Example | What matters | Where to start |
-| --- | --- | --- | --- |
-| Current state | Temperature now, the page that is open | Only the latest | Resource subscription |
-| Occurrence | Temperature crossed a limit | It must not be lost | Events, with replay if the server offers it |
-| Ordered changes | Terminal output, edits, drawing strokes | Every step, in order | **Open.** Events or a live connection. For a terminal, both worked equally well |
-| Timed samples | A waveform, a pointer's path, a musical clock | When each happened | **Open** |
-| Continuous media | Voice, video | Freshness, or completeness for a transcript | **Open.** WebRTC, or WebSocket for audio |
-| Input from a person | Keys, pointer, control | Order and quick response | **Open** |
-
-## Three parts
-
-### 1. A common lifecycle
-
-This is the smallest useful piece, and the same for every use:
-
-- Describe a **source**, such as a browser or a microphone, and refer to it from a tool result.
-- Open it with a check of access and consent, agree on a connection, and get a deadline.
-- Pause, end or revoke it, and clean up.
-
-The live traffic itself travels over WebRTC or WebSocket, outside JSON-RPC.
-
-### 2. Interaction profiles
-
-A lifecycle alone lets a host connect to an unfamiliar terminal and read a description of it. The host still cannot type
-into it, because nothing says how to send a key. An earlier version of the prototype had a message schema for each server. We
-removed them, because a schema did not tell a model what to do. That left a gap: **the prototype treats this traffic as
-private to the server and its App.** The one exception is a first [terminal profile](profiles/terminal.md), built as an experiment.
-
-A profile would define the least that two strangers need to agree on. A source would name the profiles it supports, and a host would
-support the ones it wants. Candidates, none of them decided:
-
-| Profile | What it might define | Reuse first |
+| | On tools and Events | On a WebSocket or WebRTC |
 | --- | --- | --- |
-| **Media** | Kind, direction, format, playback, interruption | WebRTC, and formats that live models use |
-| **Terminal** ([tried](profiles/terminal.md)) | Output, keys, size, exit, who has control. It could also run on tools and Events | Existing terminal conventions |
-| **Remote display and input** | Pointer and key events, size, who has control | Remote desktop conventions, and media for the picture |
-| **Timed data** | Timestamps, order, gaps, sampling rate | Events' payload schemas, telemetry formats |
-| **Application data** | Nothing about the content. It stays private to the server and its App. | What the prototype does today |
+| Follow | A push subscription | Open a connection |
+| Input from a person | Numbered tool calls | Frames |
+| Order | Per subscription, for [push and poll only](https://modelcontextprotocol.io/seps/3415-events-extension#ordering-and-delivery-guarantees). Webhooks are best effort | Per WebSocket, or per ordered WebRTC data channel. Not between media and data |
+| Catch up after a gap | Replay, [if the event type offers it](https://modelcontextprotocol.io/extensions/events/overview#cursors-and-delivery-guarantees) | Only what the agreement adds |
+| Slow receiver | [No flow control in the protocol](https://modelcontextprotocol.io/seps/3415-events-extension#cursors-replay-and-reliability). The agreement adds it | Partly built in. Our terminal had to add it too |
+| Audio and video | [Out of scope for Events](https://modelcontextprotocol.io/seps/3415-events-extension#choice-of-delivery-modes) | WebRTC, or WebSocket for audio |
 
-Merging documents, presence and roles stay with the application. They differ too much between apps to share.
+A binding on tools and Events needs no second network endpoint, which is a real advantage. It also has real limits: Events are designed for "human and automation scale".
+[Question 12](discussion.md#12-does-every-live-interaction-need-its-own-connection) compares them beyond typical delay.
 
-### 3. Taking part
+**Profiles** say the least that strangers must agree on for one kind of source. We built one, for a [terminal](profiles/terminal.md). Media, and remote display and input, are
+candidates. Merging documents, presence and roles stay with applications.
 
-**How a model takes part.** "Watching" can mean three things, and they need different support:
+### Three things with different lifetimes
 
-| Mode | What happens | State today |
+| | What it is | Example of what should not end it |
 | --- | --- | --- |
-| Informed | The model gets the latest information when it next runs | Works with a resource or an observation |
-| Woken | Something important starts or interrupts a turn | Events, with the host deciding |
-| Continuous | A live model perceives and responds at the same time | **The least tested,** and the main reason for this work |
+| **Source** | The browser, terminal or camera | Nobody watching |
+| **Interaction** | This person and this agent working together, and who has control | A lost connection, or a renewed token |
+| **Connection** | One socket, or one Events subscription | |
 
-**Who has control.** Browsers, terminals and remote desktops all need to say who may act now, whether control is shared, how a
-person takes it back at once, what happens to actions already on their way, and when the agent may resume. The prototype does part of this
-for its browser and its terminal. We think the way to **announce** a change of control may be common, while the rules for who
-may take it stay with the server.
+The prototype names sources and connections, but not interactions. Before inventing anything we would try the ordinary answer: a tool returns
+[an explicit handle](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#stateful-tools), and later calls name it. A handle is a name, not a permission, and the server checks access on
+every call ([question 13](discussion.md#13-what-should-survive-a-lost-connection)).
 
-**What was true when the model acted.** Media, state and actions can arrive at different moments, even on one connection.
-A model may see one booking in the video, read about another in the state, and then cancel the wrong one. Timestamps, state
-revisions and conditions on an action ("only if this is still selected") could prevent that. Several prototype tools already
-refuse an action based on an old revision, but nothing links a revision to a moment in the video.
+### Control that a late command cannot bypass
 
-**Who receives what.** A stream may be for the person, the model, an App, or all of them. Before a private moment, such as a
-login, the host needs to confirm that the model has stopped receiving. A notice that arrives after the frames is
-too late.
-
-**Apps.** One connection owned by the host could serve the person, a restricted App and the model. The prototype does this. We
-suggest a companion profile, developed with the Apps extension, so that `realtime` works without Apps and Apps can use it when
-both are present.
-
-## How it works
-
-1. The server describes a source. The host finds it from a tool result, or by listing.
-2. The **host** decides whether to connect, applying its policy and asking the user if needed.
-3. The host opens the source with one MCP request.
-4. Live traffic flows directly between server and host. The host shares it with the person, the model or an App.
-5. For actions with consequences, the model uses **ordinary tools**.
-6. Either side can end the connection by closing it.
+Announcing "the person has control" is not enough:
 
 ```mermaid
 sequenceDiagram
-    actor User
-    participant Model
+    actor Person
     participant Host
-    participant Server as MCP server
-    User->>Host: Book the 9am train
-    Host->>Model: User request
-    Model->>Host: Call open_browser
-    Host->>Server: tools/call
-    Server-->>Host: Result refers to source browser-1
-    Note over Host: Check policy and user consent
-    Host->>Server: realtime/open
-    Server-->>Host: Connection details and deadline
-    Server-)Host: Live video and state
-    Host-)Model: What the model should see
-    Model->>Host: Call browser_click
-    Host->>Server: tools/call
-    Server-->>Host: Result: login page needs the user
-    Note over Host,Server: Person takes control. Model stops receiving and acting
-    User-)Host: Signs in
-    Host-)Server: User input on the live connection
-    Note over Host,Server: Person hands back
-    Server-)Host: Signed in, booking page open
-    Host-)Model: Latest state
-    Model->>Host: Call browser_click
+    participant Server
+    Note over Server: The agent has control, generation 7
+    Host-)Server: Agent's click, generation 7 (delayed)
+    Person->>Host: Take over
+    Host->>Server: Take control
+    Server-->>Host: Person has control, generation 8
+    Person->>Host: Clicks and types
+    Host-)Server: The person's input
+    Person->>Host: Hand back
+    Host->>Server: Return control
+    Server-->>Host: Agent has control, generation 9
+    Note over Server: The late click arrives
+    Server-->>Host: Refused. It belongs to generation 7
 ```
 
-The model never receives a socket, ticket or SDP, and the user never chooses a transport. The first tool call finishes at
-the handoff, so nothing has to interact with a call that is still running.
+The candidate is a **control generation**: a number that the server changes at every handover and checks immediately before it carries out an action. It is separate from a revision
+of the page or document, because control can change twice while the page stays the same. It cannot undo an action that has already run.
 
-### Why the model acts through tools
+The prototype checks who has control when a command runs, so it refuses this click while the person has control. After the handback it would run it.
+**Generations are not built or tested** ([question 9](discussion.md#9-should-mcp-define-a-common-way-to-hand-over-control)).
 
-A tool call has a schema, approval and a result. In early versions of the prototype the model acted over the live
-connection, and it was told that edits had worked when the server had rejected or dropped them.
+### Recovery depends on the data
 
-So tools are the right default for anything with consequences. That experience says nothing about light, short-lived
-actions, such as an agent's pointer, a temporary mark or a sketch. We would like to
-[leave room for those](discussion.md#5-should-the-model-act-through-tools-or-over-the-connection).
+| After a gap | Suits |
+| --- | --- |
+| Continue from a known position | Terminal output, edits |
+| Deliver what was missed | Alerts |
+| Replace with the current state | A dashboard, the open page |
+| Drop it | Live speech, pointer movement |
+| Check again before running | Commands typed while offline |
 
-Servers decide who acted from the authorized caller, not from the content of a message.
+No transport can choose for us, so a profile should. In our terminal test, tools kept all ten keys typed while offline and `realtime` lost all ten. Neither is right by default: an old command can be
+harmful at a new prompt.
 
-### If live access is not available
+### Who receives, and who acts
 
-The source must still be useful. A server also offers an ordinary tool or resource for the current state. A host without
-the extension ignores the reference and uses the rest of the tool result.
+- **Tools for anything with consequences.** They have a schema, approval and a result. Early versions of the prototype acted over the connection, and the model was told that
+  edits had worked when they had not. Light actions, such as an agent's pointer, are [still open](discussion.md#5-should-the-model-act-through-tools-or-over-the-connection).
+- **One account can hold several participants:** a person, their agent, an App, a second host. Authorization names the account, not which of them acted
+  ([question 14](discussion.md#14-how-does-a-server-know-who-is-acting)).
+- **The model can be informed, woken or continuous.** Informed means that it sees the latest state when it next runs. Woken means that something starts a turn. Continuous means that a live model perceives as it
+  responds, and is the least tested.
+- **A continuous source does not need a continuous model.** A host or a server could keep recent history, and give an ordinary model the part it needs
+  ([question 15](discussion.md#15-how-can-a-model-that-takes-turns-use-live-sources-from-several-servers)).
 
-### When something simpler is enough
+## What exists today
 
-- **Something happened:** use Events. Ask for replay if it must not be missed, because it is optional.
-- **The current state of something:** use a resource, with a subscription.
-- **Partial output from one tool call:** use Tool Streaming.
-- **An occasional look at a document or picture:** use a tool or resource.
-- **Safety control of a machine:** keep it on the server. A live view can help a person supervise, but must not be what keeps it safe.
+| | Status |
+| --- | --- |
+| `realtime/list`, `open` and `close`, over WebRTC and WebSocket, with access checks and an enforced deadline | **Implemented prototype** ([contract](contract.md)) |
+| State for a model by resource or on the connection. Sources opened with no App | **Implemented prototype** |
+| Control in the browser and the terminal: person, agent or shared, checked when a command runs | **Implemented prototype.** Two versions, not one definition |
+| Terminal on four designs. Rules for sharing it. Poor networks. Unfamiliar servers | **Experiments, with results** ([evidence](../../evidence/README.md)) |
+| One meaning on several bindings, interaction handles, control generations, confirmed private handover, participant identity, declared recovery | **Candidate design.** Not built |
+| A real live model, a host that runs an agent with no UI at all, history kept by the host, several servers at once, drawing, gestures, raw measurements | **Open experiments.** No result here |
+
+Everything comes from one author, so it shows feasibility, not interoperability.
+
+**Results in favour**
+
+- With an agreement, one general host opened video and audio from servers it had never seen, and a command-line host became a full terminal, with no App.
+- WebRTC's video was sharper and froze for less time with packet loss or a slow link.
+- Explicit handover prevented every wrong command in 36 scripted tasks, and still let the agent act.
+- A terminal key cost 10 bytes on the connection, and one request and 1,370 bytes with tools and Events.
+
+**Results against**
+
+- Tools with Events carried the same terminal, with much the same typical and slowest delay for a key, and kept keys that `realtime` lost.
+- An App with its own connection matched or beat `realtime` for remote control. A plain WebSocket was usually faster than WebRTC, and tools held a spoken conversation.
+- At the same picture rate, tools and `realtime` missed the same events. Subscriptions were enough for short text state.
+- Events recovered an alert that a live connection lost.
+- The handover message could travel through a tool, so it is not a case for a connection.
+
+## A small first specification
+
+If the experiments support it, a first SEP could contain only:
+
+1. **A description of a live source,** and a way to refer to it from a tool result.
+2. **Start, pause and end,** with consent, access checks and a deadline.
+3. **One profile, with its rules for control and recovery,** on the binding or bindings that proved enough.
+
+It would leave out cross-server features, participant identity, shared time, history, confirmed private handover and every other profile. We would
+not fix `realtime/list`, `open` and `close` as the answer until the same interaction has run on two bindings, and someone else has built a host or server from the text alone.
+MCP asks for [two independent implementations](https://modelcontextprotocol.io/extensions/overview#creating-extensions) before an extension is stable.
+
+A tool result in the prototype refers to a source like this. Names are not final, and the [contract](contract.md) has the rest:
+
+```json
+{
+  "content": [{ "type": "text", "text": "The browser is ready." }],
+  "_meta": { "io.modelcontextprotocol/realtime": { "sourceId": "browser-1" } }
+}
+```
+
+A host without the extension ignores the reference and uses the rest of the result, and an ordinary tool or resource gives it the current state.
+
+## What to try next
+
+Each experiment includes the best version we can build with today's features. We will report it if that is enough. Measure whether the task succeeded, wrong actions,
+the slowest cases, interruption, recovery, traffic and the cost of staying connected, not only typical delay.
+
+| Experiment | It would weaken the case for `realtime` if |
+| --- | --- |
+| **1. Take over the agent's browser.** Compare URL elicitation and Tasks, an App with its own connection, and a host-managed version. Include commands in flight, private moments and a lost connection | URL elicitation or an App does it as well, in hosts people use |
+| **2. One interaction, two bindings.** The same control and recovery rules on tools and Events, and on a connection | Tools and Events are enough. Then define the meaning only |
+| **3. A stranger's implementation.** Someone builds a host or server from the text alone | They need private help, or find that a convention would do |
+| **4. A headless agent across several servers,** with history kept by the host or by each server | A history tool on each server answers as well |
+| **5. A real live model.** "Did the vibration start before the warning light, and did the sound change?" | Continuous perception does not improve answers |
+| **6. Draw, point and talk** while a model responds | A snapshot after each sentence works as well |
+| **7. A long voice session** with interruptions and lost connections | People do not notice the difference |
+
+Done: a [command-line host with an unfamiliar terminal](discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile). It supported the agreement and not a particular binding.
+
+## Security
+
+- **A pause is not isolation from the host.** Pausing keeps the model from receiving. The host still shows the picture and passes on the keys, so its software could see a password. Secrets that must not pass through the
+  host belong in [URL elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation#url-mode-elicitation-requests).
+- Before private activity starts, the host should confirm that the model has stopped receiving and acting. Buffered content must not be sent on, and reconnecting must not end the pause
+  ([question 8](discussion.md#8-how-should-private-moments-be-handled)). The prototype has a pause, but no confirmation.
+- **Losing a connection is not handing back.** In the prototype, once the last view is gone the browser lets the agent act again within two seconds, and the terminal after 15. The first is probably wrong during a sign-in.
+- Access is checked for each source, connection and action. Handles and connection IDs are not credentials. Tickets are single-use, short-lived and not placed in a URL.
+- Microphone and camera need separate, explicit consent, and a visible sign while in use.
+- WebRTC can reveal network addresses. Hosts should be able to require a relay.
+- Media, state and Events are untrusted input. Text on a screen must not authorize a tool call, above all when no person is watching.
+- Safety controls of a machine stay on the server. A live view can help supervise, but must not be what keeps it safe.
 
 ## Relation to other work
 
 | Work | Relation |
 | --- | --- |
-| Tool Streaming (PR #43) | We suggest that it covers output from one call, and `realtime` covers sources that exist before and after a call. **The group has not settled this.** PR #43 also mentions supervision by a model or user, and handover to live models. |
-| Events | The first choice for occurrences, and possibly for ordered changes. A timed data profile could reuse its schemas. |
-| Resource subscriptions | The first choice for current state. They do not say how fresh the state must be, whether it should replace what the model has, or how it relates to a live stream. |
-| Tasks | They report the status and result of work. A connection does not keep a task alive, and closing it does not cancel one. |
-| MCP Apps | Optional, with a companion profile. |
-| Pluggable Transports (SEP-2598) | They carry MCP messages. This traffic is not MCP messages. |
+| Tool Streaming (PR #43) | We suggest that it covers output from one call, and this covers sources that exist before and after it. **The group has not settled this.** The brief also mentions steering, and handover to live models |
+| Events | First choice for things that happen, and a candidate binding for ordered data at modest rates. Its authors leave multimedia and high-throughput streams to [a separate proposal](https://modelcontextprotocol.io/seps/3415-events-extension#choice-of-delivery-modes) |
+| Resource subscriptions | First choice for current state |
+| Tasks, URL elicitation | First choice for long work, for input it needs, and for secrets |
+| MCP Apps | Optional. One connection held by the host can also serve an App, which the prototype does. A companion profile could define it |
+| Pluggable Transports (SEP-2598) | Carries MCP messages. Audio, video and terminal bytes are not MCP messages |
 
-## Illustrative protocol
+This does not bring sessions back. No other request depends on the connection. But a live connection is state, and one server instance holds it.
 
-This shows the lifecycle in the prototype. Names and fields are not final, and there are
-[other ways to do it](discussion.md#3-do-we-need-new-methods-or-only-an-agreed-address). [contract.md](contract.md) has the
-full version. Apart from the terminal experiment, it does not yet include interaction profiles, control, shared time, or recipients.
-
-A tool result refers to a source:
-
-```json
-{
-  "content": [{ "type": "text", "text": "The browser is ready." }],
-  "_meta": {
-    "io.modelcontextprotocol/realtime": { "sourceId": "browser-1" }
-  }
-}
-```
-
-`realtime/list` describes sources:
-
-```json
-{
-  "sources": [{
-    "id": "browser-1",
-    "title": "Shared browser",
-    "profiles": ["webrtc"],
-    "media": [{ "kind": "video", "direction": "server-to-host" }],
-    "data": ["observations", "app"],
-    "stateResource": "browser://browser-1/state"
-  }]
-}
-```
-
-`realtime/open` connects to one. With WebRTC it exchanges an offer and answer:
-
-```json
-{ "sourceId": "browser-1", "profile": "webrtc", "offer": "v=0..." }
-```
-
-```json
-{
-  "connectionId": "rt_8f2c",
-  "profile": "webrtc",
-  "answer": "v=0...",
-  "authorizedUntil": "2027-01-12T17:00:00Z"
-}
-```
-
-With WebSocket it returns a URL and a short-lived, single-use ticket. `realtime/close` cleans up when the connection cannot be
-closed normally. To continue after the deadline or a lost connection, the host opens the source again.
-
-**State for the model** has two forms in the prototype: a subscribed resource, or a message on the connection that replaces the
-one before it. [Question 1](discussion.md#1-how-should-a-model-follow-the-current-state) compares them.
-
-## Design questions
-
-### Could a resource advertise `camera://host:9999`?
-
-For naming a source, yes. It may be better than a new list method.
-
-For connecting, we earlier said that a fixed address cannot negotiate WebRTC and is unsafe. **That was too strong.** It is true of the
-address we tested, which was a WebSocket with no authentication. A fixed HTTPS address can check a token, accept a WebRTC offer and return
-an answer. [WHIP](https://www.rfc-editor.org/rfc/rfc9725.html) does this for sending media one way, and a similar convention could
-work both ways. An address created by reading a resource also worked in our tests.
-
-We still lean towards an explicit open operation, because it puts access, consent, a deadline and ending in one place.
-We have not yet compared it with the strongest version of the alternative.
-[Question 3](discussion.md#3-do-we-need-new-methods-or-only-an-agreed-address) sets this out.
-
-### Is audio and video separate from the general case?
-
-The media itself is, and WebRTC already handles it. Finding a source, handing off from a tool, consent, access and
-ending are the same for a camera and a terminal, and a shared browser needs media, input and state together. That is why we
-suggest one lifecycle with separate profiles.
-
-### Can people on different hosts share a source?
-
-Yes. The server holds the shared state, and each host opens its own connection with its own authorization. Presence, roles and
-conflicts are for the server to decide.
-
-### What about Streamable HTTP and stdio?
-
-The MCP messages are ordinary requests and work over either. The live connection is separate:
-
-- **Streamable HTTP:** the host connects directly, or through a TURN relay when WebRTC has no direct route.
-- **stdio:** the server can listen on loopback, but some environments forbid local ports. The
-  [HTTP/2 over STDIO](https://github.com/modelcontextprotocol/transports-wg/pull/79) work may offer a better path.
-
-### Does this bring sessions back?
-
-It does not add an MCP session, and no other request depends on the connection. But a live connection is state, and one
-server instance holds it. A server with several instances needs shared storage or routing, which the prototype supports.
-
-## Security requirements
-
-- Opening a source uses the same authorization as other MCP requests. The server checks access to the specific source.
-- Tickets are short-lived, single-use, and not placed in a URL. A `connectionId` is not a credential.
-- The deadline is enforced on the live connection. Its name and end reasons should match the subscription
-  authorization drafts ([PR #67](https://github.com/modelcontextprotocol/transports-wg/pull/67),
-  [PR #68](https://github.com/modelcontextprotocol/transports-wg/pull/68)).
-- Hosts need consent before connecting, and a visible indication while anything is received or sent. A microphone or camera
-  needs separate, explicit consent.
-- **Hosts must control who receives each stream:** the person, the model, an App, or a model provider. Before private activity
-  starts, the host confirms that the model has stopped receiving and that its actions are on hold. Content already in a buffer
-  must not be sent on, and a reconnection must not end the pause
-  ([question 8](discussion.md#8-how-should-private-moments-be-handled)). The prototype has a pause in the host,
-  but no confirmed handover.
-- WebRTC can reveal network addresses. Hosts should be able to require a relay.
-- Media and state are untrusted input. Text on screen or speech can carry a prompt injection, and must not authorize a tool call.
-
-## Evidence so far
-
-The prototype has eleven example servers, a browser host and a command-line client. All of it comes from one author, so it
-shows feasibility, not interoperability. The [evidence](../../evidence/README.md) has the numbers and their limits.
-
-| Shown | Not shown |
-| --- | --- |
-| One host, with no code for a particular server, opened video and audio from servers it had never seen. | Independent hosts and servers working together |
-| It works without an App. A command-line host became a full terminal for two servers it had never seen. | That a terminal needs `realtime`. Tools with Events performed the same once both had an agreement |
-| The lifecycle works: checked access, an enforced deadline, and closing from another instance. | stdio, a full OAuth login, a TURN relay |
-| Events recovered an alert that a live connection lost, on a server that offers replay. | Drawing, gestures, raw telemetry or a shared clock compared with today's features |
-| Tools carried audio and a conversation at a similar speed, with private agreements. | Whether real speech and people prefer fresh or complete audio |
-| At the same picture rate, tools and realtime missed the same things. | **Whether continuous perception helps a real model.** No live model has been tested |
-| A person can take over and hand back a shared browser and a terminal. In a test with scripts, this prevented every wrong command in the terminal. | How often real people and models collide |
-
-## What to try next
-
-The next experiments should measure outcomes, not more delays: whether the task succeeded, wrong actions, lost
-interactions, cost, what people thought, and **how much had to be agreed privately**. Each should include the best version with
-today's features, and we will report it if that is enough.
-
-| Experiment | What it would tell us |
-| --- | --- |
-| A live model answers "did the vibration start before the warning light, and did the sound change?" | Whether continuous perception improves decisions |
-| Two independent hosts use the same unfamiliar server | Whether the lifecycle and a profile are enough to agree on |
-| A person and an agent act in one browser at the same time | Whether handover and revisions prevent wrong actions |
-| ~~A command-line host opens an unfamiliar terminal, with no App~~ **Done** | An agreement for terminals is useful. It works [as well on tools and Events](discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile) |
-| Someone draws, points and talks while a model responds | Whether continuous collaboration does something a snapshot cannot |
-| A long voice session with interruptions and lost connections | Which rules for freshness and recovery people prefer |
-| One connection shared by a person, a restricted App and a model | Whether a host in the middle improves privacy and portability |
-
-## Prior work
-
-- **[SEP-1288, WebSocket Transport](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1288):**
-  closed. A main concern was that browser WebSockets cannot set an authorization header. Here, authorization happens on the MCP
-  request instead.
-- **[SEP-2433, Transfer Descriptors](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2433):**
-  closed. A broader proposal for negotiating transfers outside MCP.
-- **[SEP-2532, Resource Streaming](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2532):**
-  binary resource content. It could suit finite media, but does not negotiate a live connection.
-- **[ext-apps #737](https://github.com/modelcontextprotocol/ext-apps/issues/737):** an independent request about
-  keeping WebRTC sessions alive for server-rendered CAD in Apps.
-- **[Pi Roam](research/pi-roam.md):** a shared workspace for people and agents. It is built on live connections, ordered
-  changes and presence, while its agent reads documents only when asked. That shows one way for an agent to take part, not
-  the only one.
-- **[Review of PR #43](https://github.com/modelcontextprotocol/transports-wg/pull/43#discussion_r3431589556):**
-  Peter Alexander noted that live media has unclear model integration and may warrant its own working group. We agree
-  that model integration is the hard part, and have made it a part of its own.
-
-## Questions for the group
-
-[discussion.md](discussion.md) has the options, the case for and against each, what we know and what we recommend.
-
-**About the shape of the work**
-
-- [Question 9](discussion.md#9-should-mcp-define-a-common-way-to-hand-over-control): should MCP define a common way to hand over control between people and agents?
-- [Question 10](discussion.md#10-how-should-a-host-relate-media-state-and-actions-in-time): how should a host relate media, state and actions in time?
-- [Question 11](discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile): which interactions, beyond media, deserve a shared profile?
-- [Question 7](discussion.md#7-where-does-this-work-belong): where does this work belong?
-
-**About the mechanism**
-
-- [Question 1](discussion.md#1-how-should-a-model-follow-the-current-state): how should a model follow the current state?
-- [Question 2](discussion.md#2-webrtc-only-or-websocket-too): WebRTC only, or WebSocket too?
-- [Question 3](discussion.md#3-do-we-need-new-methods-or-only-an-agreed-address): do we need new methods, or only an agreed address?
-- [Question 4](discussion.md#4-how-does-a-host-find-a-source): how does a host find a source?
-- [Question 5](discussion.md#5-should-the-model-act-through-tools-or-over-the-connection): should the model act through tools or over the connection?
-- [Question 6](discussion.md#6-should-the-first-version-include-the-users-microphone-and-camera): should the first version include the user's microphone and camera?
-- [Question 8](discussion.md#8-how-should-private-moments-be-handled): how should private moments be handled?
+**Prior work:** [SEP-1288, WebSocket Transport](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1288) (closed, partly because browser WebSockets cannot set an authorization header, which is why we authorize on an MCP
+request); [SEP-2433, Transfer Descriptors](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2433) (closed); [SEP-2532, Resource Streaming](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2532) (open,
+for finite binary content); [ext-apps #737](https://github.com/modelcontextprotocol/ext-apps/issues/737) (an independent request about WebRTC sessions in Apps); [Pi Roam](research/pi-roam.md) (a shared workspace whose agent
+reads on demand); and [a review comment on PR #43](https://github.com/modelcontextprotocol/transports-wg/pull/43#discussion_r3431589556), which says that live media has unclear model integration and may
+need its own group.
 
 ## Next steps
 
-1. Discuss the problem and the three parts with the group. We do not think every design question needs an answer first.
-2. Choose two or three experiments together, and find a second host or server to take part.
-3. Bring in people who work on Apps, Events and live models.
-4. Specify the lifecycle first, then add profiles as experiments support them.
+1. Discuss the problem and the two requirements. The [15 questions](discussion.md) do not all need answers first.
+2. Choose two or three experiments, and find a second host or server.
+3. Decide [where the work belongs](discussion.md#7-where-does-this-work-belong). It spans several groups.
+4. Write a SEP only for what the experiments support.

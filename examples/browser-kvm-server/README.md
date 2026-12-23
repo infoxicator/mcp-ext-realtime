@@ -129,7 +129,7 @@ pnpm --filter @mcp-realtime/browser-kvm-server test:smoke
 ### For a live connection (Pros)
 - The person has to see and use a page that runs on another machine. That needs continuous pictures one way and quick input the other.
 - Key presses took about **41 ms** both as tool calls and on a connection, but a tool call used **985 bytes/key** against **49 bytes/key**, and overlapping calls sometimes arrived out of order.
-- An App could open its own connection to the server, but then every server builds its own streaming, the App needs direct network access, and the host cannot see, stop, or share the stream.
+- An App could open its own connection to the server. Then every server builds its own streaming, the App needs network access, and the host can only close the whole App. It has no agreed way to see, pause or share the stream itself.
 
 ### Against (Cons)
 - The model does not need it. Its actions are tools, and the text state is enough for this story.

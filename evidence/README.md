@@ -13,6 +13,10 @@ A later task, [10](#10-an-unfamiliar-terminal), adds ordered data: a terminal. T
 limit its scope to audio and video, which [went too far](../proposals/realtime/decisions.md#why-we-widened-the-scope-again). The
 [next experiments](../proposals/realtime/proposal.md#what-to-try-next) should measure outcomes.
 
+> **Later note, 23 December 2026.** The numbers below are unchanged, but two conclusions were worded too strongly. Tools with Events are said to "perform the same" as realtime for a terminal: that is
+> true of the delay for a key, and not of traffic, requests, recovery or flow control, which [the table](#10-an-unfamiliar-terminal) shows. The cost of staying connected was not measured. And a host is said to be unable to stop
+> an App's own connection: it can close the App and restrict where it connects, but has no agreed way to manage one stream. See [decisions.md](../proposals/realtime/decisions.md#what-the-second-review-changed).
+
 ## At a glance
 
 | Task | What we found | What it suggests | Confidence |

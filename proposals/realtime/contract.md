@@ -10,6 +10,9 @@ It covers the common lifecycle, media, and state for a model. A first interactio
 There is nothing yet for remote input or timed data, a common way to hand over control, shared time, or who may receive each stream. The proposal wants to explore those, so the
 limits here, such as treating `app` messages as private, are choices of this prototype and not conclusions.
 
+Every live source here uses a connection of its own. The proposal now treats that as one option ([question 12](discussion.md#12-does-every-live-interaction-need-its-own-connection)). What it calls a
+binding is `profile` here. Interaction handles, control generations, participants, recovery rules and a confirmed private handover are ideas in the proposal, and **not in this contract**.
+
 ## Names
 
 | Old | New |
