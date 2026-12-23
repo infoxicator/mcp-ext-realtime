@@ -69,7 +69,11 @@ const archives = {
   "nasa-artemis-moon": archive("nasa-artemis-moon"),
   "nasa-solar-dynamics": archive("nasa-solar-dynamics"),
 };
-const nasaLive = youtubeSource("https://www.youtube.com/@NASA/live", "NASA's public live stream");
+/** The cameras outside the station. Then whatever NASA shows live, which is often video from the station. */
+const liveStreams = [
+  youtubeSource("https://www.youtube.com/watch?v=1NnJYU17ulc", "the International Space Station"),
+  youtubeSource("https://www.youtube.com/@NASA/live", "NASA's public live stream"),
+];
 
 const configured = () => configuredSource("NASA_STREAM_URL");
 
@@ -80,8 +84,10 @@ export async function* resolveFeed(id: string): AsyncGenerator<VideoSource> {
     return;
   }
   if (id === DEFAULT_FEED) {
-    const source = await nasaLive();
-    if (source) yield source;
+    for (const live of liveStreams) {
+      const source = await live();
+      if (source) yield source;
+    }
   }
   yield* await archives[id as ArchiveFeedId]() ?? [];
 }

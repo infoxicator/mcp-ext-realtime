@@ -11,7 +11,7 @@ export async function serve({ kind, seed, every }: { kind: string; seed: number;
   const laterMs = every ? 10_000 : 30_000;
   const later = <T extends { from: number; to: number }>(span: T | undefined) => span && { ...span, from: span.from + laterMs, to: span.to + laterMs };
   const { camera, telemetry, maintenance } = makeScenario(kind as Kind, "clean", seed);
-  const common = { keepMs: 600_000, ...(every ? { lengthMs: 86_400_000, loopMs: every * 1000 } : { lengthMs: 60_000 }) };
+  const common = { keepMs: 600_000, observations: true, ...(every ? { lengthMs: 86_400_000, loopMs: every * 1000 } : { lengthMs: 60_000 }) };
   const soundAt = camera.sound.at + laterMs;
 
   const lab = await Lab.start();

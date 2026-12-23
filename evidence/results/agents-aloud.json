@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-22",
+  "node": "v24.14.0",
+  "report": [
+    {
+      "label": "Events wake an agent, text",
+      "way": "wake",
+      "medium": "text",
+      "question": "Checkout is low. Please find the cost together.",
+      "firstReplyMs": 20547,
+      "completeMs": 85828,
+      "simulatedMs": 75000,
+      "turns": 5,
+      "interruptions": 0
+    },
+    {
+      "label": "Tools and Events, stays live, text",
+      "way": "events",
+      "medium": "text",
+      "question": "Checkout is low. Please find the cost together.",
+      "firstReplyMs": 1029,
+      "completeMs": 8359,
+      "simulatedMs": 0,
+      "turns": 5,
+      "interruptions": 1
+    },
+    {
+      "label": "Realtime, text",
+      "way": "realtime",
+      "medium": "text",
+      "question": "Checkout is low. Please find the cost together.",
+      "firstReplyMs": 2485,
+      "completeMs": 9796,
+      "simulatedMs": 0,
+      "turns": 5,
+      "interruptions": 1
+    },
+    {
+      "label": "Tools and Events, stays live, voice",
+      "way": "events",
+      "medium": "sound",
+      "question": "Checkout is low. Please find the cost together.",
+      "firstReplyMs": 1028,
+      "completeMs": 38050,
+      "simulatedMs": 0,
+      "turns": 5,
+      "interruptions": 1
+    },
+    {
+      "label": "Realtime, voice",
+      "way": "realtime",
+      "medium": "sound",
+      "question": "Checkout is low. Please find the cost together.",
+      "firstReplyMs": 951,
+      "completeMs": 37980,
+      "simulatedMs": 0,
+      "turns": 5,
+      "interruptions": 1
+    }
+  ]
+}

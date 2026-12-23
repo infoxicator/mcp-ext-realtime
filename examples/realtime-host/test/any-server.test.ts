@@ -14,7 +14,7 @@ import { STATE_WAYS, type StateWay } from "@mcp-realtime/state-compare";
 import { SourceController, type ConsentRequest, type SourceState } from "../src/sources";
 import { gauge, intercom, startUnseenServer, tank } from "./unseen-server";
 
-type ModelStep = (request: AgentTurnRequest) => AgentTurnResult;
+type ModelStep = (request: AgentTurnRequest) => AgentTurnResult | Promise<AgentTurnResult>;
 const call = (name: string, args: Record<string, unknown> = {}): AgentTurnResult => ({ text: "", toolCalls: [{ id: crypto.randomUUID(), name, arguments: args }] });
 const say = (text: string): AgentTurnResult => ({ text, toolCalls: [] });
 const contextOf = (request: AgentTurnRequest) => (request.context ?? []).map((block) => block.type === "text" ? block.text : "[image]").join("\n");
@@ -75,7 +75,8 @@ async function createHost(t: TestContext, urls: string[], agree: (request: Conse
     if (input !== "/api/agent/turn") return realFetch(input, init);
     const request = agentTurnRequestSchema.parse(JSON.parse(init!.body as string));
     requests.push(request);
-    return Response.json(steps.shift()?.(request) ?? say("Done."));
+    const stopped = new Promise<never>((_, reject) => init!.signal?.addEventListener("abort", () => reject(init!.signal!.reason), { once: true }));
+    return Response.json(await Promise.race([steps.shift()?.(request) ?? say("Done."), stopped]));
   });
   bridge.configure({ provider: "openai-agent", apiKey: "mock", model: "", autoReact: false, enableMic: false, serverKeyReady: false });
   t.after(async () => {
@@ -84,7 +85,7 @@ async function createHost(t: TestContext, urls: string[], agree: (request: Conse
     await Promise.all(servers.map(({ client }) => client?.close()));
   });
   return {
-    servers, asked, states, feed, requests, notices, sources, bridge,
+    servers, asked, states, feed, requests, notices, sources, bridge, steps,
     async prompt(text: string, ...next: ModelStep[]) {
       steps.push(...next);
       await bridge.sendUserPrompt(text);
@@ -319,6 +320,51 @@ test("a new state starts a turn only if the user turned that on", async (t) => {
   await invokeServerTool(host.servers[0], "set_brine", { percent: 7 }, "user", () => {});
   await until(() => host.requests.length === 1, "the automatic turn");
   assert.match(contextOf(host.requests[0]), /Brine is 7%/);
+});
+
+test("a model that follows live changes closely stays quiet, keeps the user's request, and lets the user interrupt", async (t) => {
+  const server = await startUnseenServer();
+  t.after(() => server.close());
+  const host = await createHost(t, [server.url]);
+  await host.sources.open(host.servers[0], tank.id);
+  await host.prompt("Tell me when the brine passes 80%.", () => say("I will."));
+  const closely = { provider: "openai-agent", apiKey: "mock", model: "", autoReact: true, autoIntervalMs: 0, enableMic: false, serverKeyReady: false } as const;
+  host.bridge.configure(closely);
+  const change = (percent: number) => invokeServerTool(host.servers[0], "set_brine", { percent }, "user", () => {});
+
+  for (let percent = 11; percent < 19; percent += 1) {
+    const before = host.requests.length;
+    host.steps.push(() => say("[nothing to say]"));
+    await change(percent);
+    await until(() => host.requests.length > before, `the turn for ${percent}%`);
+  }
+  assert.equal(host.feed.some(({ text }) => text.includes("[nothing to say]")), false);
+  assert.match(JSON.stringify(host.requests.at(-1)!.messages), /Tell me when the brine passes 80%/);
+
+  // Turns with something to say are kept, but they do not push out the request either.
+  for (let percent = 21; percent < 29; percent += 1) {
+    const before = host.requests.length;
+    host.steps.push(() => say(`Now ${percent}%.`));
+    await change(percent);
+    await until(() => host.requests.length > before, `the turn for ${percent}%`);
+  }
+  const { messages } = host.requests.at(-1)!;
+  assert.match(JSON.stringify(messages), /Tell me when the brine passes 80%/);
+  assert.doesNotMatch(JSON.stringify(messages), /Now 21%/);
+
+  // It acts, and is still thinking about the result when the user speaks.
+  let thinking = false;
+  host.steps.push(() => call("set_brine", { percent: 60 }), () => { thinking = true; return new Promise(() => {}); });
+  await change(50);
+  await until(() => thinking, "the model to think");
+  host.steps.push((request) => {
+    const said = JSON.stringify(request.messages);
+    assert.equal(request.messages.at(-1)!.content, "Stop, that is too much.");
+    assert.match(said, /Brine set to 60%/, "What it did before is not forgotten.");
+    return say("Stopped.");
+  });
+  await host.bridge.sendUserPrompt("Stop, that is too much.");
+  await until(() => host.feed.at(-1)?.text === "Stopped.", "the answer to the user", 2_000);
 });
 
 test("a server without the extension still gives the model its tools, also when names clash", async (t) => {

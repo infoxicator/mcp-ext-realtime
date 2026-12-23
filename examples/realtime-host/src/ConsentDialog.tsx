@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { ConsentRequest } from "./sources";
 
 /** Asks before the host connects a source for the model, and separately before it sends the microphone. */
-export function ConsentDialog({ request, onAnswer }: { request: ConsentRequest; onAnswer: (agreed: boolean) => void }) {
+export function ConsentDialog({ request, modelInUse, onAnswer }: { request: ConsentRequest; modelInUse: boolean; onAnswer: (agreed: boolean) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const { kind, server, source } = request;
   const receives = [...new Set(source.media?.flatMap((media) => media.direction === "server-to-host" ? [media.kind] : []))];
@@ -19,7 +19,7 @@ export function ConsentDialog({ request, onAnswer }: { request: ConsentRequest; 
       <h2 id="consent-title">{kind === "connect" ? `Connect to “${source.title}”?` : kind === "follow" ? `Follow “${source.title}”?` : `Send your microphone to “${source.title}”?`}</h2>
       <p className="muted">{server.name} · {server.url}</p>
       <p>{kind === "connect"
-        ? `You will receive live ${new Intl.ListFormat("en").format([...receives, "state"])} from this server and share it with the model. You can stop at any time.`
+        ? `You will receive live ${new Intl.ListFormat("en").format([...receives, "state"])} from this server${modelInUse ? " and share it with the model" : ""}. You can stop at any time.`
         : kind === "follow"
         ? `The host will receive live ${new Intl.ListFormat("en").format(receives.length ? receives : ["data"])} from this server and keep the last 30 seconds, so that the model can look back. You can stop at any time, and what was kept is then deleted.`
         : "The server will hear everything your microphone picks up until you stop it. The source also works without it."}</p>

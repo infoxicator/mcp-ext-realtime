@@ -3,8 +3,8 @@
  *
  * Talks to:
  *  - background.js for settings persistence & standalone MCP discovery
- *  - active https://chatgpt.com/* tab (content-bridge.js) for WebRTC attach,
- *    RTCRtpSender hook telemetry, DataChannel commands, and live preview frames
+ *  - active https://chatgpt.com/* tab (content-bridge.js) to attach and pause sources,
+ *    RTCRtpSender hook telemetry, commands, and live preview frames
  */
 
 const $ = (id) => document.getElementById(id);
@@ -19,12 +19,17 @@ const els = {
   iframeSignal: $("iframe-signal"),
   iframeSignalText: $("iframe-signal-text"),
   btnSignalAttach: $("btn-signal-attach"),
+  btnPause: $("btn-pause"),
+  btnState: $("btn-state"),
   errorBanner: $("error-banner"),
   serverUrl: $("server-url"),
   serverMeta: $("server-meta"),
   btnDiscover: $("btn-discover"),
   channelSelect: $("channel-select"),
-  cameraSelect: $("camera-select"),
+  cameraControls: $("camera-controls"),
+  btnPicture: $("btn-picture"),
+  btnSheet: $("btn-sheet"),
+  toggleTyping: $("toggle-typing"),
   btnAttach: $("btn-attach"),
   btnDisconnect: $("btn-disconnect"),
   livePanel: $("live-panel"),
@@ -50,9 +55,11 @@ let localBusy = false;
 
 let bridgeState = {
   settings: {
-    serverUrl: "http://localhost:3101/mcp",
-    selectedChannelId: "security-cam-feed",
-    cameraId: "front-driveway",
+    serverUrl: "http://localhost:3120/mcp",
+    selectedChannelId: null,
+    attachWhileTyping: false,
+    /** The server that may send messages in the user's name, so that Voice speaks first. */
+    speaksFirst: "",
     hudVisible: true,
     autoAttachOnIframeSignal: false,
   },
@@ -155,23 +162,35 @@ function render() {
 
   // Hook status badge
   let badgeClass = "";
-  let badgeText = "Waiting for ChatGPT Voice+Video session";
+  let badgeText = "Attach a feed, and then start Voice";
 
   if (!isChatgptTab) {
     badgeClass = "";
-    badgeText = "Open chatgpt.com to hook ChatGPT Live Voice+Video";
+    badgeText = "Open chatgpt.com to attach a feed";
   } else if (pageState?.connectionState === "error") {
     badgeClass = "error";
-    badgeText = pageState.error || "WebRTC connection error";
+    badgeText = pageState.error || "Connection error";
+  } else if (pageState?.attached && pageState.connectionState === "closed") {
+    badgeClass = "error";
+    badgeText = "The source ended or cannot be reached. Disconnect, and attach it again";
+  } else if (pageState?.attached && pageState.paused) {
+    badgeClass = "waiting";
+    badgeText = "Paused. ChatGPT gets nothing from here, but it can still use the demo's tools";
+  } else if (pageState?.attached && pageState.videoOffer === "refused") {
+    badgeClass = "error";
+    badgeText = "This Voice session takes no video. Add pictures or the live state to your messages instead";
+  } else if (pageState?.attached && pageState.videoOffer === "accepted") {
+    badgeClass = pageState.videoReceived ? "active" : "waiting";
+    badgeText = `Sending live video or state to ChatGPT Voice: ${pageState.videoFramesSent} frames${pageState.videoReceived ? ", and it receives them" : ""}`;
   } else if (hook.activeSwappedSenderCount > 0) {
     badgeClass = "active";
-    badgeText = `Hooked into ChatGPT RTCRtpSender (active ×${hook.activeSwappedSenderCount})`;
+    badgeText = "Connecting the video to ChatGPT";
   } else if (pageState?.attached) {
     badgeClass = "waiting";
-    badgeText = "Waiting for ChatGPT Voice+Video session (auto-swaps on start)";
+    badgeText = "Attached. Now start Voice in ChatGPT, or add it to a message";
   } else if (hook.trackedVideoSenderCount > 0) {
     badgeClass = "";
-    badgeText = `ChatGPT video sender detected (${hook.trackedVideoSenderCount}) — ready to attach`;
+    badgeText = "Voice is on. Attach a feed to show it";
   }
 
   els.statusDot.className = `dot ${badgeClass}`;
@@ -180,9 +199,9 @@ function render() {
   els.hookText.textContent = badgeText;
 
   // Iframe signal banner
-  if (pendingIframeSignal && !pageState?.attached && isChatgptTab) {
+  if (pendingIframeSignal && isChatgptTab) {
     els.iframeSignal.classList.remove("hidden");
-    els.iframeSignalText.textContent = `MCP App iframe requested "${pendingIframeSignal.channelId}"`;
+    els.iframeSignalText.textContent = `An App in the chat asks for “${pendingIframeSignal.title ?? "a live source"}”`;
   } else {
     els.iframeSignal.classList.add("hidden");
   }
@@ -201,18 +220,14 @@ function render() {
     els.serverUrl.value = settings.serverUrl;
   }
   if (discoveredServerInfo) {
-    const webrtcCount = discoveredChannels.filter((c) => c.profiles?.includes("webrtc")).length;
-    els.serverMeta.textContent = `Connected: ${discoveredServerInfo.name ?? "MCP Server"} v${discoveredServerInfo.version ?? "?"} · ${webrtcCount} WebRTC channel(s)`;
+    els.serverMeta.textContent = `Connected: ${discoveredServerInfo.name ?? "MCP Server"} v${discoveredServerInfo.version ?? "?"} · ${discoveredChannels.length} live source(s)`;
   }
 
   // Channel selector
-  const webrtcChannels = discoveredChannels.filter(
-    (ch) => Array.isArray(ch.profiles) && ch.profiles.includes("webrtc"),
-  );
   const optionsList =
-    webrtcChannels.length > 0
-      ? webrtcChannels
-      : [{ id: settings.selectedChannelId || "security-cam-feed", title: "Security camera feed" }];
+    discoveredChannels.length > 0
+      ? discoveredChannels
+      : [{ id: settings.selectedChannelId ?? "", title: settings.selectedChannelId ? "" : "First source" }];
 
   const existingKeys = Array.from(els.channelSelect.options)
     .map((o) => o.value)
@@ -223,22 +238,23 @@ function render() {
     for (const ch of optionsList) {
       const opt = document.createElement("option");
       opt.value = ch.id;
-      opt.textContent = ch.title && ch.title !== ch.id ? `${ch.id} — ${ch.title}` : ch.id;
+      opt.textContent = ch.title || ch.id;
       els.channelSelect.appendChild(opt);
     }
   }
   els.channelSelect.value = settings.selectedChannelId || optionsList[0].id;
-  els.cameraSelect.value = settings.cameraId || "front-driveway";
 
   // Buttons
   els.btnDiscover.disabled = busy;
   els.btnDiscover.textContent = bridgeState.busyAction === "discovering" ? "Discovering…" : "Discover";
   els.btnAttach.disabled = busy || !isChatgptTab;
   els.btnAttach.textContent =
-    bridgeState.busyAction === "attaching" ? "Connecting WebRTC…" : "Attach to ChatGPT Live Video";
+    bridgeState.busyAction === "attaching" ? "Connecting…" : "Attach to ChatGPT";
   els.btnAttach.classList.toggle("hidden", Boolean(pageState?.attached));
   els.btnDisconnect.classList.toggle("hidden", !pageState?.attached);
   els.btnDisconnect.disabled = busy;
+  els.btnPause.classList.toggle("hidden", !pageState?.attached);
+  els.btnPause.textContent = pageState?.paused ? "Resume" : "Pause";
 
   // Live preview & scene:state HUD
   els.livePanel.classList.toggle("hidden", !pageState?.attached);
@@ -253,8 +269,9 @@ function render() {
 
     const scene = pageState.sceneState;
     els.previewBadge.textContent = scene
-      ? `LIVE · ${scene.source.toUpperCase()} · ${pageState.videoWidth || 640}×${pageState.videoHeight || 360}`
-      : `LIVE · ${pageState.connectionState}`;
+      ? `${(scene.footage ?? scene.source ?? "").toUpperCase()} · ${pageState.videoWidth || 640}×${pageState.videoHeight || 360}`
+      : pageState.connectionState;
+    els.cameraControls.classList.toggle("hidden", !scene?.ptz);
 
     if (scene?.anomaly) {
       els.anomalyBanner.classList.remove("hidden");
@@ -264,7 +281,7 @@ function render() {
     }
 
     els.hudCamera.textContent = scene?.cameraName ?? pageState.channelId ?? "—";
-    els.hudPtz.textContent = scene
+    els.hudPtz.textContent = scene?.ptz
       ? `${scene.ptz.pan}° / ${scene.ptz.tilt}° / ${scene.ptz.zoom}×`
       : "—";
     els.hudSpotlight.textContent = scene?.spotlight ? "On" : "Off";
@@ -273,6 +290,7 @@ function render() {
     els.btnSpotlight.classList.toggle("btn-accent", Boolean(scene?.spotlight));
   }
 
+  els.toggleTyping.checked = Boolean(settings.attachWhileTyping);
   els.toggleHud.checked = Boolean(settings.hudVisible);
   els.toggleAutoIframe.checked = Boolean(settings.autoAttachOnIframeSignal);
 }
@@ -302,19 +320,28 @@ async function handleDiscover() {
   }
 }
 
-async function handleAttach(override = {}) {
+/** A request to the tab that answers with its new state. */
+async function tabAction(message) {
+  localError = null;
+  try {
+    bridgeState = (await sendTab(message)).state;
+  } catch (err) {
+    localError = err instanceof Error ? err.message : String(err);
+  }
+  render();
+}
+
+async function handleAttach() {
   localError = null;
   localBusy = true;
   render();
   try {
-    const url = (override.serverUrl ?? els.serverUrl.value).trim();
+    const url = els.serverUrl.value.trim();
     await ensureOriginPermission(url);
     const res = await sendTab({
       type: "TAB_ATTACH",
       options: {
         serverUrl: url,
-        channelId: override.channelId ?? els.channelSelect.value,
-        cameraId: override.cameraId ?? els.cameraSelect.value,
       },
     });
     bridgeState = res.state;
@@ -373,13 +400,12 @@ els.btnDiscover.addEventListener("click", () => void handleDiscover());
 els.btnAttach.addEventListener("click", () => void handleAttach());
 els.btnDisconnect.addEventListener("click", () => void handleDisconnect());
 els.btnSignalAttach.addEventListener("click", () => {
-  const sig = bridgeState.pendingIframeSignal;
-  void handleAttach({
-    serverUrl: sig?.serverUrl || els.serverUrl.value,
-    channelId: sig?.channelId || els.channelSelect.value,
-    cameraId: sig?.params?.cameraId || els.cameraSelect.value,
-  });
+  void tabAction({ type: "TAB_ACCEPT_APP" });
 });
+els.btnPause.addEventListener("click", () => {
+  void tabAction({ type: "TAB_PAGE_ACTION", action: "SET_PAUSED", payload: { paused: !bridgeState.pageState?.paused } });
+});
+els.btnState.addEventListener("click", () => void tabAction({ type: "TAB_PAGE_ACTION", action: "ATTACH_STATE", payload: {} }));
 
 els.serverUrl.addEventListener("change", () => {
   void updateSetting({ serverUrl: els.serverUrl.value.trim() });
@@ -387,8 +413,19 @@ els.serverUrl.addEventListener("change", () => {
 els.channelSelect.addEventListener("change", () => {
   void updateSetting({ selectedChannelId: els.channelSelect.value });
 });
-els.cameraSelect.addEventListener("change", () => {
-  void updateSetting({ cameraId: els.cameraSelect.value });
+for (const [button, sheet] of [[els.btnPicture, false], [els.btnSheet, true]]) {
+  button.addEventListener("click", async () => {
+    localError = null;
+    try {
+      await sendTab({ type: "TAB_ATTACH_PICTURE", sheet });
+    } catch (err) {
+      localError = err instanceof Error ? err.message : String(err);
+    }
+    render();
+  });
+}
+els.toggleTyping.addEventListener("change", () => {
+  void updateSetting({ attachWhileTyping: els.toggleTyping.checked });
 });
 els.toggleHud.addEventListener("change", () => {
   void updateSetting({ hudVisible: els.toggleHud.checked });

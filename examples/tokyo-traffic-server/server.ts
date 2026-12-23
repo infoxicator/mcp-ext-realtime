@@ -9,7 +9,7 @@ const footage = archiveCameras({
   directory: new URL(built ? "../archives/" : "./archives/", import.meta.url),
 });
 
-export const { registry, createServer, warm } = createFeedServer({
+export const { registry, createServer, warm, configureApp } = createFeedServer({
   name: "tokyo-traffic-server",
   sourceId: SOURCE_ID,
   stateResource: "tokyo-traffic://state",

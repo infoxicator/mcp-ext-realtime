@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-22",
+  "node": "v24.14.0",
+  "report": {
+    "askedAloud": "Card payments have been failing since two o'clock. How do we get them working again quickly?",
+    "followUpAloud": "Wait. Can people still pay with gift cards while we do that?",
+    "model": "fixed answers in the place of a model",
+    "about": "",
+    "firstReplyMs": 2420,
+    "interruptedAnAgent": true,
+    "followUpStoppedAfterMs": 156,
+    "followUpReplyMs": 2223,
+    "corrections": 1,
+    "turns": [
+      {
+        "who": "Person",
+        "agent": false,
+        "atMs": 178,
+        "endMs": 5656,
+        "text": "Card payments have been failing since 2 o'clock. How do we get them working again quickly?"
+      },
+      {
+        "who": "Logs",
+        "agent": true,
+        "atMs": 7451,
+        "endMs": 10958,
+        "text": "I would restart the payment service. It frees the connections",
+        "stopped": "interrupted by Deploys"
+      },
+      {
+        "who": "Deploys",
+        "agent": true,
+        "atMs": 10958,
+        "endMs": 15842,
+        "text": "No, a restart keeps the wrong setting. Roll the change back instead, please."
+      },
+      {
+        "who": "Support",
+        "agent": true,
+        "atMs": 17715,
+        "endMs": 19374,
+        "text": "That fits what customers",
+        "stopped": "interrupted by You"
+      },
+      {
+        "who": "Person",
+        "agent": false,
+        "atMs": 19376,
+        "endMs": 23369,
+        "text": "Wait, can people still pay with gift cards while we do that?"
+      },
+      {
+        "who": "Support",
+        "agent": true,
+        "atMs": 24991,
+        "endMs": 27396,
+        "text": "Yes, gift cards work the whole time."
+      }
+    ]
+  }
+}

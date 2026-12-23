@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { setImmediate } from "node:timers/promises";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RealtimeConnection } from "@mcp-realtime/ext-realtime/client";
 import type { Observation, RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
 import { pcm16 } from "../src/live-model-transports";
+import { briefContext, contextText } from "../src/model-context";
 import { mergeModelFeed, ModelFeed } from "../src/ModelFeed";
 import type { ConnectedServer } from "../src/mcp-client";
+import type { AgentTurnResult } from "../src/agent-protocol";
 import { LiveModelBridge, type LiveCallState, type ModelFeedEntry } from "../src/model-bridge";
 
 type Event = { type: string; [key: string]: unknown };
@@ -69,6 +71,7 @@ class DataChannel {
 function mockBrowser(t: TestContext, getMicrophone: () => Promise<MediaStream>) {
   const peers: Peer[] = [];
   const requests: Array<{ apiKey: string; model: string; enableMic: boolean; tools: unknown[] }> = [];
+  const turns: Array<{ body: { messages: Array<{ role: string; content: string }>; context: Array<{ text: string }> }; signal: AbortSignal; answer: (result: AgentTurnResult) => void }> = [];
   const speaker = { srcObject: null as MediaStream | null, play: t.mock.fn(async () => {}) };
   class Peer {
     audio?: Sender;
@@ -110,6 +113,13 @@ function mockBrowser(t: TestContext, getMicrophone: () => Promise<MediaStream>) 
     document: { createElement: (tag: string) => tag === "audio" ? speaker : { play: async () => {} } },
     navigator: { mediaDevices: { getUserMedia: getMicrophone } },
     fetch: async (url: string, init: RequestInit) => {
+      if (url === "/api/agent/turn") {
+        const signal = init.signal!;
+        return Response.json(await new Promise((answer, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          turns.push({ body: JSON.parse(init.body as string), signal, answer });
+        }));
+      }
       assert.equal(url, "/api/v1/live/sessions");
       requests.push(JSON.parse(init.body as string));
       return Response.json({ sdp: "answer" });
@@ -123,7 +133,7 @@ function mockBrowser(t: TestContext, getMicrophone: () => Promise<MediaStream>) 
       else Reflect.deleteProperty(globalThis, key);
     });
   }
-  return { peers, requests, speaker };
+  return { peers, requests, speaker, turns };
 }
 
 function mockSource(sourceId: string, video: Track, available: boolean) {
@@ -322,4 +332,109 @@ test("canceling during microphone permission releases tracks when permission res
   assert.equal(mic.readyState, "ended");
   assert.equal(peers[0].closed, true);
   assert.equal(requests.length, 0);
+});
+
+test("in a call the host follows the live state, has the voice speak only when it matters, and stops when the user speaks", async (t) => {
+  const { peers, turns } = mockBrowser(t, async () => stream(new Track("audio")));
+  const source = mockSource("tank", new Track("video"), false);
+  source.live.source.media = undefined;
+  const called: unknown[] = [];
+  let refuse = false;
+  let entries: ModelFeedEntry[] = [];
+  const bridge = new LiveModelBridge({
+    onEntry: (entry) => { entries = mergeModelFeed(entries, entry); }, onStatusChange() {}, getServers: () => [server],
+    callTool: async (_target, args) => {
+      if (refuse) return { isError: true, content: [{ type: "text", text: "The user is doing it now." }] };
+      called.push(args);
+      return { content: [{ type: "text", text: "Started." }] };
+    },
+    onToolResult: async () => undefined,
+  });
+  t.after(() => bridge.clearChat());
+  bridge.configure({ ...settings, autoReact: true, autoIntervalMs: 0 });
+  bridge.attach(source.live);
+  source.observe("Load 10%.");
+  bridge.startLiveCall();
+  await setImmediate();
+  const { data } = peers[0];
+  const sent = (type: string) => data.sent.filter((event) => event.type === type).map(({ content }) => String(content));
+  const turn = async (count: number) => {
+    const deadline = Date.now() + 4_000;
+    while (turns.length < count) { assert.ok(Date.now() < deadline, `no turn ${count}`); await delay(10); }
+    return turns[count - 1];
+  };
+  const until = async (check: () => boolean) => {
+    const deadline = Date.now() + 4_000;
+    while (!check()) { assert.ok(Date.now() < deadline, String(check)); await delay(10); }
+  };
+  const quietAnswer = { text: "[nothing to say]", toolCalls: [] };
+
+  source.observe("Load 40%.");
+  const first = await turn(1);
+  assert.equal(turns.length, 1, "No turn before the call was live");
+  assert.match(first.body.context.map(({ text }) => text).join(), /Load 40%/);
+  first.answer(quietAnswer);
+  await delay(20);
+  assert.deepEqual(sent("session.commentary.append"), [], "Nothing to say is not spoken");
+  assert.deepEqual(data.sent.filter(({ type }) => type === "response.create"), [], "The voice model's own backend is left alone");
+
+  // It speaks as soon as the tool has worked, and leaves the rest to the next turn.
+  source.observe("Load 55%.");
+  await turn(2);
+  // The first line is what the voice model got when the call started.
+  assert.deepEqual(entries.map(({ text }) => text.split("tank")[1]), ["", ", 2 times. This is the last"]);
+  assert.match(JSON.stringify(entries[1].content), /Load 55%/);
+  (await turn(2)).answer({ text: "All the way down.", toolCalls: [{ id: "a", name: "start_view", arguments: { load: 90 } }] });
+  await until(() => sent("session.commentary.append").length === 1);
+  assert.deepEqual(called, [{ load: 90 }]);
+  assert.deepEqual(sent("session.commentary.append"), ["All the way down."]);
+  await until(() => /called start_view with \{"load":90\}\. It worked/.test(sent("session.thinking.append").at(-1) ?? ""));
+
+  // The user got it right while the model was thinking, so the tool refuses and nobody hears the late correction.
+  refuse = true;
+  source.observe("Load 85%.");
+  (await turn(3)).answer({ text: "Further.", toolCalls: [{ id: "b", name: "start_view", arguments: {} }] });
+  const refused = await turn(4);
+  assert.match(refused.body.messages.at(-1)!.content, /doing it now/);
+  refused.answer(quietAnswer);
+  await delay(20);
+  assert.equal(sent("session.commentary.append").length, 1);
+
+  // The user talks over a turn. It ends unspoken, and the next one waits for them to finish and knows what they said.
+  source.observe("Load 95%.");
+  const talkedOver = await turn(5);
+  data.receive({ type: "session.input_transcript.delta", delta: "That was", start_ms: 1_000, end_ms: 1_200 });
+  assert.equal(talkedOver.signal.aborted, true);
+  source.observe("Load 96%.");
+  await delay(600);
+  data.receive({ type: "session.input_transcript.delta", delta: " a gear change.", start_ms: 1_210, end_ms: 1_800 });
+  const spokeAt = Date.now();
+  const next = await turn(6);
+  assert.ok(Date.now() - spokeAt >= 1_150, "It waited for a pause");
+  const prompt = next.body.messages.at(-1)!.content;
+  assert.match(prompt, /you had the voice say: "All the way down\."[^]*you called start_view[^]*the user said: "That was a gear change\."/);
+  assert.match(sent("session.thinking.append").at(-1)!, /Load 9[56]%/);
+
+  // A failed turn is not repeated at once, also if the state changed meanwhile.
+  source.observe("Load 97%.");
+  next.answer({ text: 1 } as never);
+  source.observe("Load 98%.");
+  await delay(1_300);
+  assert.equal(turns.length, 6);
+
+  // Nothing goes on after the call.
+  bridge.endLiveCall();
+  source.observe("Load 20%.");
+  await delay(700);
+  assert.equal(turns.length, 6);
+});
+
+test("a voice model gets the start of a long state in whole paragraphs, inside its tags", () => {
+  const { live, observe } = mockSource("tank", new Track("video"), false);
+  observe(`Now: 40 km/h.\nLight: off.\n\nThe last seconds:\n${"1 | 2 | 3\n".repeat(300)}`);
+  const text = contextText(briefContext(live, 1_200));
+  assert.ok(text.length <= 1_200);
+  assert.match(text, /Now: 40 km\/h\.\nLight: off\.\n\[The rest is left out here\.\]\n<\/live-state-\w+>$/);
+  observe("Short.");
+  assert.doesNotMatch(contextText(briefContext(live, 1_200)), /left out/);
 });

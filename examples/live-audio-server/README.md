@@ -1,53 +1,98 @@
-# Live audio (port 3111)
+# Live Audio (`live-audio-server`)
 
-Two sources, one for each direction. It needs no key, no download and no paid API.
+> **Port:** `3111` · **Transport:** WebRTC (`Opus` audio, no MCP App UI required) · **Sources:** `motor-sound` (`server-to-host`), `microphone-input` (`host-to-server`) · **State Resources:** `live-audio://motor`, `live-audio://microphone`
 
-```sh
+Two bidirectional live audio sources — one in each direction — with **zero API keys, zero downloads, and no MCP App iframe**. Because neither source needs custom HTML UI, the Host Playground renders the audio controls right in the LiveBar alongside the server's live text state.
+
+![Live audio motor sound running in the MCP Realtime Host Playground](../../docs/screenshots/live-audio-server.png)
+
+## How It Works
+
+```mermaid
+flowchart LR
+  subgraph Server["live-audio-server (:3111)"]
+    Motor["Synthesized Motor (Opus RTP)\nKnocks above 2400 rpm"]
+    Mic["Voice Pitch/Level Detector\n(+ optional local whisper.cpp)"]
+  end
+
+  Motor -->|"WebRTC audio (server-to-host)"| Host["MCP Realtime Host"]
+  Host -->|"WebRTC audio (host-to-server, explicit consent)"| Mic
+  Server -->|"live-audio://motor & microphone OR observations"| Host
+  Model["Model / Agent"] -->|"set_motor_speed, record_motor_clip, start_listening"| Server
+```
+
+### Sources & Tools
+
+1. **Motor sound (`motor-sound`, `server-to-host`):** Plays a procedurally synthesized motor over WebRTC Opus. Above **2400 rpm**, the motor starts to **knock**. The text state reports the RPM but *never* mentions the knock — the model has to hear it.
+2. **Microphone (`microphone-input`, `host-to-server`):** Receives the user's microphone audio (only after explicit consent in the Host UI) and reports live while they are still speaking. **By default it does not recognise words** — it detects voice activity from pitch and level, reporting speaking state, duration, and loudness (music or a steady hum can also count as voice). Without live audio, this server cannot hear the user.
+
+| Tool | What it does |
+| --- | --- |
+| `listen_to_motor` | Returns motor state and a realtime reference to `motor-sound` |
+| `get_motor_state` | Reads the motor's current RPM (its knocking condition can only be heard) |
+| `set_motor_speed` | Sets the speed from `0` to `MAX_RPM` for everyone; reports whether it changed |
+| `record_motor_clip` | Records a 2-second 16 kHz WAV audio clip (fallback for hosts without live audio) |
+| `start_listening` | Requests the host to connect the user's microphone (`microphone-input`), gated by user consent |
+| `get_listening_state` | Reads what the microphone has detected so far |
+
+## How to Run
+
+### Standalone
+
+```bash
 pnpm build:ext
 pnpm --filter @mcp-realtime/live-audio-server start
 ```
 
-**Motor sound** plays a simulated motor. All sound is generated. Above 2400 rpm it starts to knock. The server says the
-speed but not that it knocks: the model has to hear it. `set_motor_speed` changes the speed for everyone, and says so if it could not.
-Hosts without live audio can call `record_motor_clip` for two seconds of WAV.
+Or run with the Host Playground (`pnpm start`) and open **http://localhost:8080** → **Feeds** → **Motor sound** or **Microphone**.
 
-**Microphone** analyses the user's voice and reports while they are still speaking. **By default it does not recognise words.** It detects a
-voice from its pitch and level, and says that the user speaks, for how long and how loudly. Music or a steady hum can count as
-a voice. Without live audio this server cannot hear the user.
+### Optional: Local Speech-to-Text (`whisper.cpp`)
 
-To get words, name a local program that takes a WAV file and prints text. For example, with whisper.cpp and a model you downloaded:
+To transcribe actual words instead of voice-activity pitch/level, point `LIVE_AUDIO_TRANSCRIBE` at any local CLI that accepts a WAV file path and prints text (for example `whisper-cli`):
 
-```sh
+```bash
 LIVE_AUDIO_TRANSCRIBE='["whisper-cli","-m","ggml-tiny.en.bin","-nt","-np","-f"]' \
   pnpm --filter @mcp-realtime/live-audio-server start
 ```
 
-The server runs it about every two seconds while the user speaks, and once more when they pause. The recording is deleted as soon as the program
-ends. A caller has one microphone, and a new one replaces it. Without authentication everyone is the same caller, so the server
-listens on loopback only. `LIVE_AUDIO_HOST` changes that.
+The server invokes it roughly every two seconds while the user speaks, and once more on pause; temporary WAV recordings are deleted immediately when the process ends.
 
-**To compare the subscribed resource with observations:** ask the model to set the motor to 2800 rpm, then to 1000. The state changes with each, and you
-hear the motor follow. On the microphone, speak for about five seconds and stop. The state changes when you start, every two seconds, and when you stop.
+Each caller has one microphone session (opening another replaces it). Without authentication everyone is the same caller, so the server listens on loopback only (`LIVE_AUDIO_HOST` overrides the bind address).
 
-## Why not a tool, an Event or an App?
+### Headless CLI
 
-**Hearing the motor**
+```bash
+# Count incoming Opus RTP packets/bytes and follow motor RPM state
+pnpm cli --url http://localhost:3111/mcp --source motor-sound --duration 5
 
-- For: the sound changes while the speed changes, and a model that takes live audio can react to it. A clip has to be asked for and misses what
-  happens between clips.
-- Against: the knock does not go away, so `record_motor_clip` answers "does it knock?" just as well. This demo shows that audio
-  arrives, not that it is needed. Sound from server to host was not measured.
+# Change motor speed via stateless tool
+pnpm cli --url http://localhost:3111/mcp --call set_motor_speed --args '{"rpm":2800}'
+```
 
-**Hearing the user**
+## Show the Comparison
 
-- For: results took about 60 ms after a word, and 195 ms with the audio sent to a tool in 250 ms pieces. No existing feature tells a host
-  that it should stream a microphone to a tool.
-- Against: short pieces sent to a tool also give results while the user speaks, so what is missing is a convention rather than an ability.
-  Conversation and poor networks were not tested.
+**To compare the subscribed resource with observations** (via **Compare** in the Host Playground or `--compare` in the CLI):
+- **Motor sound:** Ask the model to set the motor to `2800` rpm, then back to `1000` rpm. The state updates with each change while you hear the motor knock and quiet down live.
+- **Microphone:** Speak for about five seconds and stop. The state updates when you start, every two seconds while speaking, and when you stop.
 
-**State**
+## How to Test
 
-- For observations: they arrive on the connection that carries the sound, with no extra request.
-- Against: a subscribed resource gives the same text. Neither suits a long transcript, because each update repeats everything.
+```bash
+pnpm --filter @mcp-realtime/live-audio-server test
+```
 
-The numbers are from the [measurements](../../evidence/README.md), made with generated speech.
+## Why Not a Tool, an Event, or an App?
+
+### Hearing the motor (`server-to-host`)
+- **For (Pros):** The sound changes continuously while the speed changes, and a model that takes live audio can react to it immediately. A recorded clip has to be requested and misses what happens between clips.
+- **Against (Cons):** The knock does not go away, so `record_motor_clip` answers *"does it knock?"* just as well. This demo shows that audio arrives, not that live streaming is strictly needed. Server-to-host sound was not benchmarked separately.
+
+### Hearing the user (`host-to-server`)
+- **For (Pros):** Results arrived about **60 ms** after a word over realtime, compared to **195 ms** when sending audio to a tool in 250 ms chunks. No existing MCP feature tells a host that it should stream a microphone to a tool or ask the user first.
+- **Against (Cons):** Short chunks sent to a tool also give results while the user speaks, so what is missing is primarily a **convention / agreement** rather than a transport ability. *(Note: poor-network listening and spoken conversation were later measured in [evidence/README.md](../../evidence/README.md#6-listening-on-a-poor-network) — audio over WebSocket was fastest in 10 of 12 poor-network conditions and lost no words.)*
+
+### Live state
+- **For observations (Pros):** They arrive on the same connection that carries the audio, with no extra HTTP request.
+- **Against (Cons):** A subscribed resource delivers the exact same text. Neither approach suits a long transcript well, because each update repeats the full state.
+
+> All numbers are from the [evidence measurements](../../evidence/README.md), made with generated speech.

@@ -7,7 +7,7 @@ import { random } from "../../../../evidence/src/lib/util.js";
 import { buckets, iso, TIMED_DATA, TimedPingSchema, type TimedMessage } from "../timed.js";
 import type { TelemetryConfig } from "../world.js";
 import { SAMPLE_MS } from "./rates.js";
-import { parseTime, play, runServer, ServerClock, Tape, type Built } from "./kit.js";
+import { parseTime, play, runServer, ServerClock, SourceState, Tape, type Built } from "./kit.js";
 
 const PER_BATCH = 10;
 const UNIT = "mm/s";
@@ -25,19 +25,20 @@ async function build(config: TelemetryConfig): Promise<Built> {
   const tape = new Tape<number[]>(clock, config.keepMs);
   const live = new Set<RealtimeServerConnection>();
 
+  const state = new SourceState(clock, config.observations, () => registry.stateChanged("press-vibration"), () => {
+    let batches = tape.read({ from: clock.now() - 600 - config.lateUpToMs });
+    // Only the newest part without a hole, because the state says that it covers all the time from `from`.
+    batches = batches.slice(Math.max(0, batches.findLastIndex((batch, i) => i > 0 && batch.from - batches[i - 1]!.to > 5))).filter((batch, i, all) => batch.to > all.at(-1)!.to - 600);
+    const values = batches.flatMap(({ data }) => data);
+    return { about: { unit: UNIT, ...(values.length && {
+      from: iso(batches[0]!.from), capturedAt: iso(batches.at(-1)!.to), peak: Math.max(...values), now: values.at(-1),
+    }) } };
+  });
   registry.registerSource({
     id: "press-vibration", title: "Vibration of the press", description: `The strength of the vibration in ${UNIT}, 100 times a second.`,
-    profiles: ["websocket"], data: ["app"], interactions: [TIMED_DATA], stateResource: "press-vibration://now",
+    profiles: ["websocket"], data: config.observations ? ["observations", "app"] : ["app"], interactions: [TIMED_DATA], stateResource: "press-vibration://now",
   }, {
-    describeState() {
-      let batches = tape.read({ from: clock.now() - 600 - config.lateUpToMs });
-      // Only the newest part without a hole, because the state says that it covers all the time from `from`.
-      batches = batches.slice(Math.max(0, batches.findLastIndex((batch, i) => i > 0 && batch.from - batches[i - 1]!.to > 5))).filter((batch, i, all) => batch.to > all.at(-1)!.to - 600);
-      const values = batches.flatMap(({ data }) => data);
-      return [{ type: "text", text: JSON.stringify({ ...clock.stamp(), unit: UNIT, ...(values.length && {
-        from: iso(batches[0]!.from), capturedAt: iso(batches.at(-1)!.to), peak: Math.max(...values), now: values.at(-1),
-      }) }) }];
-    },
+    describeState: () => state.read(),
     onConnect: (connection) => { live.add(connection); },
     onClose: (connection) => { live.delete(connection); },
     onApp(connection, payload) {
@@ -86,7 +87,7 @@ async function build(config: TelemetryConfig): Promise<Built> {
           tape.add(capturedAt, capturedAt + PER_BATCH * SAMPLE_MS, values);
           const message: TimedMessage = { type: "timed/samples", unit: UNIT, start: capturedAt, intervalMs: SAMPLE_MS, values };
           for (const connection of live) connection.sendApp(message);
-          registry.stateChanged("press-vibration");
+          state.measured();
           const above = values.findIndex((value) => value > LIMIT);
           if (above < 0) return;
           const at = from + above * SAMPLE_MS;

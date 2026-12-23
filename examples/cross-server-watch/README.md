@@ -39,6 +39,8 @@ OPENAI_API_KEY=… pnpm cross-server --provider openai      # or anthropic, gemi
 
 Open a "The model received" line to see exactly what it got, with the pictures. Without a key, **Mock** is the script, and its answers say so. For a real model, choose a provider and set its key.
 
+To see the two ways to give a model live state, press **Compare** next to a source under **Feeds**, as with the other example servers. It opens that one source, and shows its subscribed resource and its observations next to each other, below the video and beside the chat.
+
 The browser host now follows several sources at once ([followed.ts](../realtime-host/src/followed.ts)) and offers the model the same tools as the headless host, from [the same code](src/host/tools.ts). This is apart from the one source that a user has open. Three things differ from the headless host: it takes pictures only while the tab is visible, its sound times can be off by about 60 ms more, and, as before, the chat does not ask before a tool changes something.
 
 ## How it works
@@ -138,5 +140,5 @@ These are options for the working group, with what we saw. None is settled.
 - Everything ran on one computer. The network was cut, never slow. For WebRTC the host discarded the packets, so the peer itself did not see a cut.
 - The computer was busy with other work. 13 runs were repeated because they failed or timers ran more than 60 ms late. That is decided without looking at the answers. How badly arrival times do depends on that load.
 - With 12 incidents for each bad condition, a difference of one or two means nothing.
-- The realtime sources send only timed data, no text observations. The contract says that they should.
+- In the comparison above, the realtime sources send only timed data, no observations, so that nothing is sent twice. The contract says that they should. `cross-server:chat` and `serve` do send them.
 - **werift 0.22.9 drops some video packets for good.** It takes an RTP packet for STUN when its size less 20 equals its sequence number. We avoid it by counting from 2000 ([camera.ts](src/servers/camera.ts)). The [evidence](../../evidence/README.md) code counts from 0, so its video could lose packets this way too. We did not check that.

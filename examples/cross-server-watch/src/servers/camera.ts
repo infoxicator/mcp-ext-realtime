@@ -1,5 +1,6 @@
 /** A camera with a microphone, next to a machine. It knows nothing about other sensors or about maintenance. */
 import { RealtimeRegistry, type RealtimeServerConnection } from "@mcp-realtime/ext-realtime/server";
+import type { RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
 import { MediaStreamTrack } from "werift";
@@ -11,7 +12,7 @@ import { iso, spreadOut, TIMED_DATA, TimedPingSchema, type TimedMessage } from "
 import type { CameraConfig } from "../world.js";
 import { FRAME_MS } from "./rates.js";
 import { makeClip } from "./clip.js";
-import { parseTime, play, runServer, ServerClock, Tape, type Built } from "./kit.js";
+import { parseTime, play, runServer, ServerClock, SourceState, Tape, type Built } from "./kit.js";
 import { machineSound, RATE } from "./machine-sound.js";
 
 const CLIP_RATE = 16_000;
@@ -61,19 +62,18 @@ async function build(config: CameraConfig): Promise<Built> {
     },
   });
 
+  const data: RealtimeSource["data"] = config.observations ? ["observations", "app"] : ["app"];
+  const picture = new SourceState(clock, config.observations, () => registry.stateChanged("press-camera"), () => {
+    const last = pictures.read({}).at(-1);
+    return last ? { about: { capturedAt: iso(last.from), shows: "the newest picture" }, jpeg: last.data } : { about: { shows: "nothing yet" } };
+  });
   registry.registerSource({
     id: "press-camera", title: "Camera at the press", description: "Ten pictures a second. Shows the press, its belt and its lights.",
-    profiles: ["webrtc"], media: [{ kind: "video", direction: "server-to-host" }], data: ["app"], interactions: [TIMED_DATA],
+    profiles: ["webrtc"], media: [{ kind: "video", direction: "server-to-host" }], data, interactions: [TIMED_DATA],
     stateResource: "press-camera://picture",
   }, {
     ...timing("video", 90_000),
-    describeState() {
-      const last = pictures.read({}).at(-1);
-      return [
-        { type: "text", text: JSON.stringify({ ...clock.stamp(), ...(last ? { capturedAt: iso(last.from), shows: "the newest picture" } : { shows: "nothing yet" }) }) },
-        ...(last ? [{ type: "image" as const, mimeType: "image/jpeg", data: last.data.toString("base64") }] : []),
-      ];
-    },
+    describeState: () => picture.read(),
     onPeer(connection, peer) {
       const track = new MediaStreamTrack({ kind: "video" });
       peer.addTransceiver(track, { direction: "sendonly" });
@@ -96,17 +96,18 @@ async function build(config: CameraConfig): Promise<Built> {
     const items = sound.read({ from: clock.now() - ms - SOUND_MS });
     return { items, samples: join(items.map(({ data }) => data)) };
   };
+  const hearing = new SourceState(clock, config.observations, () => registry.stateChanged("press-microphone"), () => {
+    const { items, samples } = recent(600);
+    const [now] = describeSound(samples, CLIP_RATE, samples.length / CLIP_RATE * 1000);
+    return { about: now ? { from: iso(items[0]!.from), capturedAt: iso(items.at(-1)!.to), sound: now } : { sound: "nothing yet" } };
+  });
   registry.registerSource({
     id: "press-microphone", title: "Microphone at the press", description: "The sound of the press.",
-    profiles: ["webrtc"], media: [{ kind: "audio", direction: "server-to-host" }], data: ["app"], interactions: [TIMED_DATA],
+    profiles: ["webrtc"], media: [{ kind: "audio", direction: "server-to-host" }], data, interactions: [TIMED_DATA],
     stateResource: "press-microphone://now",
   }, {
     ...timing("audio", RATE),
-    describeState() {
-      const { items, samples } = recent(600);
-      const [now] = describeSound(samples, CLIP_RATE, samples.length / CLIP_RATE * 1000);
-      return [{ type: "text", text: JSON.stringify({ ...clock.stamp(), ...(now ? { from: iso(items[0]!.from), capturedAt: iso(items.at(-1)!.to), sound: now } : { sound: "nothing yet" }) }) }];
-    },
+    describeState: () => hearing.read(),
     onPeer(connection, peer) {
       const track = new MediaStreamTrack({ kind: "audio" });
       peer.addTransceiver(track, { direction: "sendonly" });
@@ -164,7 +165,7 @@ async function build(config: CameraConfig): Promise<Built> {
         const capturedAt = clock.at(at + index * FRAME_MS);
         pictures.add(capturedAt, capturedAt, clip.jpeg[frame(index)]!);
         for (const watch of watchers) watch(index);
-        registry.stateChanged("press-camera");
+        picture.measured();
         const on = clip.lampOn[frame(index)]!;
         if (index > 0 && on !== clip.lampOn[frame(index - 1)]) {
           void lampChanged.emit({ data: { on, capturedAt: iso(capturedAt), clockErrorMs: clock.errorMs } });
@@ -176,7 +177,7 @@ async function build(config: CameraConfig): Promise<Built> {
         setTimeout(() => {
           sound.add(from, from + SOUND_MS, downsample(heard(index), RATE / CLIP_RATE));
           for (const listen of listeners) listen(index);
-          if (index % 10 === 0) registry.stateChanged("press-microphone");
+          if (index % 10 === 0) hearing.measured();
         }, SOUND_MS);
       });
     },

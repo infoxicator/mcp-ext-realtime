@@ -1,6 +1,7 @@
 /** What the three servers have in common as programs. They run as separate processes and share no memory, address or message. */
 import type { AddressInfo } from "node:net";
 import { startRealtimeMcpServer, type RealtimeRegistry, type StartRealtimeMcpServerOptions } from "@mcp-realtime/ext-realtime/server";
+import type { ObservationContent } from "@mcp-realtime/ext-realtime/protocol";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { ClockConfig } from "../world.js";
 import { iso } from "../timed.js";
@@ -60,6 +61,33 @@ export class ServerClock {
   at(trueTime: number) { return Math.round(trueTime + this.config.offsetMs); }
   get errorMs() { return this.config.errorMs; }
   stamp() { return { asOf: iso(this.now()), clockErrorMs: this.errorMs }; }
+}
+
+/** Longer than the 500 ms that the SDK waits between two updates, so that both ways send each state at once. */
+const STATE_EVERY_MS = 600;
+
+/**
+ * What a source says about itself now. When it is also sent as observations, it is made at fixed times and not at each reading.
+ * Every reader then gets the same text, whichever way it came, and a host can match the two.
+ */
+export class SourceState {
+  private held?: ObservationContent[];
+
+  constructor(private readonly clock: ServerClock, private readonly shared: boolean | undefined, private readonly changed: () => void,
+    private readonly describe: () => { about: Record<string, unknown>; jpeg?: Buffer }) {
+    if (shared) timers.add(setInterval(() => { this.held = this.make(); changed(); }, STATE_EVERY_MS));
+  }
+
+  read(): ObservationContent[] { return this.shared ? this.held ??= this.make() : this.make(); }
+  /** Something new was measured. */
+  measured() { if (!this.shared) this.changed(); }
+
+  private make(): ObservationContent[] {
+    const { about, jpeg } = this.describe();
+    // `asOf` is for comparing clocks, so it must be the time of the reading. A state that was made earlier cannot give it.
+    const text = this.shared ? JSON.stringify({ clockErrorMs: this.clock.errorMs, ...about }, null, 1) : JSON.stringify({ ...this.clock.stamp(), ...about });
+    return [{ type: "text", text }, ...(jpeg ? [{ type: "image" as const, mimeType: "image/jpeg", data: jpeg.toString("base64") }] : [])];
+  }
 }
 
 export interface Taped<T> { id: number; from: number; to: number; data: T }

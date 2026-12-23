@@ -21,7 +21,7 @@ import {
   closeMcpChannel,
   discoverMcpChannels,
   normalizeMcpServerUrl,
-  openMcpWebRTCChannel,
+  openMcpChannel,
   parseSseJsonRpcMessages,
 } from "./mcp-http.js";
 
@@ -60,11 +60,16 @@ assert.ok(
   "host_permissions must include http://127.0.0.1/*",
 );
 
-const mainScript = manifest.content_scripts?.find((cs) => cs.world === "MAIN");
+const mainScript = manifest.content_scripts?.find((cs) => cs.world === "MAIN" && !cs.all_frames);
+const frameScript = manifest.content_scripts?.find((cs) => cs.all_frames);
 const isolatedScript = manifest.content_scripts?.find((cs) => cs.world === "ISOLATED");
 assert.ok(mainScript, "Must register a MAIN-world content script");
 assert.equal(mainScript.run_at, "document_start", "MAIN-world hook must run at document_start");
 assert.deepEqual(mainScript.js, ["page-hook.js"]);
+assert.deepEqual(frameScript?.js, ["app-frame-hook.js"], "Must register a script for ChatGPT's App frames");
+assert.equal(frameScript.world, "MAIN");
+assert.equal(frameScript.run_at, "document_start", "The frame hook must run before the App");
+assert.equal(frameScript.match_origin_as_fallback, true, "Apps can be in frames without an address of their own");
 assert.ok(isolatedScript, "Must register an ISOLATED-world content script");
 assert.equal(isolatedScript.run_at, "document_idle", "ISOLATED-world bridge must run at document_idle");
 assert.deepEqual(isolatedScript.js, ["content-bridge.js"]);
@@ -74,6 +79,7 @@ const requiredFiles = [
   "background.js",
   "mcp-http.js",
   "page-hook.js",
+  "app-frame-hook.js",
   "content-bridge.js",
   "popup.html",
   "popup.css",
@@ -98,6 +104,7 @@ const jsFiles = [
   "background.js",
   "mcp-http.js",
   "page-hook.js",
+  "app-frame-hook.js",
   "content-bridge.js",
   "popup.js",
   "verify.mjs",
@@ -191,10 +198,10 @@ try {
     `Server must advertise ${REALTIME_EXTENSION_ID} capability`,
   );
 
-  const camChannel = discovery.channels.find((c) => c.id === "security-cam-feed");
-  assert.ok(camChannel, 'realtime/list must include "security-cam-feed"');
-  assert.ok(camChannel.profiles.includes("webrtc"), "security-cam-feed must support webrtc");
-  assert.ok(camChannel.media?.some(({ kind }) => kind === "video"), "security-cam-feed must include video media");
+  const camChannel = discovery.channels.find((c) => c.id === "security-cam-front-driveway");
+  assert.ok(camChannel, 'realtime/list must include "security-cam-front-driveway"');
+  assert.ok(camChannel.profiles.includes("webrtc"), "the camera must support webrtc");
+  assert.ok(camChannel.media?.some(({ kind }) => kind === "video"), "the camera must include video media");
 
   console.log(
     `  OK: Discovered ${discovery.serverInfo.name} v${discovery.serverInfo.version} (${discovery.protocolVersion}) with channel "${camChannel.id}" [${camChannel.profiles.join(", ")}].`,
@@ -209,7 +216,7 @@ try {
     });
     await peer.setLocalDescription(await peer.createOffer());
     const serverUrl = `http://127.0.0.1:${TEST_PORT}/mcp`;
-    const opened = await openMcpWebRTCChannel(serverUrl, { channelId: camChannel.id, offerSdp: peer.localDescription.sdp });
+    const opened = await openMcpChannel(serverUrl, { channelId: camChannel.id, offerSdp: peer.localDescription.sdp });
     await peer.setRemoteDescription({ type: "answer", sdp: opened.answer });
     const message = await scene;
     assert.equal(message.kind, "app");

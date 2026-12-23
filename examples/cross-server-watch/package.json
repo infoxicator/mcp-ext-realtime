@@ -22,6 +22,7 @@
     "zod": "^4.2.0"
   },
   "devDependencies": {
+    "@mcp-realtime/state-compare": "workspace:*",
     "@types/node": "^22.10.0",
     "@types/ws": "^8.18.1",
     "tsx": "^4.20.3",
