@@ -3,12 +3,12 @@ import {
   type AgentContent, type AgentMessage, type AgentProvider, type AgentToolCall, type AgentTurnResult,
 } from "./agent-protocol";
 import {
-  AstraWebRTC, FrameSampler, GeminiLiveSocket, waitForRemoteVideo, type LiveCallState,
+  AstraWebRTC, FrameSampler, GeminiLiveSocket, MAX_APPEND, waitForRemoteVideo, type LiveCallState,
 } from "./live-model-transports";
 import type { ConnectedServer } from "./mcp-client";
 import { mockTurn } from "./mock-model";
 import {
-  contextText, liveContext, modelTools, nextObservation, toolResultForModel, type LiveSource, type ModelTool,
+  briefContext, contextText, liveContext, modelTools, nextObservation, toolResultForModel, type LiveSource, type ModelTool,
 } from "./model-context";
 import { STATE_WAY_LABELS } from "./sources";
 import type { Observation, ObservationContent } from "@mcp-realtime/ext-realtime/protocol";
@@ -49,14 +49,29 @@ export interface ModelBridgeCallbacks {
   onToolResult: (target: ModelTool, args: Record<string, unknown>, result: CallToolResult, signal: AbortSignal) => Promise<string | undefined>;
 }
 
-type AgentWork = { controller: AbortController; automatic: boolean };
+type AgentWork = { controller: AbortController; automatic: boolean; interrupted?: boolean };
 type ToolOutcome = ReturnType<typeof toolResultForModel> & { isError?: boolean };
 
 const MAX_STEPS = 10;
 const AUTOMATIC_PROMPT = "The host started this turn because the live state changed. The user did not say anything new. "
   + "If the state calls for something the user asked for earlier, do it. Otherwise answer in one short sentence.";
+const NOTHING_TO_SAY = "[nothing to say]";
+/** When turns follow each other closely, most of them need no answer. */
+const AUTOMATIC_PROMPT_OFTEN = `${AUTOMATIC_PROMPT} If there is nothing to do and nothing the user needs to hear now, answer only ${NOTHING_TO_SAY}. `
+  + "Do not repeat what you said before.";
+/** In a call the host's own turns follow the live state, so that the voice speaks only when there is something to say. */
+const CALL_PROMPT = `${AUTOMATIC_PROMPT_OFTEN} The user is on a voice call. A voice model talks with them and answers what they say, so do not answer it too. `
+  + "What you write is spoken to them at once: one sentence, short enough to act on. If it goes with a tool call, write it in the same step as the call. "
+  + "The user hears it if the tool works.";
+const CALL_LOG_LINES = 16;
+/** After the user's last word, before the host's own turns go on. */
+const SPEECH_PAUSE_MS = 1_200;
+/** While the user goes on speaking, the voice model gets the newest state this often. */
+const SPEECH_STATE_MS = 2_000;
 const AUTOMATIC_DELAY_MS = 500;
-const AUTOMATIC_INTERVAL_MS = 10_000;
+export const AUTOMATIC_INTERVAL_MS = 10_000;
+/** The user's requests and the automatic turns are kept apart, so that many automatic turns do not push out what the user asked for. */
+const KEPT_TURNS = 6;
 /** A server announces at most two states a second, so the effect of a tool can take this long to show. */
 const OBSERVATION_WAIT_MS = 1_000;
 const FIRST_OBSERVATION_WAIT_MS = 1_500;
@@ -71,17 +86,25 @@ export class LiveModelBridge {
   private enableMic = false;
   private serverKeyReady = false;
   private autoReact = false;
+  private autoIntervalMs = AUTOMATIC_INTERVAL_MS;
   private sharing = true;
   private live: LiveSource | null = null;
   private lastEnded = "";
   private unsubs: Array<() => void> = [];
-  /** The latest state the model got, as JSON. */
-  private received = "";
+  /** The latest state that the model got, and that the host's own turns in a call got, as JSON. */
+  private received = { model: "", follower: "" };
   private readonly frames = new FrameSampler();
   private astra: AstraWebRTC | null = null;
   private geminiLive: GeminiLiveSocket | null = null;
+  private callLive = false;
   private lastUtterance = "";
-  private history: AgentMessage[][] = [];
+  private lastLine = "";
+  /** What was said and done in the call. The host's own turns have no other way to know it. */
+  private callLog: Array<{ id: string; at: number; text: string }> = [];
+  private followEntry: { id: string; count: number } | null = null;
+  private lastSpokeAt = -Infinity;
+  private quietlySharedAt = -Infinity;
+  private history: Array<{ automatic: boolean; messages: AgentMessage[] }> = [];
   private agentWork: AgentWork | null = null;
   private userQueue: string[] = [];
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
@@ -94,6 +117,8 @@ export class LiveModelBridge {
     apiKey: string;
     model: string;
     autoReact: boolean;
+    /** The shortest time between the starts of two automatic turns. Default: ten seconds. Gemini Live never gets them more often. */
+    autoIntervalMs?: number;
     enableMic: boolean;
     serverKeyReady: boolean;
   }): void {
@@ -103,7 +128,8 @@ export class LiveModelBridge {
     const connectionChanged = providerChanged || this.apiKey !== apiKey || this.model !== model || this.enableMic !== options.enableMic;
     const readinessChanged = this.serverKeyReady !== options.serverKeyReady;
     Object.assign(this, { provider: options.provider, apiKey, model, enableMic: options.enableMic,
-      serverKeyReady: options.serverKeyReady, autoReact: options.autoReact });
+      serverKeyReady: options.serverKeyReady, autoReact: options.autoReact,
+      autoIntervalMs: options.autoIntervalMs ?? AUTOMATIC_INTERVAL_MS });
     if (!this.autoReact) this.cancelAutomaticTurn();
     if (connectionChanged && (providerChanged || !this.liveCall())) this.clearChat();
     else if (readinessChanged && !this.agentWork && !this.liveCall()) this.callbacks.onStatusChange(this.idleStatus());
@@ -126,8 +152,12 @@ export class LiveModelBridge {
       return;
     }
     try {
+      this.cancelAgentTurns();
+      this.history = [];
+      this.callLog = [];
+      this.lastSpokeAt = this.quietlySharedAt = -Infinity;
+      this.received = { model: "", follower: "" };
       this.astra = new AstraWebRTC(this.liveOptions(), this.sharedStream());
-      this.received = "";
       this.shareQuietly();
     } catch (error) {
       this.callbacks.onStatusChange(errorText(error));
@@ -183,7 +213,7 @@ export class LiveModelBridge {
     this.lastEnded = ended;
     if (!this.live) return;
     this.live = null;
-    this.received = "";
+    this.received = { model: "", follower: "" };
     this.cancelAutomaticTurn();
     this.updateMedia();
     if (ended) this.liveCall()?.addContext(this.endedText());
@@ -200,7 +230,7 @@ export class LiveModelBridge {
     this.updateMedia();
     if (!this.live) return;
     // After a pause the model gets the state again, also if it is the one it had before.
-    this.received = "";
+    this.received = { model: "", follower: "" };
     this.append("system", sharing ? "You resumed what the model gets from this source." : "You paused what the model gets from this source. You still see everything.");
     if (!sharing) this.liveCall()?.addContext(this.pausedText());
   }
@@ -236,18 +266,25 @@ export class LiveModelBridge {
   }
 
   /** What the model should know about the open source now. Records it so that the user can see it. */
-  private context({ frame, textOnly }: { frame?: string; textOnly?: boolean } = {}): AgentContent[] {
+  private context({ frame, textOnly, brief, follower }: { frame?: string; textOnly?: boolean; brief?: boolean; follower?: boolean } = {}): AgentContent[] {
     if (!this.live) return this.lastEnded ? [{ type: "text", text: this.endedText() }] : [];
     if (!this.sharing) return [{ type: "text", text: this.pausedText() }];
-    let content = liveContext(this.live, frame);
+    let content = brief ? briefContext(this.live, MAX_APPEND) : liveContext(this.live, frame);
     if (textOnly) content = [{ type: "text", text: contextText(content) }];
     const { model, source } = this.live;
     const key = this.stateKey();
-    if (frame || (key && key !== this.received)) {
+    const reader = follower ? "follower" : "model";
+    if (frame || (key && key !== this.received[reader])) {
       const parts = [key && `live state (${STATE_WAY_LABELS[model!.way]})`, frame && "a video frame"].filter(Boolean).join(" and ");
-      this.append("received", `The model received ${parts} from ${source.title}`, content);
+      const text = `The model received ${parts} from ${source.title}`;
+      if (follower) {
+        // One line for all the turns in which nothing happened, so that it does not bury what was said.
+        const { id, count } = this.followEntry = { id: this.followEntry?.id ?? crypto.randomUUID(), count: (this.followEntry?.count ?? 0) + 1 };
+        this.callbacks.onEntry({ id, timestamp: Date.now(), role: "received", provider: this.provider, content,
+          text: count > 1 ? `${text}, ${count} times. This is the last` : text });
+      } else this.append("received", text, content);
     }
-    this.received = key;
+    this.received[reader] = key;
     this.callbacks.onStateUsed?.();
     return content;
   }
@@ -257,9 +294,9 @@ export class LiveModelBridge {
     return observation ? JSON.stringify(observation.content) : "";
   }
 
-  private hasNewState(): boolean {
+  private hasNewState(reader: "model" | "follower" = "model"): boolean {
     const key = this.stateKey();
-    return Boolean(key) && key !== this.received;
+    return Boolean(key) && key !== this.received[reader];
   }
 
   /** Asks the selected model one question with only this state: no tools, no video frame and no earlier messages. */
@@ -270,12 +307,44 @@ export class LiveModelBridge {
     return text || "No reply was returned.";
   }
 
-  /** Tells a voice model the newest state when the user starts to speak, without asking it to answer. */
+  /** Tells a voice model the newest state while the user speaks, without asking it to answer. */
   private shareQuietly() {
-    if (this.liveCall() && this.hasNewState()) this.liveCall()!.addContext(contextText(this.context({ textOnly: true })));
+    if (!this.liveCall() || !this.hasNewState()) return;
+    this.quietlySharedAt = Date.now();
+    this.liveCall()!.addContext(contextText(this.context({ textOnly: true, brief: true })));
+  }
+
+  /** The host runs its own turns in a call when they are to follow the live state closely. */
+  private followedCall(): AstraWebRTC | undefined {
+    return this.autoReact && this.callLive && this.automaticInterval < AUTOMATIC_INTERVAL_MS ? this.liveCall() : undefined;
+  }
+
+  /** A line with a known id is replaced, because a transcript grows. It keeps the time it started. */
+  private logCall(text: string, id: string = crypto.randomUUID()): void {
+    const line = this.callLog.find((entry) => entry.id === id);
+    if (line) line.text = text;
+    else this.callLog = [...this.callLog.slice(1 - CALL_LOG_LINES), { id, at: Date.now(), text }];
+  }
+
+  private callPrompt(): string {
+    const lines = this.callLog.map(({ at, text }) => `- ${Math.round((Date.now() - at) / 1_000)} s ago, ${text}`);
+    return lines.length ? `${CALL_PROMPT}\n\nThe call so far, newest last:\n${lines.join("\n")}` : CALL_PROMPT;
+  }
+
+  /** The user goes first: what they say can change what the automatic turn is doing. */
+  private userSpeaks(): void {
+    this.lastSpokeAt = Date.now();
+    this.interruptAutomaticTurn();
+  }
+
+  private interruptAutomaticTurn(): void {
+    if (!this.agentWork?.automatic) return;
+    this.agentWork.interrupted = true;
+    this.agentWork.controller.abort();
   }
 
   private append(role: ModelFeedEntry["role"], text: string, content?: AgentContent[]): void {
+    this.followEntry = null;
     this.callbacks.onEntry({ id: crypto.randomUUID(), timestamp: Date.now(), role, provider: this.provider, text, content });
   }
 
@@ -287,12 +356,16 @@ export class LiveModelBridge {
     this.append("user", prompt);
     try {
       if (this.provider === "openai-astra-webrtc") {
-        if (this.liveCall()) await this.promptLive(this.liveCall()!, prompt);
-        else this.append("system", "Start a live call to send a prompt to Astra.");
+        if (this.liveCall()) {
+          this.userSpeaks();
+          this.logCall(`the user wrote: ${JSON.stringify(prompt)}`);
+          await this.promptLive(this.liveCall()!, prompt);
+        } else this.append("system", "Start a live call to send a prompt to Astra.");
       } else if (this.provider === "gemini-live-ws" && this.apiKey) {
         await this.promptLive(this.getGeminiLive(), prompt);
       } else {
         this.userQueue.push(prompt);
+        this.interruptAutomaticTurn();
         this.runNextAgentTurn();
       }
     } catch (error) {
@@ -307,22 +380,36 @@ export class LiveModelBridge {
   /** Only when the user turned this on. By default an observation waits for the next turn. */
   private scheduleAutomaticTurn(): void {
     if (!this.autoReact || !this.sharing || this.autoTimer) return;
-    const wait = Math.max(AUTOMATIC_DELAY_MS, this.lastAutomaticAt + AUTOMATIC_INTERVAL_MS - Date.now());
+    const untilAllowed = () => Math.max(this.lastAutomaticAt + this.automaticInterval, this.followedCall() ? this.lastSpokeAt + SPEECH_PAUSE_MS : -Infinity) - Date.now();
+    const wait = Math.max(AUTOMATIC_DELAY_MS, untilAllowed());
     this.autoTimer = setTimeout(() => {
       this.autoTimer = null;
+      // The user spoke, or a turn failed, since this was planned. A timer can also fire a little early.
+      if (untilAllowed() > 20) return this.scheduleAutomaticTurn();
       // The model may have received the change in a turn that ran meanwhile.
       if (!this.agentWork) this.startAutomaticTurn();
     }, wait);
   }
 
+  private get automaticInterval(): number {
+    // Each one makes this voice model speak.
+    return this.provider === "gemini-live-ws" ? Math.max(AUTOMATIC_INTERVAL_MS, this.autoIntervalMs) : this.autoIntervalMs;
+  }
+
   private startAutomaticTurn(): void {
-    if (!this.hasNewState()) return;
+    if (this.followedCall()) {
+      if (!this.hasNewState("follower")) return;
+      this.lastAutomaticAt = Date.now();
+      this.startAgentTurn(this.callPrompt(), true);
+      return;
+    }
+    if (!this.hasNewState() || (this.provider === "openai-astra-webrtc" && !this.callLive)) return;
     const live = this.provider === "openai-astra-webrtc" ? this.liveCall()
       : this.provider === "gemini-live-ws" && this.apiKey ? this.getGeminiLive() : undefined;
     if (!live && (this.provider === "openai-astra-webrtc" || (modelModes[this.provider].provider && !this.apiKey && !this.serverKeyReady))) return;
     this.lastAutomaticAt = Date.now();
     if (live) void this.promptLive(live, AUTOMATIC_PROMPT).catch((error) => { if (!live.closed) this.append("system", errorText(error)); });
-    else this.startAgentTurn(AUTOMATIC_PROMPT, true);
+    else this.startAgentTurn(this.automaticInterval < AUTOMATIC_INTERVAL_MS ? AUTOMATIC_PROMPT_OFTEN : AUTOMATIC_PROMPT, true);
   }
 
   private cancelAutomaticTurn(): void {
@@ -341,7 +428,7 @@ export class LiveModelBridge {
   clearChat(keepLiveCall = false): void {
     this.cancelAgentTurns();
     this.history = [];
-    this.received = "";
+    this.received = { model: "", follower: "" };
     if (!keepLiveCall) {
       this.astra?.close();
       this.astra = null;
@@ -355,48 +442,96 @@ export class LiveModelBridge {
     if (this.agentWork) return;
     const prompt = this.userQueue.shift();
     if (prompt !== undefined) this.startAgentTurn(prompt, false);
-    else if (this.hasNewState()) this.scheduleAutomaticTurn();
+    else if (this.hasNewState(this.followedCall() ? "follower" : "model")) this.scheduleAutomaticTurn();
   }
 
   private startAgentTurn(prompt: string, automatic: boolean): void {
-    const work = this.agentWork = { controller: new AbortController(), automatic };
-    this.callbacks.onStatusChange("The model is working…");
-    void this.runAgentTurn(prompt, work.controller.signal)
-      .catch((error) => { if (!work.controller.signal.aborted) this.append("system", errorText(error)); })
+    const work: AgentWork = this.agentWork = { controller: new AbortController(), automatic };
+    if (!this.liveCall()) this.callbacks.onStatusChange("The model is working…");
+    void this.runAgentTurn(prompt, work)
+      .catch((error) => {
+        if (work.controller.signal.aborted) return;
+        this.append("system", errorText(error));
+        // Turns that follow each other closely would repeat the error just as often.
+        if (automatic) this.lastAutomaticAt = Date.now() + AUTOMATIC_INTERVAL_MS;
+      })
       .finally(() => {
         if (this.agentWork !== work) return;
         this.agentWork = null;
-        this.callbacks.onStatusChange(this.idleStatus());
+        if (!this.liveCall()) this.callbacks.onStatusChange(this.idleStatus());
         this.runNextAgentTurn();
       });
   }
 
-  private async runAgentTurn(prompt: string, signal: AbortSignal): Promise<void> {
-    const messages: AgentMessage[] = [{ role: "user", content: prompt }];
-    const finish = (text: string) => {
-      messages.push({ role: "assistant", content: text });
-      // Earlier images cost a lot and are out of date.
-      const kept = messages.map((message) => message.role === "tool" ? { ...message, images: undefined } : message);
-      this.history = [...this.history, kept].slice(-6);
+  private remember(automatic: boolean, messages: AgentMessage[]): void {
+    // Earlier images cost a lot and are out of date.
+    const kept = messages.map((message) => message.role === "tool" ? { ...message, images: undefined } : message);
+    const turns = [...this.history, { automatic, messages: kept }];
+    this.history = turns.filter((turn, index) =>
+      turns.slice(index + 1).filter((later) => later.automatic === turn.automatic).length < KEPT_TURNS);
+  }
+
+  private async runAgentTurn(prompt: string, work: AgentWork): Promise<void> {
+    const { automatic, controller: { signal } } = work;
+    /** The call that this turn follows the live state for. Its voice speaks what the turn writes. */
+    const call = automatic ? this.followedCall() : undefined;
+    let spoken = false;
+    const speak = (text: string) => {
+      if (!text.trim() || text.includes(NOTHING_TO_SAY) || spoken) return;
+      spoken = true;
+      call!.say(text.trim());
+      this.append("action", `Passed to the voice: ${text.trim()}`);
+      this.logCall(`you had the voice say: ${JSON.stringify(text.trim())}`);
     };
-    for (let step = 0; step < MAX_STEPS; step += 1) {
-      const frame = await this.sampleFrame(signal);
-      signal.throwIfAborted();
-      const { text, toolCalls } = await this.requestTurn([...this.history.flat(), ...messages], this.context({ frame }), signal);
-      signal.throwIfAborted();
-      if (!toolCalls.length) {
-        this.append("model", text || "No reply was returned.");
-        finish(text || "No reply was returned.");
-        return;
+    // The log in the prompt covers the call so far. It would be out of date in later turns.
+    const messages: AgentMessage[] = [{ role: "user", content: prompt }];
+    const earlier = call ? [] : this.history.flatMap((turn) => turn.messages);
+    const finish = (text: string) => this.remember(automatic, [...messages, { role: "assistant", content: text }]);
+    /** Messages up to the last step whose tool results are all in. */
+    let complete = messages.length;
+    try {
+      for (let step = 0; step < MAX_STEPS; step += 1) {
+        const frame = await this.sampleFrame(signal);
+        signal.throwIfAborted();
+        const { text, toolCalls } = await this.requestTurn([...earlier, ...messages], this.context({ frame, follower: Boolean(call) }), signal);
+        signal.throwIfAborted();
+        if (call && !toolCalls.length) return speak(text);
+        if (!toolCalls.length) {
+          if (automatic && text.trim() === NOTHING_TO_SAY) {
+            if (complete > 1) finish(text);
+            return;
+          }
+          this.append("model", text || "No reply was returned.");
+          finish(text || "No reply was returned.");
+          return;
+        }
+        messages.push({ role: "assistant", content: text, toolCalls });
+        for (const toolCall of toolCalls) {
+          if (call) this.logToolCall(toolCall);
+          // The state moved on while the model thought. A tool that refuses for that reason also keeps the voice from saying it.
+          const result = await this.executeTool(toolCall, signal, call && (() => speak(text)));
+          messages.push({ role: "tool", toolCallId: toolCall.id, name: toolCall.name, content: result.text, images: result.images, isError: result.isError });
+          call?.addContext(`While the host followed the live source for the user, it called ${toolCall.name} with ${JSON.stringify(toolCall.arguments)}. ${result.isError ? "It failed." : "It worked."}`);
+        }
+        // The next turn sees what came of it, with newer state.
+        if (spoken) return;
+        complete = messages.length;
       }
-      messages.push({ role: "assistant", content: text, toolCalls });
-      for (const call of toolCalls) {
-        const result = await this.executeTool(call, signal);
-        messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: result.text, images: result.images, isError: result.isError });
+    } catch (error) {
+      // What it already did still happened.
+      if (!call && work.interrupted && complete > 1) {
+        this.remember(automatic, [...messages.slice(0, complete), { role: "assistant", content: "[The user spoke, so this turn ended here.]" }]);
       }
+      throw error;
     }
+    if (call) return;
     this.append("system", `The model reached the limit of ${MAX_STEPS} steps.`);
     finish("Reached the step limit before completing the request.");
+  }
+
+  /** Before the call runs, so that a turn that is interrupted meanwhile is not forgotten. */
+  private logToolCall({ name, arguments: args }: AgentToolCall): void {
+    this.logCall(`you called ${name} with ${JSON.stringify(args)}`);
   }
 
   private async sampleFrame(signal: AbortSignal): Promise<string | undefined> {
@@ -431,11 +566,11 @@ export class LiveModelBridge {
   }
 
   private agentModel(): string {
-    return this.provider === "gemini-live-ws" || this.provider === "openai-astra-webrtc" ? "" : this.model;
+    return this.provider === "gemini-live-ws" ? "" : this.model;
   }
 
-  /** Calls the server's tool, then lets the host open the source it may refer to. */
-  private async executeTool(call: AgentToolCall, signal: AbortSignal): Promise<ToolOutcome> {
+  /** Calls the server's tool, then lets the host open the source it may refer to. `worked` runs as soon as the tool has returned. */
+  private async executeTool(call: AgentToolCall, signal: AbortSignal, worked?: () => void): Promise<ToolOutcome> {
     signal.throwIfAborted();
     const target = modelTools(this.callbacks.getServers()).get(call.name);
     if (!target) return { text: `Unknown tool: ${call.name}`, images: [], isError: true };
@@ -446,6 +581,7 @@ export class LiveModelBridge {
       this.append("action", `The model called ${target.tool.name} on ${target.server.name}`);
       const result = await this.callbacks.callTool(target, call.arguments);
       signal.throwIfAborted();
+      if (!result.isError) worked?.();
       const note = await this.callbacks.onToolResult(target, call.arguments, result, signal);
       signal.throwIfAborted();
       const { text, images } = toolResultForModel(result);
@@ -479,18 +615,31 @@ export class LiveModelBridge {
       instructions: AGENT_INSTRUCTIONS,
       tools: () => [...modelTools(this.callbacks.getServers()).values()].map(({ definition }) => definition),
       execute: async (call: AgentToolCall, signal: AbortSignal) => {
+        // The voice model acts on what the user said, so a turn from before that is out of date.
+        this.userSpeaks();
+        this.logToolCall(call);
         const { text, isError } = await this.executeTool(call, signal);
         const liveState = contextText(this.context({ textOnly: true }));
         return { [isError ? "error" : "result"]: text, ...(liveState && { live_state: liveState }) };
       },
       status: this.callbacks.onStatusChange,
-      callState: (state: LiveCallState) => this.callbacks.onCallStateChange?.(state),
+      callState: (state: LiveCallState) => {
+        this.callLive = state === "live";
+        if (state === "ending" || state === "ended") this.cancelAutomaticTurn();
+        // Also for a state that came while the call was connecting.
+        if (state === "live" && this.live) this.scheduleAutomaticTurn();
+        this.callbacks.onCallStateChange?.(state);
+      },
       videoAttached: (attached: boolean) => this.callbacks.onCallVideoChange?.(attached),
       transcript: (role: "user" | "model", id: string, text: string) => {
-        if (role === "user" && id !== this.lastUtterance) {
+        this.logCall(`${role === "user" ? "the user" : "the voice"} said: ${JSON.stringify(text)}`, id);
+        if (role === "user") {
+          this.userSpeaks();
+          if (id !== this.lastUtterance || Date.now() - this.quietlySharedAt >= SPEECH_STATE_MS) this.shareQuietly();
           this.lastUtterance = id;
-          this.shareQuietly();
         }
+        if (id !== this.lastLine) this.followEntry = null;
+        this.lastLine = id;
         this.callbacks.onEntry({ id, role, timestamp: Date.now(), provider: this.provider, text });
       },
       reply: (text: string) => this.append("model", text),

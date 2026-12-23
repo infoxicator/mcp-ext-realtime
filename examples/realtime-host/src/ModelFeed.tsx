@@ -4,7 +4,7 @@ import type { ModelFeedEntry } from "./model-bridge";
 
 export function mergeModelFeed(entries: ModelFeedEntry[], entry: ModelFeedEntry): ModelFeedEntry[] {
   if (!entries.some((item) => item.id === entry.id)) return [...entries, entry].slice(-80);
-  return entries.map((item) => item.id === entry.id ? { ...item, text: entry.text } : item);
+  return entries.map((item) => item.id === entry.id ? { ...item, text: entry.text, content: entry.content ?? item.content } : item);
 }
 
 export function ModelFeed({ entries, visible = true, emptyTitle, emptyMessage }: {

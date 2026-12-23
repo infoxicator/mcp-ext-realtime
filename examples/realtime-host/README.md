@@ -19,7 +19,7 @@ Just like [`headless-cli`](../headless-cli/README.md), `realtime-host` contains 
 
 ```mermaid
 flowchart LR
-  subgraph Servers["Stateless MCP Servers (:3101–:3111)"]
+  subgraph Servers["Stateless MCP Servers (:3101–:3113)"]
     MCP["/mcp (Stateless HTTP 2026-07-28)"]
     RT["/realtime/ws & WebRTC (werift)"]
   end
@@ -79,7 +79,7 @@ Open **http://localhost:8080**.
 ### Standalone (pointing at specific or remote servers)
 
 ```bash
-# Default local servers (ports 3101–3111)
+# Default local servers (ports 3101–3111 and 3113)
 pnpm build:ext && pnpm build:host
 pnpm host
 
@@ -89,13 +89,22 @@ SERVERS='["https://mcp-nasa-live.fly.dev/mcp","http://localhost:3108/mcp"]' \
   pnpm --filter @mcp-realtime/realtime-host start
 ```
 
+### Let the agent follow live changes
+
+By default, the model sees the live state when you send a message. In **Settings**, turn on **Let live changes start a turn** to have it act by itself, then choose **How often**:
+
+- At most every 10 seconds (default), at most every 3 seconds, or one after another while the state changes. Each turn is a paid request. Gemini Live never goes below 10 seconds.
+- What you type interrupts an automatic turn. Tool calls that already finished are kept.
+- **In a GPT-Live call with one of the two faster settings**, the host runs these turns itself, with the **Delegation model** from Settings, or else `gpt-6.2-sol`. It passes a sentence to the voice only when there is something to say, and only after the tool that goes with it has worked. When you speak, it stops at once, and goes on 1.2 s after your last word.
+- In the two faster settings, the model can answer that it has nothing to say, and the chat hides that answer.
+
 ### Environment Variables
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `HOST_PORT` | `8080` | Port for the Host UI and proxy API |
 | `SANDBOX_PORT` | `8081` | Separate origin port for `sandbox.html` (`connect-src 'none'`) |
-| `SERVERS` | Local `:3101`–`:3111` | JSON array of MCP server `/mcp` URLs to discover on startup |
+| `SERVERS` | Local `:3101`–`:3111`, `:3113` | JSON array of MCP server `/mcp` URLs to discover on startup |
 | `OPENAI_API_KEY` | — | Enables OpenAI Agent & GPT-6.3 Astra Live WebRTC calls |
 | `ANTHROPIC_API_KEY` | — | Enables Anthropic Claude tool + vision loop |
 | `GEMINI_API_KEY` | — | Enables Gemini Agent tool + vision loop |
