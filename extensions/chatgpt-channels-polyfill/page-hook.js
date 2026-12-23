@@ -119,6 +119,8 @@
     /** The latest live state, as text. */
     observation: null,
     paused: false,
+    /** The source asked to let ChatGPT speak first. */
+    wantsToSpeak: false,
     /** How many Apps in the chat show this source. */
     appCount: 0,
     /** Whether ChatGPT took the live state as context: none | accepted | refused. */
@@ -1236,7 +1238,7 @@
     const empty = !(composer.value ?? composer.textContent).trim();
     if (empty) attachedToDraft = false;
     // An App in the chat already gives the model the state, and it is newer.
-    else if (attachWhileTyping && state.attached && !state.paused && !attachedToDraft && state.contextStatus !== "accepted") {
+    else if (attachWhileTyping && !typing && state.attached && !state.paused && !attachedToDraft && state.contextStatus !== "accepted") {
       attachedToDraft = true;
       attachPicture(true).catch((error) => {
         attachedToDraft = false;
@@ -1249,6 +1251,165 @@
     const composer = attachedToDraft && findComposer();
     if (composer && !(composer.value ?? composer.textContent).trim()) attachedToDraft = false;
   }, 500);
+
+  // =========================================================================
+  // 9b. Messages from a source, which let ChatGPT speak before the user asks
+  // =========================================================================
+
+  // Voice only answers. What starts a turn is speech, or a message in the box while the call is on. A source
+  // sends `voice:say`, and with the user's permission the extension sends that text as a message.
+  const SAY_LIMIT = 2000;
+  const QUIET_MS = 1200;
+  const QUIET_LEVEL = 0.03;
+  /** An introduction must arrive, so it does not wait for silence for ever. */
+  const BRIEF_PATIENCE_MS = 10_000;
+  const SAY_GAP_MS = 5000;
+  /** The one server that the user allows to do this. It counts only while that server is connected. */
+  let allowedServer = null;
+  const mayType = () => state.attached && !state.paused && allowedServer !== null && allowedServer === state.serverUrl;
+  /** The apps that asked for a connection. One of them may have the keyboard. */
+  const askingApps = new Set();
+  let brief = null;
+  let update = null;
+  let quietSince = 0;
+  let lastSaidAt = 0;
+  let typing = false;
+
+  function hearSource({ text, brief: isBrief, ttlMs }) {
+    if (typeof text !== "string" || !text.trim()) return;
+    const now = Date.now();
+    const message = { text: text.trim().slice(0, SAY_LIMIT), since: 0, expires: now + Math.min(Number(ttlMs) || 10_000, 60_000) };
+    if (isBrief) brief = message;
+    // Only the newest is worth saying.
+    else if (!state.paused) update = message;
+    state.wantsToSpeak = true;
+  }
+
+  function forgetSource() {
+    brief = update = null;
+    state.wantsToSpeak = false;
+  }
+
+  /** How loud the call is now, on either side, or null without a call. */
+  async function callLevel() {
+    let level = null;
+    for (const pc of trackedPcs) {
+      if (pc.connectionState !== "connected") continue;
+      for (const report of (await pc.getStats()).values()) {
+        const audio = report.kind === "audio" && (report.type === "media-source" || report.type === "inbound-rtp");
+        if (audio) level = Math.max(level ?? 0, report.audioLevel ?? 0);
+      }
+    }
+    return level;
+  }
+
+  const sendButton = () =>
+    document.querySelector("button[data-testid='send-button'], #composer-submit-button[aria-label^='Send'], form button[aria-label^='Send']");
+  const draft = (composer) => (composer.value ?? composer.textContent).trim();
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function clearDraft(composer) {
+    if ("value" in composer) writeDraft(composer, "");
+    else composer.innerHTML = "<p><br></p>";
+  }
+  function writeDraft(composer, text) {
+    if ("value" in composer) {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(composer, text);
+      composer.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }
+
+  /**
+   * Sends a message without taking the keyboard from the app that the user is working in. It gives up when the
+   * message is no longer wanted, or when the user changes the text: from then on, it is theirs.
+   */
+  async function sendMessage(text, stillWanted) {
+    const composer = findComposer();
+    // Never touch what the user is writing.
+    if (!composer || draft(composer)) return false;
+    const focused = document.activeElement;
+    // ChatGPT puts the cursor in its message box after it sends. That would release the keys held in a game.
+    const inApp = focused instanceof HTMLIFrameElement;
+    let userMoved = false;
+    const onUser = (event) => {
+      if (event.isTrusted) userMoved = true;
+    };
+    document.addEventListener("pointerdown", onUser, true);
+    document.addEventListener("keydown", onUser, true);
+    if (inApp) composer.focus = () => {};
+    let sent = false;
+    try {
+      writeDraft(composer, text);
+      const ours = draft(composer);
+      if (!ours) return false;
+      for (let tries = 0; tries < 20 && !sent; tries += 1) {
+        await wait(50);
+        if (draft(composer) !== ours) return false;
+        if (!stillWanted()) break;
+        const button = sendButton();
+        if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") continue;
+        button.click();
+        sent = true;
+      }
+      if (!sent) {
+        clearDraft(composer);
+        return false;
+      }
+      for (const pause of [0, 150, 400]) {
+        await wait(pause);
+        const active = document.activeElement;
+        if (!inApp || userMoved || (active !== document.body && !composer.contains(active))) continue;
+        focused.focus({ preventScroll: true });
+        for (const app of askingApps) app.postMessage({ __mcpRealtime: true, type: "realtime/focus" }, "*");
+      }
+      return true;
+    } finally {
+      if (inApp) delete composer.focus;
+      document.removeEventListener("pointerdown", onUser, true);
+      document.removeEventListener("keydown", onUser, true);
+    }
+  }
+
+  setInterval(async () => {
+    if (typing) return;
+    if (!mayType() || !(brief || update)) {
+      // Nobody listens to the call meanwhile, so this is not silence.
+      quietSince = 0;
+      return;
+    }
+    typing = true;
+    try {
+      const now = Date.now();
+      if (update && update.expires < now) update = null;
+      const level = await callLevel();
+      if (level === null) {
+        // Voice is off. The introduction waits for it.
+        quietSince = 0;
+        return;
+      }
+      quietSince = level > QUIET_LEVEL ? 0 : quietSince || now;
+      if (brief && !brief.since) brief.since = now;
+      const quiet = quietSince && now - quietSince >= QUIET_MS;
+      const next = brief ?? update;
+      if (!next || now - lastSaidAt < SAY_GAP_MS || !(quiet || (brief && now - brief.since > BRIEF_PATIENCE_MS))) return;
+      const stillWanted = () => mayType() && (next === brief || (next === update && Date.now() < next.expires));
+      if (!(await sendMessage(next.text, stillWanted))) return;
+      lastSaidAt = Date.now();
+      quietSince = 0;
+      state.messagesSaid = (state.messagesSaid ?? 0) + 1;
+      if (next === brief) brief = null;
+      else if (next === update) update = null;
+      emitStateSoon();
+    } catch (error) {
+      console.warn("[MCP Channels]", error);
+    } finally {
+      typing = false;
+    }
+  }, 300);
 
   // =========================================================================
   // 10. MCP Apps in the chat. `app-frame-hook.js` passes the messages through ChatGPT's own frames
@@ -1315,6 +1476,7 @@
   /** An App that names its own server. With `relay: false` it shows the source by itself, and gets nothing from here. */
   function appRequestsOpen(event) {
     const { data, source: win, origin } = event;
+    askingApps.add(win);
     const own = { channelId: data.channelId ?? null, serverUrl: data.serverUrl ?? null, params: data.params ?? null };
     if (data.relay === false) return postToBridge("IFRAME_SIGNAL", { frameId: "app_without_relay", ...own, isOpen: false });
     const known = appFrames.get(win);
@@ -1489,6 +1651,10 @@
     }
     if (message?.kind === "app") {
       const { payload } = message;
+      if (payload?.type === "voice:say") {
+        hearSource(payload);
+        return emitStateSoon();
+      }
       if (payload && typeof payload === "object" && /:state$/.test(payload.type)) state.sceneState = payload;
       toGranted({ type: "realtime/app", payload });
     } else if (message?.kind === "observation" && Array.isArray(message.content)) {
@@ -1507,6 +1673,7 @@
   async function endedByServer(why, reason) {
     if (!state.attached || state.connectionState === "closed") return;
     endContext("ended");
+    forgetSource();
     toGranted({ type: "realtime/state", state: "closed", ended: reason });
     for (const frame of appFrames.values()) frame.granted = false;
     Object.assign(state, {
@@ -1602,6 +1769,7 @@
     source = null;
     sourceParams = null;
     turnState = null;
+    forgetSource();
     Object.assign(state, {
       attached: false, connectionState: "idle", error: null, sessionId: null, title: null, profile: null, hasVideo: false,
       hasAudio: false, dataChannelState: "closed", sceneState: null, observation: null, paused: false, appCount: 0,
@@ -1751,6 +1919,7 @@
     if (paused) {
       endContext("was paused by the user");
       state.paused = true;
+      update = null;
       await stopPlayingToVoice();
       await restoreAllSenders();
     } else {
@@ -1810,6 +1979,10 @@
     SET_ATTACH_WHILE_TYPING: ({ enabled }) => {
       attachWhileTyping = Boolean(enabled);
       return { enabled: attachWhileTyping };
+    },
+    SET_MAY_TYPE: ({ serverUrl }) => {
+      allowedServer = serverUrl || null;
+      return { enabled: mayType() };
     },
     SET_FOLLOW: ({ seconds }) => {
       followMs = typeof seconds === "number" ? seconds * 1000 : null;

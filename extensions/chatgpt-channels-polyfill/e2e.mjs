@@ -63,12 +63,18 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const CHATGPT = `<!doctype html><meta charset="utf-8"><title>Stand-in</title>
 <style>body{font:15px system-ui;margin:0 0 0 24px;width:820px}iframe.app{width:800px;height:640px;border:1px solid #ccc;display:block;margin:12px 0}
 #prompt-textarea{border:1px solid #999;min-height:40px;padding:8px;white-space:pre-wrap}#voice{width:480px;height:270px;background:#000}</style>
-<div id="chat"></div><form><div id="prompt-textarea" contenteditable="true"></div></form><video id="voice" autoplay muted playsinline></video>
+<div id="chat"></div><form><div id="prompt-textarea" contenteditable="true"></div><button type="button" data-testid="send-button">Send</button></form><video id="voice" autoplay muted playsinline></video>
 <script>
-const log = window.standIn = { contexts: [], messages: [], pasted: [], apps: [], leaks: [] };
+const log = window.standIn = { contexts: [], messages: [], pasted: [], sent: [], apps: [], leaks: [] };
 document.querySelector("#prompt-textarea").addEventListener("paste", (event) => {
   event.preventDefault();
+  event.currentTarget.append(event.clipboardData.getData("text/plain"));
   log.pasted.push({ text: event.clipboardData.getData("text/plain"), files: [...event.clipboardData.files].map(({ name, size }) => ({ name, size })) });
+});
+document.querySelector("[data-testid=send-button]").addEventListener("click", () => {
+  const box = document.querySelector("#prompt-textarea");
+  log.sent.push(box.textContent);
+  box.textContent = "";
 });
 window.addEventListener("message", async ({ data, source }) => {
   if (data?.leaked) log.leaks.push(data.leaked);
@@ -108,9 +114,13 @@ window.startVoice = async () => {
       window.voice.analyser = analyser;
     }
   };
-  // Silent, so that only the source can be heard
+  // Silent, so that only the source can be heard. It sends that silence: without samples, Chrome keeps the last loudness.
   const context = new AudioContext();
-  window.voice.microphone = context.createMediaStreamDestination().stream.getAudioTracks()[0];
+  const silence = new ConstantSourceNode(context, { offset: 0 });
+  const output = context.createMediaStreamDestination();
+  silence.connect(output);
+  silence.start();
+  window.voice.microphone = output.stream.getAudioTracks()[0];
   here.addTrack(window.voice.microphone);
   here.addTransceiver("video", { direction: "sendonly" });
   await here.setLocalDescription(await here.createOffer());
@@ -425,6 +435,26 @@ async function checkPanel({ page, pages, voiceCorner, hud, text, click, check, a
     await until("Voice sees it", async () => { const [red] = await voiceCorner(); return red < 40; });
   });
 
+  await check("A source can make Voice speak first, only with permission, and not while paused", async () => {
+    const say = (words) => callTool("say", { text: words }, ownServer);
+    const sent = () => page.evaluate(() => window.standIn.sent);
+    // The panel adds nothing to a message that somebody is writing.
+    await page.evaluate(() => { document.querySelector("#prompt-textarea").textContent = ""; });
+    await say("without permission");
+    await until("the panel names the server", async () => await hud.locator("#row-speaks").isVisible() && (await text("#speaks-host")) === new URL(ownServer).host);
+    await pause(2_500);
+    assert.deepEqual(await sent(), []);
+    await click("#btn-pause");
+    await hud.locator("#check-speaks").check();
+    await say("while paused");
+    await pause(2_500);
+    assert.deepEqual(await sent(), []);
+    await click("#btn-pause");
+    await say("Safety car is out");
+    await until("the message is sent", async () => (await sent()).includes("Safety car is out"));
+    await hud.locator("#check-speaks").uncheck();
+  });
+
   await check("When a source ends, Voice sees that its data is old, until the user disconnects", async () => {
     await callTool("end", {}, ownServer);
     await until("the panel says it", async () => (await text("#badge-text")).startsWith("The source ended"));
@@ -440,16 +470,18 @@ async function checkPanel({ page, pages, voiceCorner, hud, text, click, check, a
 
 const children = [];
 const failures = [];
+let demoErrors = "";
 let tools;
 let sources;
 
 try {
   if (!process.env.GATEWAY_URL) {
     const child = spawn(process.execPath, ["--import", "tsx", "main.ts", "--local"], {
-      cwd: path.join(extension, "../../examples/chatgpt-gateway"), stdio: ["ignore", "pipe", "ignore"],
+      cwd: path.join(extension, "../../examples/chatgpt-gateway"), stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, GATEWAY_PORT: String(PORT), DEMO_PORT_OFFSET: "10000", VIDEO_FEED_YOUTUBE: "0", SOURCE: "sim" },
     });
     children.push(child);
+    child.stderr.on("data", (chunk) => { demoErrors = (demoErrors + chunk).slice(-6_000); });
     await new Promise((resolve, reject) => {
       child.stdout.on("data", (chunk) => { if (/demos run/.test(chunk)) resolve(); });
       child.on("exit", () => reject(new Error("The demos did not start.")));
@@ -476,9 +508,14 @@ try {
   ]);
 
   if (failures.length) {
-    console.log(`\n${failures.length} failed.`);
+    console.log(`\n${failures.length} failed. What the demos last said:\n${demoErrors}`);
     process.exitCode = 1;
   } else console.log("\nAll passed.");
 } finally {
-  for (const child of children) child.kill("SIGTERM");
+  // The next run needs their ports.
+  await Promise.all(children.map((child) => {
+    const ended = child.exitCode !== null || new Promise((resolve) => child.once("exit", resolve));
+    child.kill("SIGTERM");
+    return ended;
+  }));
 }

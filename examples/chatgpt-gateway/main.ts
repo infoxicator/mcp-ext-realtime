@@ -21,6 +21,7 @@ const LOCAL_PORT = Number(process.env.GATEWAY_PORT ?? 3120);
 const PUBLIC_PORT = LOCAL_PORT + 1;
 const PORT_OFFSET = Number(process.env.DEMO_PORT_OFFSET ?? 100);
 const START_TIMEOUT_MS = 30_000;
+const STOP_TIMEOUT_MS = 8_000;
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
@@ -29,26 +30,36 @@ const { values: flags, positionals } = parseArgs({
 
 const children: ChildProcess[] = [];
 let gateway: Gateway | undefined;
-function stop(code = 0): never {
-  for (const child of children) child.kill("SIGTERM");
-  void gateway?.close();
-  process.exit(code);
+let stopping = false;
+/** Waits for the demos, so that their ports are free when this ends. */
+async function stop(code = 0): Promise<never> {
+  if (!stopping) {
+    stopping = true;
+    const ended = children.map((child) => child.exitCode !== null || child.signalCode !== null || child.pid === undefined
+      || new Promise((resolve) => child.once("exit", resolve)));
+    for (const child of children) child.kill("SIGTERM");
+    void gateway?.close();
+    await Promise.race([Promise.all(ended), new Promise((resolve) => setTimeout(resolve, STOP_TIMEOUT_MS))]);
+    for (const child of children) child.kill("SIGKILL");
+    process.exit(code);
+  }
+  return new Promise<never>(() => {});
 }
-process.on("SIGINT", () => stop());
-process.on("SIGTERM", () => stop());
-function fail(message: string): never {
+process.on("SIGINT", () => void stop());
+process.on("SIGTERM", () => void stop());
+function fail(message: string): Promise<never> {
   console.error(message);
   return stop(1);
 }
 
 const unknown = positionals.filter((name) => !DEFAULT_DEMO_SERVERS.some(({ id }) => id.startsWith(name)));
-if (unknown.length) fail(`Unknown demo: ${unknown.join(", ")}. Choose from: ${DEFAULT_DEMO_SERVERS.map(({ id }) => id.replace(/-server$/, "")).join(", ")}`);
+if (unknown.length) await fail(`Unknown demo: ${unknown.join(", ")}. Choose from: ${DEFAULT_DEMO_SERVERS.map(({ id }) => id.replace(/-server$/, "")).join(", ")}`);
 const demos = DEFAULT_DEMO_SERVERS
   .filter(({ id }) => !positionals.length || positionals.some((name) => id.startsWith(name)))
   .map(({ id, port }) => ({ id, port: port + PORT_OFFSET, folder: fileURLToPath(new URL(`../${id}/`, import.meta.url)) }));
 
 const unbuilt = demos.filter(({ folder }) => existsSync(`${folder}mcp-app.html`) && !existsSync(`${folder}dist/mcp-app.html`));
-if (unbuilt.length) fail(`Build the Apps first, with: pnpm build:demos (missing: ${unbuilt.map(({ id }) => id).join(", ")})`);
+if (unbuilt.length) await fail(`Build the Apps first, with: pnpm build:demos (missing: ${unbuilt.map(({ id }) => id).join(", ")})`);
 
 for (const { id, port, folder } of demos) {
   // Not through pnpm, which would leave the server running when this stops.
@@ -57,7 +68,7 @@ for (const { id, port, folder } of demos) {
   });
   children.push(child);
   child.stderr!.on("data", (chunk: Buffer) => process.stderr.write(`[${id}] ${chunk}`));
-  child.on("exit", (code) => { if (code) console.error(`[${id}] stopped with code ${code}`); });
+  child.on("exit", (code) => { if (code && !stopping) console.error(`[${id}] stopped with code ${code}`); });
 }
 
 async function started({ id, port }: typeof demos[number]) {
@@ -69,7 +80,7 @@ async function started({ id, port }: typeof demos[number]) {
 }
 const running = await Promise.all(demos.map(started));
 const online = demos.filter((_, index) => running[index]);
-if (!online.length) fail("No demo started.");
+if (!online.length) await fail("No demo started.");
 
 /** Kept, so that the address in ChatGPT stays right if the tunnel's does. */
 function addressKey(): string {

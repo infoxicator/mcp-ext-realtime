@@ -58,6 +58,8 @@ let bridgeState = {
     serverUrl: "http://localhost:3120/mcp",
     selectedChannelId: null,
     attachWhileTyping: false,
+    /** The server that may send messages in the user's name, so that Voice speaks first. */
+    speaksFirst: "",
     hudVisible: true,
     autoAttachOnIframeSignal: false,
   },

@@ -23,6 +23,8 @@
     serverUrl: "http://localhost:3120/mcp",
     selectedChannelId: null,
     attachWhileTyping: false,
+    /** The server that may send messages in the user's name, so that Voice speaks first. */
+    speaksFirst: "",
     hudVisible: true,
     autoAttachOnIframeSignal: false,
     /** Seconds between turns that live changes start, or null for none. */
@@ -148,14 +150,31 @@
     renderHud();
   }
 
+  /** The user may already have typed the URL of another server. Permission is about the one that is connected. */
+  const speakingServer = () => (pageState.attached && pageState.serverUrl) || settings.serverUrl;
+  const speaksFirst = () => Boolean(settings.speaksFirst) && settings.speaksFirst === speakingServer();
+
+  function applySpeaksFirst() {
+    void callPageHook("SET_MAY_TYPE", { serverUrl: settings.speaksFirst }).catch(() => {});
+  }
+
+  // Another tab can give or take back the permission.
+  chrome.storage?.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes.speaksFirst) return;
+    settings.speaksFirst = changes.speaksFirst.newValue ?? "";
+    applySpeaksFirst();
+    renderHud();
+  });
+
   function applyToPage() {
+    applySpeaksFirst();
     void callPageHook("SET_ATTACH_WHILE_TYPING", { enabled: settings.attachWhileTyping }).catch(() => {});
     void callPageHook("SET_FOLLOW", { seconds: settings.followSeconds }).catch(() => {});
   }
 
   async function updateSettings(patch) {
     settings = { ...settings, ...patch };
-    if ("attachWhileTyping" in patch || "followSeconds" in patch) applyToPage();
+    if ("attachWhileTyping" in patch || "followSeconds" in patch || "speaksFirst" in patch) applyToPage();
     try {
       await callBackground({ type: "MCP_SAVE_SETTINGS", patch });
     } catch {
@@ -912,6 +931,7 @@
             <button id="btn-sheet" class="btn" style="flex:1" title="Adds the last nine seconds to your message, as a grid">Add last 9 s</button>
           </div>
           <label class="check"><input id="check-typing" type="checkbox" /> Add it by itself when I start a message</label>
+          <label id="row-speaks" class="check hidden"><input id="check-speaks" type="checkbox" /> <span>Let ChatGPT speak first. <span id="speaks-host"></span> can send messages in this chat for you during Voice.</span></label>
           <div id="follow-row" class="col">
             <label for="select-follow">Let live changes start a turn</label>
             <select id="select-follow">
@@ -994,6 +1014,9 @@
       btnPicture: q("btn-picture"),
       btnSheet: q("btn-sheet"),
       checkTyping: q("check-typing"),
+      checkSpeaks: q("check-speaks"),
+      rowSpeaks: q("row-speaks"),
+      speaksHost: q("speaks-host"),
       cameraControls: q("camera-controls"),
       btnAttach: q("btn-attach"),
       btnDisconnect: q("btn-disconnect"),
@@ -1034,6 +1057,9 @@
 
     hudEls.btnPicture.addEventListener("click", () => void attachPicture(false).catch(() => {}));
     hudEls.btnSheet.addEventListener("click", () => void attachPicture(true).catch(() => {}));
+    hudEls.checkSpeaks.addEventListener("change", () => {
+      void updateSettings({ speaksFirst: hudEls.checkSpeaks.checked ? speakingServer() : "" });
+    });
     hudEls.checkTyping.addEventListener("change", () => {
       void updateSettings({ attachWhileTyping: hudEls.checkTyping.checked });
     });
@@ -1203,6 +1229,9 @@
     }
     hudEls.selectChannel.value = settings.selectedChannelId || channelList[0].id;
     hudEls.checkTyping.checked = settings.attachWhileTyping;
+    hudEls.checkSpeaks.checked = speaksFirst();
+    hudEls.rowSpeaks.classList.toggle("hidden", !pageState.wantsToSpeak && !speaksFirst());
+    hudEls.speaksHost.textContent = URL.canParse(speakingServer()) ? new URL(speakingServer()).host : "The source";
 
     // Iframe signal banner
     const signal = pendingIframeSignal;

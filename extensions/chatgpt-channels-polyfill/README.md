@@ -71,6 +71,24 @@ Voice takes sound and video, but no text, so the extension draws the state into 
 
 `pnpm chatgpt --local` opens no tunnel. ChatGPT then has no tools and shows no Apps, but you can attach any source from the panel and use it with Voice or in a message. `pnpm chatgpt:iss` does the same for the ISS camera only, on `http://localhost:3114/mcp`. Any other MCP server with `realtime` works too: change the URL.
 
+### Sources that speak first
+
+Voice only answers. A source can ask for a turn by sending `voice:say` on its data channel:
+
+```json
+{"kind": "app", "payload": {"type": "voice:say", "text": "RACE UPDATE: Safety car is out.", "ttlMs": 8000}}
+```
+
+If you tick **Let ChatGPT speak first**, the extension sends the text as a message in your chat while Voice is on, and Voice answers it out loud. You see each message in the chat.
+
+- **Permission:** it is off until you tick it, and it counts for that server only. The server writes these messages in your name, so tick it only for servers that you trust.
+- **Timing:** a message waits until nobody has talked for 1.2 seconds, and only the newest one waits. After `ttlMs` it is dropped.
+- **Introduction:** with `"brief": true`, a message waits for Voice to start and goes first. It is never dropped, and after 10 seconds of constant talking it goes anyway.
+- **Pause** also holds these messages back.
+- **Your own typing:** the extension never sends while there is text in the message box, and keeps the keyboard in the app that you use.
+
+OpenAI says that you can [type in the message bar during Voice](https://help.openai.com/en/articles/20001274-chatgpt-voice). This was tested with a stand-in for chatgpt.com, not yet with ChatGPT itself.
+
 ### Apps with their own server
 
 An MCP App can ask for a source on its own server by sending `realtime/request-open` to the page, with `serverUrl`, `channelId` and `params`. The panel shows that address and asks you. With `relay: false`, the App gets nothing from the extension, because it shows the source by itself. After you choose **Connect** once, the connection follows the App when it opens something new on the same source.
