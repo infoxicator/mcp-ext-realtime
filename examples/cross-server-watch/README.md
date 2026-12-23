@@ -25,7 +25,7 @@ OPENAI_API_KEY=… pnpm cross-server --provider openai      # or anthropic, gemi
 | `--ask` | Decide yourself about each source and each report |
 | `--refuse press-camera`, `--stop press-camera` | Refuse a source, or stop it half way |
 | `pnpm cross-server:compare` | The comparison below, one of each incident. Add `--full` for all 96 |
-| `pnpm --filter @mcp-realtime/cross-server-watch serve` | Only the servers, for your own MCP client |
+| `pnpm --filter @mcp-realtime/cross-server-watch serve` | Only the servers, for your own MCP client. Add `--every 180` to have the incident come again every three minutes |
 | `pnpm test:cross-server` | The tests |
 
 ## How it works

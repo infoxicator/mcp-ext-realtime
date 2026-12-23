@@ -39,9 +39,13 @@ if (!CONDITIONS.includes(args.condition as Condition)) throw new Error(`--condit
 if (args.condition === "network-lost") throw new Error("The demo has no switch for its network. Use pnpm cross-server:compare --condition network-lost.");
 
 const terminal = args.ask ? readline.createInterface({ input: process.stdin, output: process.stdout }) : undefined;
+// The model can follow several sources at once, but the terminal drops a question that is asked while another is open.
+let lastQuestion: Promise<unknown> = Promise.resolve();
 const agree = async (what: string) => {
   if (!terminal) { console.log(`  consent: ${what} yes (use --ask to decide yourself)`); return true; }
-  return /^y/i.test(await terminal.question(`  ${what} [y/N] `));
+  const answer = lastQuestion.then(() => terminal.question(`  ${what} [y/N] `));
+  lastQuestion = answer;
+  return /^y/i.test(await answer);
 };
 
 const model: Model = args.provider ? await providerModel(args.provider as AgentProvider, args.model) : standIn();
