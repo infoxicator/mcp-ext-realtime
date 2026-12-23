@@ -55,6 +55,8 @@ import { activeModelLabel, modelLabels, ModelSettings, providerModelPresets } fr
 import { Popover } from "./Popover";
 import { ConsentDialog } from "./ConsentDialog";
 import { LiveBar } from "./LiveBar";
+import { FollowedBar } from "./FollowedBar";
+import { FollowedSources, type Followed } from "./followed";
 import { Compare } from "./Compare";
 import { offeredWays, type StateWay } from "@mcp-realtime/state-compare";
 import { STATE_WAY_LABELS, type ModelState, SourceController, type ConsentRequest, type SourceState } from "./sources";
@@ -159,6 +161,7 @@ export function App() {
     openaiConfigured: false,
     anthropicConfigured: false,
     geminiConfigured: false,
+    scripted: false,
   });
   const mode = modelModes[provider];
   const serverKeyReady = mode.provider ? envProviders[`${mode.provider}Configured`] : false;
@@ -186,23 +189,38 @@ export function App() {
   // Without the chat, no model runs here, so none gets anything until the person shows the chat and allows it.
   const appOnlyRef = useRef(appOnly);
   appOnlyRef.current = appOnly;
+  const [followed, setFollowed] = useState<Followed[]>([]);
+  const lastConsentRef = useRef<Promise<unknown>>(Promise.resolve());
+  /** One question at a time, because there is one dialog. */
+  const askConsent = useCallback((request: ConsentRequest, signal: AbortSignal) => {
+    const answer = lastConsentRef.current.catch(() => {}).then(() => new Promise<boolean>((resolve, reject) => {
+      signal.throwIfAborted();
+      const finish = () => {
+        signal.removeEventListener("abort", onAbort);
+        setConsent(null);
+      };
+      const onAbort = () => { finish(); reject(signal.reason); };
+      signal.addEventListener("abort", onAbort, { once: true });
+      setConsent({ request, answer: (agreed) => {
+        finish();
+        if (agreed && request.kind === "connect") setSharing(!appOnlyRef.current);
+        resolve(agreed);
+      } });
+    }));
+    lastConsentRef.current = answer;
+    return answer;
+  }, []);
+
+  const followedRef = useRef<FollowedSources | null>(null);
+  if (!followedRef.current) {
+    followedRef.current = new FollowedSources({ servers: () => serversRef.current, consent: askConsent, onChange: setFollowed });
+  }
+
   const modelBridgeRef = useRef<LiveModelBridge | null>(null);
   const sourcesRef = useRef<SourceController | null>(null);
   if (!sourcesRef.current) {
     sourcesRef.current = new SourceController({
-      consent: (request, signal) => new Promise((resolve, reject) => {
-        const finish = () => {
-          signal.removeEventListener("abort", onAbort);
-          setConsent(null);
-        };
-        const onAbort = () => { finish(); reject(signal.reason); };
-        signal.addEventListener("abort", onAbort, { once: true });
-        setConsent({ request, answer: (agreed) => {
-          finish();
-          if (agreed && request.kind === "connect") setSharing(!appOnlyRef.current);
-          resolve(agreed);
-        } });
-      }),
+      consent: askConsent,
       getMicrophone,
       onNotice: showNotice,
       onChange: (state) => {
@@ -240,6 +258,7 @@ export function App() {
       onCallVideoChange: setCallHasVideo,
       onStateUsed: () => stateUsedRef.current?.(),
       getServers: () => serversRef.current,
+      hostTools: () => followedRef.current!.tools(),
       callTool: ({ server, tool }, args) => invokeServerTool(server, tool.name, args, "model", appendWireLog),
       onToolResult: async ({ server, tool }, args, result, signal) => handleToolResultRef.current?.(server, tool, args, result, signal),
     });
@@ -249,9 +268,9 @@ export function App() {
   useEffect(() => {
     modelBridgeRef.current?.configure({
       provider, apiKey: modelApiKey, model: provider === "mock-astra" ? "" : model,
-      autoReact, autoIntervalMs, enableMic: provider === "openai-astra-webrtc" && enableMic, serverKeyReady,
+      autoReact, autoIntervalMs, enableMic: provider === "openai-astra-webrtc" && enableMic, serverKeyReady, scripted: envProviders.scripted,
     });
-  }, [provider, modelApiKey, model, autoReact, autoIntervalMs, enableMic, serverKeyReady]);
+  }, [provider, modelApiKey, model, autoReact, autoIntervalMs, enableMic, serverKeyReady, envProviders.scripted]);
 
   useEffect(() => {
     modelBridgeRef.current?.activateLive();
@@ -261,6 +280,7 @@ export function App() {
     const leave = () => {
       modelBridgeRef.current?.clearChat();
       void sourcesRef.current?.close();
+      void followedRef.current?.close();
     };
     window.addEventListener("pagehide", leave);
     return () => {
@@ -776,6 +796,7 @@ export function App() {
         onSharingChange={setSharing} onSoundChange={setSoundOn}
         onStopMicrophone={() => sourcesRef.current?.stopMicrophone()} onReopen={handleReopen} onClose={handleDisconnect}
         onConnect={() => { if (live.status === "open") void openSource(live.server, live.source).catch(showNotice); }} />
+      <FollowedBar followed={followed} onStop={(name) => void followedRef.current?.stop(name)} />
       {activeAudioStream && <audio ref={bindAudio} autoPlay muted={!soundOn} />}
       {consent && <ConsentDialog key={consent.request.kind} request={consent.request} modelInUse={!appOnly} onAnswer={consent.answer} />}
 
@@ -989,6 +1010,7 @@ export function App() {
                           <p className="inspector-note">{isRefreshing ? "Discovering feeds…" : "No online feeds found."}</p>
                         )}
                         {feeds.map(({ server, source }) => {
+                          const following = followed.find((one) => one.server.url === server.url && one.source.id === source.id);
                           const attached = live.status === "open" && live.source.id === source.id && live.server.url === server.url;
                           return (
                             <div key={`${server.url}:${source.id}`} className="feed-row">
@@ -1007,6 +1029,14 @@ export function App() {
                                 State only
                               </button>
                             )}
+                            <button type="button" className="button quiet" aria-pressed={Boolean(following)}
+                              title={following ? "Stop, and delete what was kept" : "Follow it in the background, next to others, so that the model can look back at it"}
+                              onClick={() => {
+                                const name = following?.name ?? followedRef.current?.nameOf(server, source);
+                                if (name) void (following ? followedRef.current!.stop(name) : followedRef.current!.follow(name, { confirm: false })).catch(showNotice);
+                              }}>
+                              {following ? "Stop following" : "Follow"}
+                            </button>
                             {offeredWays(source).length === 2 && !attached && (
                               <button type="button" className="button quiet" disabled={live.status === "connecting"}
                                 title="Open it, and see two ways to give a model its live state next to each other" onClick={() => handleAttachFeed(server, source, { compare: true })}>

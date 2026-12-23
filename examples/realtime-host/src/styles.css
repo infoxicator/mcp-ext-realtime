@@ -833,3 +833,11 @@ pre {
   .compare-sides { grid-template-columns: minmax(0, 1fr); }
   .compare-ask-row { flex-direction: column; }
 }
+
+.followed-bar { padding: 8px 16px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.followed-bar > p { margin: 0 0 6px; }
+.followed-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.followed-source { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; }
+.followed-source > div { display: grid; gap: 2px; }
+.followed-source video, .followed-reading { width: 128px; height: 72px; border-radius: 6px; background: var(--raised); object-fit: contain; }
+.followed-reading { display: grid; place-items: center; font-variant-numeric: tabular-nums; }

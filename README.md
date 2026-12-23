@@ -234,6 +234,14 @@ say that a host which keeps its agent live matters more than the connection.
 
 ---
 
+## Three Servers, One Question
+
+In [cross-server-watch](examples/cross-server-watch/README.md), a host with no UI combines a camera, a vibration sensor and a maintenance log, each on a separate MCP server.
+`pnpm cross-server` runs it in a terminal with no keys, and `pnpm cross-server:chat` in the browser host's chat, with no App. The [results](examples/cross-server-watch/README.md#what-we-found)
+compare realtime with tools, subscriptions, Events and server history on the same incidents.
+
+---
+
 ## How the Host Works With Any Server
 
 `examples/realtime-host` and `examples/headless-cli` contain **no code for any particular server**, and automated tests fail if a demo name appears in either host.
@@ -310,6 +318,7 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 | **Live Agent / Roundtable** | `pnpm test:agent` and `pnpm test:roundtable` | Model adapters against stand-ins, fair turns, one conversation over each design |
 | **Host Playground** | `pnpm test:host` | Live calls, tool namespacing, Pause gating, zero demo-specific host code |
 | **Headless CLI** | `pnpm test:cli` | Discovery, consent, `--state-only`, `--compare`, terminal TTY, zero demo-specific code |
+| **Three servers, one question** | `pnpm test:cross-server` | A host with no UI combines three servers: clocks, gaps, consent, guarded actions, and the same state both ways (needs ffmpeg) |
 | **Browser KVM** | `pnpm --filter @mcp-realtime/browser-kvm-server test` (+ `test:smoke`) | Shared browser tools, password privacy, control handoff (+ real Chrome/FFmpeg smoke on `:13108`) |
 | **Security Camera** | `pnpm --filter @mcp-realtime/security-cam-server test` | Camera tools, snapshots, WebRTC VP8 negotiation, state parity |
 | **Collaborative Whiteboard** | `pnpm --filter @mcp-realtime/collab-canvas-server test` | Revision checks, node/edge tools, WebSocket relay, state parity |
@@ -343,6 +352,7 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 │   ├── realtime-host/           # Dual-origin Host Playground (:8080 host + :8081 connect-src 'none' sandbox)
 │   ├── headless-cli/            # Generic CLI host without a UI
 │   ├── live-agent/              # Host that keeps an agent in a live conversation on any server
+│   ├── cross-server-watch/      # Headless host that combines three independent servers, compared with today's MCP features
 │   ├── security-cam-server/     # (:3101, WebRTC) Dual-aimed camera with visual-only anomalies
 │   ├── collab-canvas-server/    # (:3102, WebSocket) Shared architecture whiteboard
 │   ├── live-ops-server/         # (:3103, WebSocket + Events) Interactive PTY, 20 Hz reactor & shared job

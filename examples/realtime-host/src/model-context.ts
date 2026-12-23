@@ -18,13 +18,13 @@ export interface ModelTool {
 
 /**
  * Every tool of every online server, under the name the model calls. A name stays as the server gave it
- * unless providers reject its characters or another server uses it too. Then it starts with the server's name.
+ * unless providers reject its characters, or another server or the host (`taken`) uses it too. Then it starts with the server's name.
  */
-export function modelTools(servers: ConnectedServer[]): Map<string, ModelTool> {
+export function modelTools(servers: ConnectedServer[], taken: string[] = []): Map<string, ModelTool> {
   const offered = servers.filter(({ status }) => status === "online")
     .flatMap((server) => server.tools.filter((tool) => !isToolVisibilityAppOnly(tool)).map((tool) => ({ server, tool })));
   const valid = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, "_");
-  const uses = new Map<string, number>();
+  const uses = new Map<string, number>(taken.map((name) => [name, 1]));
   for (const { tool } of offered) uses.set(valid(tool.name), (uses.get(valid(tool.name)) ?? 0) + 1);
 
   const tools = new Map<string, ModelTool>();
