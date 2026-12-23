@@ -4,7 +4,7 @@
  * Bridges commands & state between:
  *  - popup.js / background.js (chrome.runtime messaging)
  *  - page-hook.js in MAIN world (window.postMessage)
- *  - Optional MCP App iframe signals (connect_camera_feed / realtime/request-open)
+ *  - MCP Apps in the chat that ask for a live source
  */
 (() => {
   if (window.__MCP_CHANNELS_CONTENT_BRIDGE_INSTALLED__) return;
@@ -14,15 +14,21 @@
   const BRIDGE_SOURCE_CONTENT = "mcp-channels-content";
   const HUD_HOST_ID = "mcp-channels-hud-root";
   const HUD_VIDEO_ID = "mcp-channels-hud-video";
+  const HUD_AUDIO_ID = "mcp-channels-hud-audio";
+  /** The user may take a while to answer Chrome. */
+  const PROMPT_TIMEOUT_MS = 120_000;
+  const PLAY_SECONDS = 5;
 
   const DEFAULT_SETTINGS = {
-    serverUrl: "http://localhost:3114/mcp",
+    serverUrl: "http://localhost:3120/mcp",
     selectedChannelId: null,
     attachWhileTyping: false,
     /** The server that may send messages in the user's name, so that Voice speaks first. */
     speaksFirst: "",
     hudVisible: true,
     autoAttachOnIframeSignal: false,
+    /** Seconds between turns that live changes start, or null for none. */
+    followSeconds: null,
   };
 
   let settings = { ...DEFAULT_SETTINGS };
@@ -54,9 +60,15 @@
     },
   };
   let latestPreviewFrame = null;
-  let pendingIframeSignal = null;
+  /** Apps in the chat that asked for a source and do not have it: Map<frameId, signal>. */
+  const waitingApps = new Map();
+  /** What the App that the user chose has asked for, when it has its own server. */
   const followedParams = new Set();
   let follow = null;
+  /** The one the user is asked about. */
+  let pendingIframeSignal = null;
+  let signalTimer = null;
+  let socketPort = null;
   let busyAction = null;
   let lastActionError = null;
   let hudExpanded = false;
@@ -134,8 +146,7 @@
     } catch {
       // Fall back to defaults
     }
-    applyAttachWhileTyping();
-    applySpeaksFirst();
+    applyToPage();
     renderHud();
   }
 
@@ -155,14 +166,15 @@
     renderHud();
   });
 
-  function applyAttachWhileTyping() {
+  function applyToPage() {
+    applySpeaksFirst();
     void callPageHook("SET_ATTACH_WHILE_TYPING", { enabled: settings.attachWhileTyping }).catch(() => {});
+    void callPageHook("SET_FOLLOW", { seconds: settings.followSeconds }).catch(() => {});
   }
 
   async function updateSettings(patch) {
     settings = { ...settings, ...patch };
-    if ("attachWhileTyping" in patch) applyAttachWhileTyping();
-    if ("speaksFirst" in patch) applySpeaksFirst();
+    if ("attachWhileTyping" in patch || "followSeconds" in patch || "speaksFirst" in patch) applyToPage();
     try {
       await callBackground({ type: "MCP_SAVE_SETTINGS", patch });
     } catch {
@@ -186,14 +198,8 @@
       discoveredServerInfo = discovery.serverInfo;
       discoveredChannels = Array.isArray(discovery.channels) ? discovery.channels : [];
 
-      const webrtcChannels = discoveredChannels.filter(
-        (ch) => Array.isArray(ch.profiles) && ch.profiles.includes("webrtc"),
-      );
-      if (
-        webrtcChannels.length > 0 &&
-        !webrtcChannels.some((ch) => ch.id === settings.selectedChannelId)
-      ) {
-        settings.selectedChannelId = webrtcChannels[0].id;
+      if (discoveredChannels.length > 0 && !discoveredChannels.some((ch) => ch.id === settings.selectedChannelId)) {
+        settings.selectedChannelId = discoveredChannels[0].id;
       }
 
       await updateSettings({
@@ -210,9 +216,70 @@
     }
   }
 
+  /** The server may have changed since the last time, so this lists its sources again. */
+  async function findSource(serverUrl, ids) {
+    const { discovery } = await callBackground({ type: "MCP_DISCOVER_CHANNELS", serverUrl });
+    discoveredServerInfo = discovery.serverInfo;
+    discoveredChannels = discovery.channels ?? [];
+    const wanted = ids.filter(Boolean);
+    return discoveredChannels.find(({ id }) => id === wanted[0])
+      // A source that an App asked for must not turn into another one.
+      ?? (ids[0] ? undefined : discoveredChannels.find(({ id }) => id === wanted[1]) ?? discoveredChannels[0]);
+  }
+
+  const takesMicrophone = (source) =>
+    Boolean(source?.media?.some(({ kind, direction }) => kind === "audio" && direction === "host-to-server"));
+
+  /** Opens a WebSocket source in the service worker, and resolves once messages can flow. */
+  function openSocket({ serverUrl, source, params, frameId }) {
+    const port = chrome.runtime.connect({ name: "mcp-realtime-socket" });
+    const linkId = crypto.randomUUID();
+    socketPort = { port, linkId };
+    const toPage = (payload) => window.postMessage({ source: BRIDGE_SOURCE_CONTENT, type: "SOCKET_EVENT", payload: { linkId, ...payload } }, window.location.origin);
+    return new Promise((resolve, reject) => {
+      port.onMessage.addListener((message) => {
+        if (message.type === "opened") {
+          callPageHook("ATTACH_SOCKET", { linkId, serverUrl, source, params, frameId, sessionId: message.connectionId }).then(resolve, reject);
+        } else if (message.type === "text") toPage({ data: message.text });
+        else if (message.type === "binary") toPage({ data: Uint8Array.from(atob(message.base64), (char) => char.charCodeAt(0)).buffer });
+        else if (message.type === "failed") reject(new Error(message.error));
+        else if (message.type === "closed") {
+          reject(new Error("The WebSocket connection failed."));
+          toPage({ closed: true });
+        }
+      });
+      // The extension was reloaded, or Chrome stopped its service worker.
+      port.onDisconnect.addListener(() => {
+        reject(new Error("The WebSocket connection failed."));
+        toPage({ closed: true });
+      });
+      port.postMessage({ type: "open", serverUrl, channelId: source.id, params });
+    });
+  }
+
+  function closeSocket() {
+    socketPort?.port.disconnect();
+    socketPort = null;
+  }
+
+  /** Closes the open source, if there is one. */
+  async function release() {
+    const res = await callPageHook("DISCONNECT_MCP");
+    if (res.state) pageState = res.state;
+    latestPreviewFrame = null;
+    closeSocket();
+    if (res.previousSessionId && res.previousServerUrl) {
+      // A closed WebSocket ends the connection by itself, and then this has nothing left to close.
+      await callBackground({
+        type: "MCP_CLOSE_CHANNEL",
+        serverUrl: res.previousServerUrl,
+        sessionId: res.previousSessionId,
+      }).catch(() => {});
+    }
+  }
+
   async function attachToChatGPT(options = {}) {
     const serverUrl = (options.serverUrl ?? settings.serverUrl).trim();
-    const params = options.params ?? {};
     if (options.params) followedParams.add(JSON.stringify(options.params));
 
     busyAction = "attaching";
@@ -221,57 +288,32 @@
     renderHud();
 
     try {
-      // 1. The server may have changed since the last time, so list its sources again
-      const { discovery } = await callBackground({ type: "MCP_DISCOVER_CHANNELS", serverUrl });
-      discoveredServerInfo = discovery.serverInfo;
-      discoveredChannels = discovery.channels ?? [];
-      const hasVideo = (ch) => Boolean(ch.media?.some(({ kind }) => kind === "video"));
-      const usable = discoveredChannels.filter((ch) =>
-        ch.profiles?.includes("webrtc") && (hasVideo(ch) || ch.data?.includes("observations")));
-      const channel = [options.channelId, settings.selectedChannelId]
-        .map((id) => usable.find((ch) => ch.id === id)).find(Boolean) ?? usable[0];
-      if (!channel) throw new Error("This server has no live source with video or data over WebRTC.");
-      const channelId = channel.id;
-      await updateSettings({ serverUrl, selectedChannelId: channelId });
+      const source = await findSource(serverUrl, [options.channelId, settings.selectedChannelId]);
+      if (!source) throw new Error(options.channelId ? `This server has no source “${options.channelId}”.` : "This server has no live source.");
+      await updateSettings({ serverUrl, selectedChannelId: source.id });
+      // Choosing a source by hand is also a yes to the App that waits for it.
+      const app = waitingApps.get(options.frameId) ?? [...waitingApps.values()].filter(({ channelId }) => channelId === source.id).at(-1);
+      const target = { serverUrl, source, params: options.params ?? app?.params ?? {}, frameId: app?.frameId };
+      await release();
 
-      // 2. Create WebRTC offer in MAIN world (same browsing context as ChatGPT)
-      const offerResult = await callPageHook("PREPARE_WEBRTC_OFFER", {
-        serverUrl,
-        channelId,
-        title: channel.title,
-        video: hasVideo(channel),
-        data: Boolean(channel.data?.includes("observations")),
-        iceServers: channel.iceServers,
-        dataChannelLabel: "mcp-realtime",
-      });
-
-      // 3. Negotiate stateless MCP `realtime/open` via background service worker
-      let openResult;
-      try {
-        const bgRes = await callBackground({
-          type: "MCP_OPEN_WEBRTC",
-          serverUrl,
-          channelId,
-          offerSdp: offerResult.offerSdp,
-          params,
+      if (source.profiles.includes("webrtc")) {
+        // The WebRTC offer comes from the MAIN world (same browsing context as ChatGPT)
+        const { offerSdp } = await callPageHook("PREPARE_WEBRTC_OFFER", { ...target, microphone: Boolean(options.microphone) },
+          options.microphone ? PROMPT_TIMEOUT_MS : undefined);
+        const { opened } = await callBackground({
+          type: "MCP_OPEN_WEBRTC", serverUrl, channelId: source.id, offerSdp, params: target.params,
         });
-        openResult = bgRes.opened;
-      } catch (err) {
-        await callPageHook("ABORT_WEBRTC").catch(() => {});
-        throw err;
+        pageState = await callPageHook("APPLY_WEBRTC_ANSWER", {
+          sessionId: opened.connectionId, answerSdp: opened.answer, frameId: target.frameId,
+        });
+      } else {
+        pageState = await openSocket(target);
       }
-
-      // 4. Apply remote SDP answer in MAIN world & hot-swap ChatGPT video sender(s)
-      const snapshot = await callPageHook("APPLY_WEBRTC_ANSWER", {
-        sessionId: openResult.connectionId,
-        channelId,
-        answerSdp: openResult.answer,
-      });
-
-      pageState = snapshot;
-      await callPageHook("ATTACH_HUD_VIDEO").catch(() => {});
+      if (app) waitingApps.delete(app.frameId);
       return getFullBridgeState();
     } catch (err) {
+      await callPageHook("ABORT_WEBRTC").catch(() => {});
+      closeSocket();
       lastActionError = err instanceof Error ? err.message : String(err);
       throw err;
     } finally {
@@ -286,7 +328,6 @@
    * connection only if the present one is gone.
    */
   function followApp(signal) {
-    if (signal.serverUrl !== settings.serverUrl || signal.channelId !== settings.selectedChannelId) return;
     const params = JSON.stringify(signal.params ?? null);
     const isNew = !followedParams.has(params);
     followedParams.add(params);
@@ -315,21 +356,13 @@
   }
 
   async function disconnectFromChatGPT() {
+    clearTimeout(follow?.timer);
+    follow = null;
     busyAction = "disconnecting";
     lastActionError = null;
     renderHud();
     try {
-      const res = await callPageHook("DISCONNECT_MCP");
-      if (res.state) pageState = res.state;
-      latestPreviewFrame = null;
-
-      if (res.previousSessionId && res.previousServerUrl) {
-        await callBackground({
-          type: "MCP_CLOSE_CHANNEL",
-          serverUrl: res.previousServerUrl,
-          sessionId: res.previousSessionId,
-        }).catch(() => {});
-      }
+      await release();
       return getFullBridgeState();
     } catch (err) {
       lastActionError = err instanceof Error ? err.message : String(err);
@@ -340,15 +373,25 @@
     }
   }
 
-  async function sendChannelCommand(command) {
-    const res = await callPageHook("SEND_CHANNEL_COMMAND", { command });
-    return res;
+  /** The user agreed to what an App asked for. */
+  async function acceptSignal(microphone = false) {
+    const signal = pendingIframeSignal;
+    if (!signal) return;
+    if (!signal.isOpen || !pageState.attached) {
+      return attachToChatGPT({ serverUrl: signal.serverUrl ?? undefined, channelId: signal.channelId, params: signal.params ?? undefined, frameId: signal.frameId, microphone });
+    }
+    pendingIframeSignal = null;
+    waitingApps.delete(signal.frameId);
+    await pageAction("GRANT_APP", { frameId: signal.frameId });
   }
 
-  async function attachPicture(sheet) {
+  /** A command to the page that changes its state. Shows what went wrong. */
+  async function pageAction(type, payload, timeoutMs) {
     lastActionError = null;
     try {
-      return await callPageHook("ATTACH_PICTURE", { sheet });
+      const result = await callPageHook(type, payload, timeoutMs);
+      if (result?.connectionState) pageState = result;
+      return result;
     } catch (err) {
       lastActionError = err instanceof Error ? err.message : String(err);
       throw err;
@@ -356,6 +399,35 @@
       renderHud();
     }
   }
+
+  /** Several Apps can ask at once, when a chat is opened again. The user is asked about the last. */
+  function onAppSignal(signal) {
+    if (signal.serverUrl && pageState.attached && signal.serverUrl === settings.serverUrl && signal.channelId === settings.selectedChannelId) {
+      return followApp(signal);
+    }
+    waitingApps.set(signal.frameId, signal);
+    clearTimeout(signalTimer);
+    // Its tool result usually follows, and says which source it wants.
+    signalTimer = setTimeout(async () => {
+      if (!waitingApps.has(signal.frameId)) return;
+      // An App's own server gets no request before the user agrees to it.
+      const source = signal.channelId && !signal.serverUrl && await findSource(settings.serverUrl, [signal.channelId]).catch((err) => {
+        lastActionError = err instanceof Error ? err.message : String(err);
+      });
+      pendingIframeSignal = { ...signal, title: source?.title ?? signal.channelId, microphone: takesMicrophone(source), missing: Boolean(signal.channelId && !signal.serverUrl && !source) };
+      if (settings.autoAttachOnIframeSignal && (source || signal.serverUrl) && !busyAction) return void acceptSignal().catch(() => {});
+      hudExpanded = true;
+      renderHud();
+      broadcastToExtension("MCP_TAB_STATE_PUSH", getFullBridgeState());
+    }, signal.channelId ? 400 : 4000);
+  }
+
+  async function sendChannelCommand(command) {
+    const res = await callPageHook("SEND_CHANNEL_COMMAND", { command });
+    return res;
+  }
+
+  const attachPicture = (sheet) => pageAction("ATTACH_PICTURE", { sheet });
 
   function getFullBridgeState() {
     return {
@@ -405,25 +477,13 @@
       return;
     }
 
-    if (data.type === "IFRAME_SIGNAL") {
-      const sig = data.payload;
-      if (pageState.attached && sig.serverUrl) followApp(sig);
-      if (!pageState.attached) {
-        pendingIframeSignal = {
-          ...sig,
-          timestamp: Date.now(),
-        };
-        if (settings.autoAttachOnIframeSignal && !busyAction) {
-          void attachToChatGPT({
-            serverUrl: sig.serverUrl || settings.serverUrl,
-            channelId: sig.channelId || settings.selectedChannelId,
-            params: sig.params || undefined,
-          }).catch(() => {});
-        } else {
-          renderHud();
-          broadcastToExtension("MCP_TAB_STATE_PUSH", getFullBridgeState());
-        }
-      }
+    if (data.type === "IFRAME_SIGNAL") return onAppSignal(data.payload);
+
+    if (data.type === "SOCKET_SEND" && data.payload.linkId === socketPort?.linkId) {
+      const { data: message } = data.payload;
+      let binary = "";
+      if (typeof message !== "string") for (const byte of new Uint8Array(message)) binary += String.fromCharCode(byte);
+      socketPort.port.postMessage(typeof message === "string" ? { type: "text", text: message } : { type: "binary", base64: btoa(binary) });
     }
   });
 
@@ -451,6 +511,16 @@
         case "TAB_ATTACH": {
           const state = await attachToChatGPT(message.options ?? {});
           return { ok: true, state };
+        }
+
+        case "TAB_ACCEPT_APP": {
+          await acceptSignal(Boolean(message.microphone));
+          return { ok: true, state: getFullBridgeState() };
+        }
+
+        case "TAB_PAGE_ACTION": {
+          await pageAction(message.action, message.payload);
+          return { ok: true, state: getFullBridgeState() };
         }
 
         case "TAB_DISCONNECT": {
@@ -685,6 +755,10 @@
     }
     .check { display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-size: 11px; }
     .check input { width: auto; }
+    .hint { color: #9ca3af; font-size: 11px; }
+    .signal-banner { flex-wrap: wrap; }
+    .signal-banner .row { width: 100%; }
+    audio { width: 100%; height: 32px; }
     .preview-box {
       position: relative;
       width: 100%;
@@ -697,7 +771,7 @@
     .preview-box video {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
     }
     .preview-overlay {
@@ -801,7 +875,11 @@
 
         <div id="signal-banner" class="signal-banner hidden">
           <span id="signal-text">MCP App requested feed</span>
-          <button id="btn-signal-attach" class="btn btn-primary" style="flex:0">Attach</button>
+          <div class="row">
+            <button id="btn-signal-attach" class="btn btn-primary">Connect</button>
+            <button id="btn-signal-microphone" class="btn hidden">With my microphone</button>
+            <button id="btn-signal-dismiss" class="btn">Not now</button>
+          </div>
         </div>
 
         <div id="error-box" class="err-text hidden"></div>
@@ -809,7 +887,7 @@
         <div class="col">
           <label for="input-url">MCP Server URL</label>
           <div class="row">
-            <input id="input-url" type="url" placeholder="http://localhost:3114/mcp" />
+            <input id="input-url" type="url" placeholder="http://localhost:3120/mcp" />
             <button id="btn-discover" class="btn">Discover</button>
           </div>
         </div>
@@ -823,23 +901,45 @@
 
         <div class="row">
           <button id="btn-attach" class="btn btn-primary">Attach to ChatGPT</button>
-          <button id="btn-disconnect" class="btn btn-danger hidden">Disconnect &amp; Restore</button>
+          <button id="btn-attach-microphone" class="btn hidden">With my microphone</button>
+          <button id="btn-disconnect" class="btn btn-danger hidden">Disconnect</button>
+          <button id="btn-pause" class="btn hidden" title="Stops everything this panel sends to ChatGPT. You still see the source">Pause</button>
         </div>
 
         <div id="live-section" class="col hidden" style="gap:8px">
           <div class="preview-box">
             <video id="${HUD_VIDEO_ID}" autoplay muted playsinline></video>
-            <div id="preview-overlay" class="preview-overlay">Connecting WebRTC video…</div>
+            <div id="preview-overlay" class="preview-overlay">Connecting…</div>
             <div id="preview-tag" class="preview-tag">LIVE</div>
             <div id="anomaly-tag" class="anomaly-tag hidden"></div>
           </div>
+          <div id="model-status" class="hint"></div>
+
+          <div id="audio-row" class="col hidden">
+            <audio id="${HUD_AUDIO_ID}" controls></audio>
+            <button id="btn-play" class="btn" title="Mixes the sound into what Voice hears. Voice answers when it stops">Let Voice hear ${PLAY_SECONDS} seconds</button>
+          </div>
+          <button id="btn-stop-microphone" class="btn btn-danger hidden">Stop my microphone for this source</button>
 
           <div class="row">
+            <button id="btn-show-app" class="btn" style="flex:1" title="Voice sees the App itself. Chrome asks you to share this tab, and only the App's part is sent">Show the App to Voice</button>
+            <button id="btn-fullscreen" class="btn" style="flex:1">Enlarge the App</button>
+          </div>
+          <div class="row">
+            <button id="btn-state" class="btn" style="flex:1" title="Adds the live state to your message, as text">Add live state</button>
             <button id="btn-picture" class="btn" style="flex:1" title="Adds the current picture to your message">Add picture</button>
             <button id="btn-sheet" class="btn" style="flex:1" title="Adds the last nine seconds to your message, as a grid">Add last 9 s</button>
           </div>
-          <label class="check"><input id="check-typing" type="checkbox" /> Add the last 9 s when I start a message</label>
+          <label class="check"><input id="check-typing" type="checkbox" /> Add it by itself when I start a message</label>
           <label id="row-speaks" class="check hidden"><input id="check-speaks" type="checkbox" /> <span>Let ChatGPT speak first. <span id="speaks-host"></span> can send messages in this chat for you during Voice.</span></label>
+          <div id="follow-row" class="col">
+            <label for="select-follow">Let live changes start a turn</label>
+            <select id="select-follow">
+              <option value="">Off</option>
+              <option value="10">At most every 10 seconds</option>
+              <option value="3">At most every 3 seconds</option>
+            </select>
+          </div>
 
           <div id="camera-controls" class="col" style="gap:8px">
           <div class="telemetry">
@@ -894,6 +994,19 @@
       signalBanner: q("signal-banner"),
       signalText: q("signal-text"),
       btnSignalAttach: q("btn-signal-attach"),
+      btnSignalMicrophone: q("btn-signal-microphone"),
+      btnSignalDismiss: q("btn-signal-dismiss"),
+      btnAttachMicrophone: q("btn-attach-microphone"),
+      btnPause: q("btn-pause"),
+      modelStatus: q("model-status"),
+      audioRow: q("audio-row"),
+      btnPlay: q("btn-play"),
+      btnStopMicrophone: q("btn-stop-microphone"),
+      btnShowApp: q("btn-show-app"),
+      btnFullscreen: q("btn-fullscreen"),
+      btnState: q("btn-state"),
+      followRow: q("follow-row"),
+      selectFollow: q("select-follow"),
       errorBox: q("error-box"),
       inputUrl: q("input-url"),
       btnDiscover: q("btn-discover"),
@@ -955,24 +1068,42 @@
       void discoverChannels(hudEls.inputUrl.value).catch(() => {});
     });
 
-    hudEls.btnAttach.addEventListener("click", () => {
-      void attachToChatGPT({
-        serverUrl: hudEls.inputUrl.value,
-        channelId: hudEls.selectChannel.value,
+    for (const [button, microphone] of [[hudEls.btnAttach, false], [hudEls.btnAttachMicrophone, true]]) {
+      button.addEventListener("click", () => {
+        void attachToChatGPT({
+          serverUrl: hudEls.inputUrl.value,
+          microphone,
+        }).catch(() => {});
+      });
+    }
+    const act = (button, type, payload, timeoutMs) =>
+      button.addEventListener("click", () => void pageAction(type, payload(), timeoutMs).catch(() => {}));
+    act(hudEls.btnPause, "SET_PAUSED", () => ({ paused: !pageState.paused }));
+    act(hudEls.btnPlay, "PLAY_TO_VOICE", () => ({ seconds: PLAY_SECONDS }));
+    act(hudEls.btnStopMicrophone, "STOP_MICROPHONE", () => ({}));
+    act(hudEls.btnState, "ATTACH_STATE", () => ({}));
+    act(hudEls.btnFullscreen, "OPEN_FULLSCREEN", () => ({}));
+    hudEls.btnShowApp.addEventListener("click", () => {
+      const enabled = pageState.voiceView !== "app";
+      // The panel would cover the App.
+      void pageAction("SHOW_APP_TO_VOICE", { enabled }, PROMPT_TIMEOUT_MS).then(() => {
+        if (enabled) hudExpanded = false;
+        renderHud();
       }).catch(() => {});
+    });
+    hudEls.selectFollow.addEventListener("change", () => {
+      void updateSettings({ followSeconds: Number(hudEls.selectFollow.value) || null });
     });
 
     hudEls.btnDisconnect.addEventListener("click", () => {
       void disconnectFromChatGPT().catch(() => {});
     });
 
-    hudEls.btnSignalAttach.addEventListener("click", () => {
-      const sig = pendingIframeSignal;
-      void attachToChatGPT({
-        serverUrl: sig?.serverUrl || hudEls.inputUrl.value,
-        channelId: sig?.channelId || hudEls.selectChannel.value,
-        params: sig?.params || undefined,
-      }).catch(() => {});
+    hudEls.btnSignalAttach.addEventListener("click", () => void acceptSignal().catch(() => {}));
+    hudEls.btnSignalMicrophone.addEventListener("click", () => void acceptSignal(true).catch(() => {}));
+    hudEls.btnSignalDismiss.addEventListener("click", () => {
+      pendingIframeSignal = null;
+      renderHud();
     });
 
     shadowRoot.querySelectorAll("[data-ptz]").forEach((btn) => {
@@ -1005,22 +1136,25 @@
   function getHookBadgeInfo() {
     const hook = pageState.hook || {};
     if (pageState.connectionState === "error") {
-      return { cls: "error", label: pageState.error || "WebRTC connection error", short: "Error" };
+      return { cls: "error", label: pageState.error || "Connection error", short: "Error" };
     }
     if (pageState.attached && pageState.connectionState === "closed") {
       return { cls: "error", label: "The source ended or cannot be reached. Disconnect, and attach it again", short: "Lost" };
     }
+    if (pageState.attached && pageState.paused) {
+      return { cls: "waiting", label: "Paused. ChatGPT gets nothing from here, but it can still use the demo's tools", short: "Paused" };
+    }
     if (pageState.attached && pageState.videoOffer === "refused") {
       return {
         cls: "error",
-        label: "This Voice session takes no video. Add pictures to your messages instead",
+        label: "This Voice session takes no video. Add pictures or the live state to your messages instead",
         short: "Pictures only",
       };
     }
     if (pageState.attached && pageState.videoOffer === "accepted") {
       return {
         cls: pageState.videoReceived ? "active" : "waiting",
-        label: `Sending live video to ChatGPT: ${pageState.videoFramesSent} frames${pageState.videoReceived ? ", and it receives them" : ""}`,
+        label: `Sending ${{ state: "the live state", app: "the App" }[pageState.voiceView] ?? "live video"} to ChatGPT as video: ${pageState.videoFramesSent} frames${pageState.videoReceived ? ", and it receives them" : ""}`,
         short: "Video on",
       };
     }
@@ -1034,7 +1168,7 @@
     if (pageState.attached) {
       return {
         cls: "waiting",
-        label: "Attached. Now start Voice in ChatGPT, or add a picture to a message",
+        label: pageState.appCount ? "Attached to the App in this chat. You can also start Voice" : "Attached. Now start Voice in ChatGPT, or add it to a message",
         short: "Attached",
       };
     }
@@ -1075,13 +1209,10 @@
     }
 
     // Channel select options
-    const webrtcChannels = discoveredChannels.filter(
-      (c) => Array.isArray(c.profiles) && c.profiles.includes("webrtc"),
-    );
     const channelList =
-      webrtcChannels.length > 0
-        ? webrtcChannels
-        : [{ id: settings.selectedChannelId ?? "", title: settings.selectedChannelId ? "" : "First live source" }];
+      discoveredChannels.length > 0
+        ? discoveredChannels
+        : [{ id: settings.selectedChannelId ?? "", title: settings.selectedChannelId ? "" : "First source" }];
 
     const currentOptionsKey = Array.from(hudEls.selectChannel.options)
       .map((o) => o.value)
@@ -1103,11 +1234,16 @@
     hudEls.speaksHost.textContent = URL.canParse(speakingServer()) ? new URL(speakingServer()).host : "The source";
 
     // Iframe signal banner
-    if (pendingIframeSignal && !pageState.attached) {
-      hudEls.signalBanner.classList.remove("hidden");
-      hudEls.signalText.textContent = `MCP App requested "${pendingIframeSignal.channelId}"`;
-    } else {
-      hudEls.signalBanner.classList.add("hidden");
+    const signal = pendingIframeSignal;
+    hudEls.signalBanner.classList.toggle("hidden", !signal);
+    if (signal) {
+      hudEls.signalText.textContent = signal.missing
+        ? `An App in this chat asks for “${signal.title}”, but ${settings.serverUrl} does not have it. Check the MCP server URL.`
+        : signal.channelId
+          ? `An App in this chat asks for “${signal.title}”${signal.serverUrl ? ` from ${signal.serverUrl}` : ""}.${pageState.attached && !signal.isOpen ? " It replaces the open source." : ""}`
+          : "An App in this chat waits for a live source. Connect it to the source chosen below?";
+      hudEls.btnSignalAttach.classList.toggle("hidden", signal.missing);
+      hudEls.btnSignalMicrophone.classList.toggle("hidden", !signal.microphone || signal.missing);
     }
 
     // Error box
@@ -1129,15 +1265,35 @@
     hudEls.btnAttach.classList.toggle("hidden", pageState.attached);
     hudEls.btnDisconnect.classList.toggle("hidden", !pageState.attached);
     hudEls.btnDisconnect.disabled = isBusy;
+    hudEls.btnAttachMicrophone.disabled = isBusy;
+    hudEls.btnAttachMicrophone.classList.toggle("hidden",
+      pageState.attached || !takesMicrophone(discoveredChannels.find(({ id }) => id === hudEls.selectChannel.value)));
+    hudEls.btnPause.classList.toggle("hidden", !pageState.attached);
+    hudEls.btnPause.textContent = pageState.paused ? "Resume" : "Pause";
 
     // Live video & scene:state HUD
     hudEls.liveSection.classList.toggle("hidden", !pageState.attached);
     if (pageState.attached) {
       hudEls.previewOverlay.classList.toggle("hidden", Boolean(pageState.videoReady));
       const scene = pageState.sceneState;
-      hudEls.previewTag.textContent = scene
-        ? (scene.footage ?? scene.source ?? "").toUpperCase()
-        : pageState.connectionState;
+      hudEls.previewTag.textContent = { state: "WHAT VOICE SEES", app: "THE APP", lost: "LOST" }[pageState.voiceView]
+        ?? ((scene?.footage ?? scene?.source ?? "").toUpperCase() || pageState.connectionState);
+      hudEls.modelStatus.textContent = !pageState.appCount
+        ? "In text chats, ChatGPT sees this only if you add it to a message, or if its App is in the chat."
+        : { accepted: "ChatGPT gets the live state with your next message.", refused: "ChatGPT did not take the live state. Add it to your message instead." }[pageState.contextStatus]
+          ?? "Giving ChatGPT the live state…";
+      hudEls.audioRow.classList.toggle("hidden", !pageState.hasAudio);
+      hudEls.btnPlay.disabled = pageState.playingToVoice || pageState.paused;
+      hudEls.btnStopMicrophone.classList.toggle("hidden", !pageState.sendingMicrophone);
+      hudEls.btnShowApp.classList.toggle("hidden", !pageState.appCount && pageState.voiceView !== "app");
+      hudEls.btnShowApp.textContent = pageState.voiceView !== "app" ? "Show the App to Voice"
+        : pageState.hasVideo ? "Show Voice the video" : "Show Voice the live state";
+      hudEls.btnFullscreen.classList.toggle("hidden", !pageState.appCount);
+      hudEls.btnState.disabled = pageState.paused || !pageState.observation;
+      hudEls.btnPicture.disabled = hudEls.btnSheet.disabled = pageState.paused || !pageState.videoReady;
+      hudEls.btnSheet.classList.toggle("hidden", pageState.voiceView === "state");
+      hudEls.followRow.classList.toggle("hidden", !pageState.appCount);
+      hudEls.selectFollow.value = settings.followSeconds ?? "";
       hudEls.cameraControls.classList.toggle("hidden", !scene?.ptz);
 
       if (scene?.anomaly) {

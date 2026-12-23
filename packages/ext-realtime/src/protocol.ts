@@ -237,4 +237,10 @@ export const DEFAULT_DEMO_SERVERS = [
     port: 3111,
     url: "http://localhost:3111/mcp",
   },
+  {
+    id: "car-telemetry-server",
+    title: "Live Car Diagnosis (WebSocket)",
+    port: 3113,
+    url: "http://localhost:3113/mcp",
+  },
 ] as const;

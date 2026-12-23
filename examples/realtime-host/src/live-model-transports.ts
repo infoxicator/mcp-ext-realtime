@@ -157,7 +157,9 @@ type TranscriptCaption = { id: string; text: string; endMs: number };
 type PendingToolCall = Omit<AgentToolCall, "arguments"> & { arguments: unknown };
 type DelegatedResponse = { id: string; calls: Map<string, PendingToolCall> };
 
-const MAX_QUIET_CONTEXT = 1_200;
+/** One append holds at most 500 tokens. */
+export const MAX_APPEND = 1_200;
+const clipAppend = (text: string) => text.length > MAX_APPEND ? `${text.slice(0, MAX_APPEND)}… [shortened by the host]` : text;
 
 /** Takes the user's voice and the source's video. It has no input for other sound, so a source's audio is not sent. */
 export class AstraWebRTC {
@@ -346,9 +348,12 @@ export class AstraWebRTC {
 
   /** Background information. The model does not answer it, and does not treat it as instructions. */
   addContext(text: string): void {
-    // One append holds at most 500 tokens.
-    const content = text.length > MAX_QUIET_CONTEXT ? `${text.slice(0, MAX_QUIET_CONTEXT)}… [shortened by the host]` : text;
-    void this.ready.then(() => this.send({ type: "session.thinking.append", delegation_id: null, content }), () => {});
+    void this.ready.then(() => this.send({ type: "session.thinking.append", delegation_id: null, content: clipAppend(text) }), () => {});
+  }
+
+  /** The model says this to the user, in about these words. */
+  say(text: string): void {
+    void this.ready.then(() => this.send({ type: "session.commentary.append", delegation_id: null, content: clipAppend(text) }), () => {});
   }
 
   private handleEvent(event: AstraEvent): void {

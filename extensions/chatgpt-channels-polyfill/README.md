@@ -1,10 +1,10 @@
 # MCP Channels Polyfill for ChatGPT (`io.modelcontextprotocol/realtime`)
 
-A **Chrome extension (Manifest V3)** that shows a live MCP video source to **ChatGPT Voice on chatgpt.com**. ChatGPT only offers its camera button in the phone app. The extension opens the source over MCP `realtime` and puts its video where the camera would go. It also shows [sources that only have data](#sources-with-data-and-no-video).
+A **Chrome extension (Manifest V3)** that adds MCP `realtime` to **chatgpt.com**, so that the demos in this repository work there instead of in the test host. It connects their Apps in the chat to their live source, gives the model the live state, and shows the source to **ChatGPT Voice**.
 
 ![MCP Channels Polyfill Chrome extension popup](../../docs/screenshots/chatgpt-polyfill-popup.png)
 
-## Does ChatGPT really see it?
+## Does ChatGPT Voice really see it?
 
 Yes, when tested on chatgpt.com with a Plus account on 2026-12-23. Voice on the web already negotiates a send-only H.264 video line and never puts a track on it. `replaceTrack` fills it, with no change to the session.
 
@@ -14,68 +14,62 @@ Yes, when tested on chatgpt.com with a Plus account on 2026-12-23. Voice on the 
 | Changed during the call: "OTTER 15" on blue, with a moving red circle | "It now says “OTTER 15,” and a red circle is moving across a blue background." |
 | The live ISS camera, from `nasa-video-server` through `page-hook.js` | "I can see deep blue Earth below, scattered with white cloud bands. A large white spacecraft structure fills the upper right, with a grey ladder-like strip […] drifting steadily past" |
 
-These runs loaded `page-hook.js` into the page directly. The packaged extension was tested in Chromium against a stand-in for chatgpt.com. OpenAI does not document video on the web, so it can stop at any time. The panel reports what the connection really does, and pictures in messages still work without it.
+These runs loaded `page-hook.js` into the page directly. The packaged extension, and everything below about Apps and live state, was tested in Chromium against a stand-in for chatgpt.com, not yet on the real one. OpenAI does not document video on the web, so it can stop at any time. The panel reports what the connection really does, and pictures in messages still work without it.
 
 **Which model sees it:** in Voice, OpenAI's live model does, and it passes harder questions to a larger one. To give frames to the model you picked in the chat, add pictures to a message.
 
 ---
 
-## How It Works
+## Use every demo in ChatGPT
 
-```text
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Chrome Extension (Manifest V3)                                          │
-│                                                                         │
-│  background.js (Service Worker)                                         │
-│    └─ Stateless Streamable HTTP MCP JSON-RPC (bypasses chatgpt.com CSP) │
-│       • initialize -> notifications/initialized                         │
-│       • realtime/list                                                   │
-│       • realtime/open (WebRTC SDP offer -> answer)                      │
-│       • realtime/close                                                  │
-│                                                                         │
-│  content-bridge.js (ISOLATED world, document_idle)                      │
-│    ├─ Bridges popup.html & floating in-page HUD <-> page-hook.js        │
-│    └─ Intercepts MCP App iframe signals (a realtime reference /         │
-│       realtime/request-open / realtime/ready / realtime/app)            │
-│                                                                         │
-│  page-hook.js (MAIN world, document_start)                              │
-│    ├─ Hooks RTCPeerConnection, RTCRtpSender.replaceTrack, getUserMedia  │
-│    ├─ Negotiates MCP WebRTC PeerConnection + `mcp-realtime` DataChannel │
-│    ├─ Fills ChatGPT's empty video RTCRtpSender via                      │
-│    │  sender.replaceTrack(remoteTrack) — same browsing context!         │
-│    ├─ Adds pictures to the message you are writing                      │
-│    └─ Stops sending on Disconnect. Never sends a webcam by itself       │
-└─────────────────────────────────────────────────────────────────────────┘
-```
-
-### Why the `background.js` + `MAIN`-world split?
-1. **`chatgpt.com` enforces a strict Content-Security-Policy (`connect-src`)** that blocks direct page `fetch()` calls to `http://localhost:3101/mcp` or arbitrary HTTPS tunnels. Running stateless MCP HTTP calls inside `background.js` (with `host_permissions`) cleanly bypasses page CSP and Private Network Access blocks.
-2. **WebRTC `MediaStreamTrack` objects cannot cross worlds**, so `RTCPeerConnection` negotiation runs inside `page-hook.js` (`world: "MAIN"`). When the remote VP8 track arrives, it lives in the exact same browsing context as ChatGPT's `RTCPeerConnection`, enabling native `sender.replaceTrack(remoteTrack)`.
-
----
-
-## Try it with the ISS
-
-1. From the repository root (needs FFmpeg, and `yt-dlp` for the live stream):
+1. From the repository root (needs FFmpeg, and `cloudflared` or `ngrok`):
    ```bash
-   pnpm install && pnpm build:ext && pnpm --filter @mcp-realtime/nasa-video-server build
-   pnpm chatgpt:iss
+   pnpm install && pnpm build:ext && pnpm build:demos
+   pnpm chatgpt
    ```
-2. In `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and select `extensions/chatgpt-channels-polyfill`. Refresh chatgpt.com.
-3. Open **MCP Channels** at the bottom right and choose **Attach to ChatGPT**. The live picture appears in the panel.
-4. Start **Voice** in a normal chat (Temporary Chat has none) and ask *"What do you see in my video?"* The panel shows the frames sent and whether ChatGPT receives them. You can also attach during a call.
+2. In `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and select `extensions/chatgpt-channels-polyfill`. If you had it already, choose **Reload**. Refresh chatgpt.com.
+3. In [ChatGPT's plugins](https://chatgpt.com/plugins), choose **+ > Add custom MCP server**, with no authentication, and the secret address that `pnpm chatgpt` printed. Custom servers may need developer mode, and your plan or workspace has to allow them.
+4. In a chat, ask for a demo. When its App appears, choose **Connect** in the **MCP Channels** panel at the bottom right.
 
-Any MCP server with a `realtime` WebRTC video source works: change the URL. For the security camera, run `pnpm --filter @mcp-realtime/security-cam-server start` and use `http://localhost:3101/mcp`.
+| Ask ChatGPT | Then try |
+| --- | --- |
+| "Open the car demo and coach me" | Drive in the App, with **Let live changes start a turn** on |
+| "Connect the front driveway camera" | "Zoom in on the door. What do you see?" |
+| "Open the whiteboard" | Move a box, then "What did I change?" |
+| "Open the tldraw canvas" | "Draw our login flow" |
+| "Open the ops console and start the deploy wizard" | Answer its question in the App, or let ChatGPT do it |
+| "Open the shared browser" | "Go to example.com", and take over with your mouse |
+| "Open the disco studio" | "Make it cosmic italo" |
+| "Open the live document" | Write in it while ChatGPT edits |
+| "Connect the NASA, Tokyo traffic or watering hole camera" | Ask what is in the picture |
+| Live audio has no App: choose `motor-sound` in the panel | **Let Voice hear 5 seconds**, and ask what is wrong with the motor |
 
-### Sources with data
+[What the gateway does](../../examples/chatgpt-gateway/README.md), and why its address must stay secret.
 
-ChatGPT Voice on the web takes sound and video, and no text. So for a WebRTC source that has `observations`, the extension draws the latest observation into the video that it sends. With a video, the text goes below and beside it, and the video is as large as the text allows. Without one, the text fills the picture. It works best with short lines such as `Tyres: soft, 41% worn`. A label in capitals stands out. If the source ends, the picture turns red and says that the data is old.
+### What ChatGPT gets
 
-Tested in Chromium with a stand-in for chatgpt.com, through its H.264 encoder at 1280×720. Not yet tested with ChatGPT itself, so check that it reads the numbers correctly before you rely on them. The picture is sent at least 10 times a second, because Chrome's hardware encoder on a Mac stalled at 2.
+| | In a text chat | In Voice |
+| --- | --- | --- |
+| Live state | With your next message, through the App | As a picture of the text, beside the video if there is one |
+| Video | A picture every 3 seconds, if ChatGPT's Apps accept pictures | The video itself |
+| Sound | No | Five seconds, when you choose it |
+| The App | No | When you choose **Show the App to Voice**. Chrome asks to share the tab, and only the App's part on the screen is sent |
 
-An MCP App can ask for a connection to its own source by sending `realtime/request-open` to the page, with `serverUrl`, `channelId` and `params`. With `relay: false`, it gets no copy of the video. After you attach it once, the extension stays with that source: when the app opens something new, the connection moves there.
+Live state is marked as untrusted, and any App can get it only after you chose **Connect** for it. One source is open at a time.
 
-[MCP Grand Prix](https://github.com/infoxicator/mcp-events-grand-prix) uses all of this: you drive in ChatGPT, and Voice is your race engineer.
+Voice takes sound and video, but no text, so the extension draws the state into the video. Short lines such as `Tyres: soft, 41% worn` work best, and a label in capitals stands out. If the source ends, the picture turns red and says that the data is old. Check that Voice reads the numbers correctly before you rely on them. The picture is sent at least 10 times a second, because Chrome's hardware encoder on a Mac stalled at 2.
+
+### The panel
+
+- **Pause** stops the state, pictures, video and sound for ChatGPT, and you still see the source. It does **not** stop ChatGPT's own tool calls, which can read the same state. The remote browser and terminal demos have their own controls to keep the model out.
+- **Let live changes start a turn** sends a message for you when the state changes, at most every 3 or 10 seconds. It is off by default, and waits while you type or ChatGPT answers. Each one counts as a message on your plan.
+- **With my microphone** is the only way your microphone reaches a source.
+- **Add live state**, **Add picture** and **Add last 9 s** put them in the message you are writing, as text or pictures. They work without an App.
+- **Enlarge the App** asks ChatGPT for full screen.
+
+### Without a connector
+
+`pnpm chatgpt --local` opens no tunnel. ChatGPT then has no tools and shows no Apps, but you can attach any source from the panel and use it with Voice or in a message. `pnpm chatgpt:iss` does the same for the ISS camera only, on `http://localhost:3114/mcp`. Any other MCP server with `realtime` works too: change the URL.
 
 ### Sources that speak first
 
@@ -90,15 +84,40 @@ If you tick **Let ChatGPT speak first**, the extension sends the text as a messa
 - **Permission:** it is off until you tick it, and it counts for that server only. The server writes these messages in your name, so tick it only for servers that you trust.
 - **Timing:** a message waits until nobody has talked for 1.2 seconds, and only the newest one waits. After `ttlMs` it is dropped.
 - **Introduction:** with `"brief": true`, a message waits for Voice to start and goes first. It is never dropped, and after 10 seconds of constant talking it goes anyway.
+- **Pause** also holds these messages back.
 - **Your own typing:** the extension never sends while there is text in the message box, and keeps the keyboard in the app that you use.
 
 OpenAI says that you can [type in the message bar during Voice](https://help.openai.com/en/articles/20001274-chatgpt-voice). This was tested with a stand-in for chatgpt.com, not yet with ChatGPT itself.
 
-### Without Voice
+### Apps with their own server
 
-- **Add picture** adds the current frame to your message, as if you pasted it.
-- **Add last 9 s** adds one picture a second as a 3×3 grid with times, so that the model sees movement.
-- **Add the last 9 s when I start a message** does that for every message. You still send it yourself.
+An MCP App can ask for a source on its own server by sending `realtime/request-open` to the page, with `serverUrl`, `channelId` and `params`. The panel shows that address and asks you. With `relay: false`, the App gets nothing from the extension, because it shows the source by itself. After you choose **Connect** once, the connection follows the App when it opens something new on the same source.
+
+[MCP Grand Prix](https://github.com/infoxicator/mcp-events-grand-prix) uses this: you drive in ChatGPT, and Voice is your race engineer.
+
+---
+
+## How It Works
+
+```text
+ chatgpt.com                                                        this computer
+┌───────────────────────────────────────────────┐
+│ page-hook.js (page)                           │  WebRTC          ┌──────────────┐
+│   Voice's video line · state for the model    │◄────────────────►│              │
+│        ▲ postMessage            ▲             │                  │  the demos,  │
+│        ▼                        ▼             │                  │  through the │
+│ app-frame-hook.js        content-bridge.js    │                  │  gateway     │
+│   in ChatGPT's App         panel, consent     │                  │  (:3120)     │
+│   frames                        ▲             │                  │              │
+└─────────────────────────────────┼─────────────┘                  │              │
+                           background.js  ◄────────────────────────►│              │
+                             MCP over HTTP, WebSocket               └──────────────┘
+```
+
+- **`background.js`** (service worker) makes the MCP requests and holds the WebSocket. chatgpt.com's Content-Security-Policy blocks both in the page. The WebSocket's ticket never reaches the page.
+- **`page-hook.js`** runs in the page, because a WebRTC track cannot leave the page it is in. It fills ChatGPT's empty video line with `sender.replaceTrack()`.
+- **`app-frame-hook.js`** runs in the frames where ChatGPT shows Apps. ChatGPT has a frame of its own around each App, which does not pass on `realtime` messages, so this does. It gives the model the state as the App would, with the MCP Apps request `ui/update-model-context`.
+- **`content-bridge.js`** draws the panel and asks you before an App gets a source.
 
 ## In the phone app
 
@@ -114,14 +133,21 @@ This opens a public tunnel with `cloudflared`, or else `ngrok`, and prints the s
 
 ## Verification
 
-Run the included Node verification suite from the repository root (or inside this directory):
-
 ```bash
-node extensions/chatgpt-channels-polyfill/verify.mjs
+pnpm test:chatgpt
 ```
 
-It verifies:
-1. `manifest.json` Manifest V3 schema, permissions, `world: "MAIN"` + `world: "ISOLATED"` content scripts, and presence of all referenced assets/icons.
-2. JavaScript syntax checks (`node --check`) across all extension scripts.
-3. Unit tests for Streamable HTTP SSE/JSON-RPC parsing (`mcp-http.js`).
-4. A real end-to-end stateless Streamable HTTP `initialize` → `notifications/initialized` → `realtime/list` → `realtime/open` → `realtime/close` round-trip against `examples/security-cam-server` running on temporary port `13111`.
+It runs three checks, about a minute and a half in all:
+
+1. The [gateway's](../../examples/chatgpt-gateway/README.md) tests.
+2. `verify.mjs`: the manifest, the scripts' syntax, the MCP client, and one source opened and closed on the security camera.
+3. `e2e.mjs`: the packaged extension in Chromium with every demo. For each App it connects the source, changes something with a tool, and checks that the change reaches the model and Voice. It also checks each control in the panel. It needs Playwright's Chromium: `pnpm exec playwright-core install chromium`.
+
+**chatgpt.com is a stand-in in these tests.** They cannot show that OpenAI's site still works the same way.
+
+## Limits
+
+- Desktop Chrome only. If ChatGPT changes how it shows Apps or Voice, the extension can stop working.
+- OpenAI does not say whether Voice can use custom MCP servers. If it cannot, Voice sees and hears the demos, and you use a text chat for the tools.
+- ChatGPT keeps a copy of each App. After you change and rebuild one, refresh the server in ChatGPT's settings.
+- Each App gets the source again only after you choose **Connect** once per chat.

@@ -4,8 +4,9 @@
  * With `--phone`, it also opens a public tunnel and lets the App read the feed through it, because
  * ChatGPT must reach the server and its Apps have no `realtime`. Set `DIRECT_VIEW_URL` to use your own tunnel.
  */
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { openTunnel } from "./chatgpt-gateway/tunnel.js";
 
 const port = process.env.PORT ?? "3114";
 const phone = process.argv.includes("--phone");
@@ -18,30 +19,7 @@ function stop(code = 0): never {
 process.on("SIGINT", () => stop());
 process.on("SIGTERM", () => stop());
 
-const installed = (command: string) => !spawnSync(command, ["--version"], { stdio: "ignore" }).error;
-
-function openTunnel(): Promise<string> {
-  const [command, args, address] = installed("cloudflared")
-    ? ["cloudflared", ["tunnel", "--url", `http://localhost:${port}`], /https:\/\/[a-z0-9-]+\.trycloudflare\.com/] as const
-    : ["ngrok", ["http", port, "--log", "stdout", "--log-format", "logfmt"], /(?<=\burl=)https:\/\/\S+/] as const;
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
-    children.push(child);
-    let output = "";
-    const read = (chunk: Buffer) => {
-      output = (output + chunk).slice(-8_000);
-      const url = output.match(address)?.[0];
-      if (url) resolve(url);
-    };
-    child.stdout.on("data", read);
-    child.stderr.on("data", read);
-    child.on("error", () => reject(new Error("Install cloudflared or ngrok, or set DIRECT_VIEW_URL to your own tunnel.")));
-    child.on("exit", () => reject(new Error(`${command} stopped:\n${output.trim()}`)));
-    setTimeout(() => reject(new Error(`${command} gave no address:\n${output.trim()}`)), 20_000).unref();
-  });
-}
-
-const url = phone ? process.env.DIRECT_VIEW_URL?.replace(/\/+$/, "") ?? await openTunnel().catch((error: Error) => {
+const url = phone ? process.env.DIRECT_VIEW_URL?.replace(/\/+$/, "") ?? await openTunnel(port, (child) => children.push(child)).catch((error: Error) => {
   console.error(error.message);
   return stop(1);
 }) : undefined;

@@ -92,6 +92,13 @@ const DEMO_TARGETS: DemoTarget[] = [
     url: "http://localhost:3111/mcp",
     filter: "@mcp-realtime/live-audio-server",
   },
+  {
+    name: "car-telemetry-server",
+    dir: path.join(__dirname, "car-telemetry-server"),
+    port: 3113,
+    url: "http://localhost:3113/mcp",
+    filter: "@mcp-realtime/car-telemetry-server",
+  },
 ];
 
 function isImplemented(target: DemoTarget): boolean {

@@ -17,7 +17,8 @@ export function managedProcess(command: string, args: string[], options: SpawnOp
   function kill(signal: NodeJS.Signals) {
     if (child.pid && processGroup) {
       try { process.kill(-child.pid, signal); } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+        // The group is this process's own. macOS answers EPERM when all of it has ended, and is not cleaned up yet.
+        if (!["ESRCH", "EPERM"].includes((error as NodeJS.ErrnoException).code!)) throw error;
       }
     } else if (!exited) {
       child.kill(signal);
