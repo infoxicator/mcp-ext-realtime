@@ -1,7 +1,7 @@
 import { CspTest, useFeed } from "@mcp-realtime/video-feed/view";
 import type { Footage } from "@mcp-realtime/video-feed/protocol";
 import {
-  Activity, Bookmark, Earth, Globe2, MoonStar, Radio, Satellite, Sun, Users,
+  Activity, Bookmark, Earth, Globe2, Maximize2, MoonStar, Radio, Satellite, Sun, Users,
 } from "lucide-react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -114,6 +114,9 @@ function MissionControl() {
             <div className="feed-title">
               {active?.videoTitle && <p title={active.videoTitle}>{active.videoTitle}</p>}
             </div>
+            {feed.expand && (
+              <button type="button" onClick={feed.expand}><Maximize2 size={15} aria-hidden="true" />Full screen</button>
+            )}
             <button
               className="primary"
               type="button"

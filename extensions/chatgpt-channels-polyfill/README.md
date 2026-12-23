@@ -1,6 +1,22 @@
-# MCP Channels Polyfill for ChatGPT Live (`io.modelcontextprotocol/realtime`)
+# MCP Channels Polyfill for ChatGPT (`io.modelcontextprotocol/realtime`)
 
-A self-contained **Chrome Extension (Manifest V3)** that polyfills `io.modelcontextprotocol/realtime` directly on **`https://chatgpt.com/*`** so **real ChatGPT Live Voice+Video** can see a remote MCP server's live WebRTC video feed (such as Demo 1: `security-cam-server` on `http://localhost:3101/mcp`, or any configured stateless Streamable HTTP MCP server).
+A **Chrome extension (Manifest V3)** that shows a live MCP video source to **ChatGPT Voice on chatgpt.com**. ChatGPT only offers its camera button in the phone app. The extension opens the source over MCP `realtime` and puts its video where the camera would go. It also shows [sources that only have data](#sources-with-data-and-no-video).
+
+![MCP Channels Polyfill Chrome extension popup](../../docs/screenshots/chatgpt-polyfill-popup.png)
+
+## Does ChatGPT really see it?
+
+Yes, when tested on chatgpt.com with a Plus account on 2026-12-23. Voice on the web already negotiates a send-only H.264 video line and never puts a track on it. `replaceTrack` fills it, with no change to the session.
+
+| Sent as video | What ChatGPT answered |
+| --- | --- |
+| A test card: "HERON 82" on green, with a moving orange square | "It says “HERON 82.” The background is green, and the moving square is orange." |
+| Changed during the call: "OTTER 15" on blue, with a moving red circle | "It now says “OTTER 15,” and a red circle is moving across a blue background." |
+| The live ISS camera, from `nasa-video-server` through `page-hook.js` | "I can see deep blue Earth below, scattered with white cloud bands. A large white spacecraft structure fills the upper right, with a grey ladder-like strip […] drifting steadily past" |
+
+These runs loaded `page-hook.js` into the page directly. The packaged extension was tested in Chromium against a stand-in for chatgpt.com. OpenAI does not document video on the web, so it can stop at any time. The panel reports what the connection really does, and pictures in messages still work without it.
+
+**Which model sees it:** in Voice, OpenAI's live model does, and it passes harder questions to a larger one. To give frames to the model you picked in the chat, add pictures to a message.
 
 ---
 
@@ -19,15 +35,16 @@ A self-contained **Chrome Extension (Manifest V3)** that polyfills `io.modelcont
 │                                                                         │
 │  content-bridge.js (ISOLATED world, document_idle)                      │
 │    ├─ Bridges popup.html & floating in-page HUD <-> page-hook.js        │
-│    └─ Intercepts MCP App iframe signals (connect_camera_feed /          │
-│       realtime/request-open / realtime/ready / realtime/app)               │
+│    └─ Intercepts MCP App iframe signals (a realtime reference /         │
+│       realtime/request-open / realtime/ready / realtime/app)            │
 │                                                                         │
 │  page-hook.js (MAIN world, document_start)                              │
 │    ├─ Hooks RTCPeerConnection, RTCRtpSender.replaceTrack, getUserMedia  │
 │    ├─ Negotiates MCP WebRTC PeerConnection + `mcp-realtime` DataChannel │
-│    ├─ Hot-swaps ChatGPT's outgoing video RTCRtpSender via               │
+│    ├─ Fills ChatGPT's empty video RTCRtpSender via                      │
 │    │  sender.replaceTrack(remoteTrack) — same browsing context!         │
-│    └─ Cleanly restores your real webcam on Disconnect                   │
+│    ├─ Adds pictures to the message you are writing                      │
+│    └─ Stops sending on Disconnect. Never sends a webcam by itself       │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -37,67 +54,44 @@ A self-contained **Chrome Extension (Manifest V3)** that polyfills `io.modelcont
 
 ---
 
-## Step-by-Step Setup & Demo Walkthrough
+## Try it with the ISS
 
-### 1. Start the MCP Security Camera Server
+1. From the repository root (needs FFmpeg, and `yt-dlp` for the live stream):
+   ```bash
+   pnpm install && pnpm build:ext && pnpm --filter @mcp-realtime/nasa-video-server build
+   pnpm chatgpt:iss
+   ```
+2. In `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and select `extensions/chatgpt-channels-polyfill`. Refresh chatgpt.com.
+3. Open **MCP Channels** at the bottom right and choose **Attach to ChatGPT**. The live picture appears in the panel.
+4. Start **Voice** in a normal chat (Temporary Chat has none) and ask *"What do you see in my video?"* The panel shows the frames sent and whether ChatGPT receives them. You can also attach during a call.
 
-From the repository root:
+Any MCP server with a `realtime` WebRTC video source works: change the URL. For the security camera, run `pnpm --filter @mcp-realtime/security-cam-server start` and use `http://localhost:3101/mcp`.
+
+### Sources with data
+
+ChatGPT Voice on the web takes sound and video, and no text. So for a WebRTC source that has `observations`, the extension draws the latest observation into the video that it sends. With a video, the text goes below and beside it, and the video is as large as the text allows. Without one, the text fills the picture. It works best with short lines such as `Tyres: soft, 41% worn`. A label in capitals stands out. If the source ends, the picture turns red and says that the data is old.
+
+Tested in Chromium with a stand-in for chatgpt.com, through its H.264 encoder at 1280×720. Not yet tested with ChatGPT itself, so check that it reads the numbers correctly before you rely on them. The picture is sent at least 10 times a second, because Chrome's hardware encoder on a Mac stalled at 2.
+
+An MCP App can ask for a connection to its own source by sending `realtime/request-open` to the page, with `serverUrl`, `channelId` and `params`. With `relay: false`, it gets no copy of the video. After you attach it once, the extension stays with that source: when the app opens something new, the connection moves there.
+
+[MCP Grand Prix](https://github.com/infoxicator/mcp-events-grand-prix) uses all of this: you drive in ChatGPT, and Voice is your race engineer.
+
+### Without Voice
+
+- **Add picture** adds the current frame to your message, as if you pasted it.
+- **Add last 9 s** adds one picture a second as a 3×3 grid with times, so that the model sees movement.
+- **Add the last 9 s when I start a message** does that for every message. You still send it yourself.
+
+## In the phone app
+
+An extension cannot run there, but Voice in the app can share your screen (Plus and higher, app 1.2026.314 or later):
 
 ```bash
-# Simulated security camera (default, works everywhere with ffmpeg installed)
-pnpm --filter @mcp-realtime/security-cam-server dev
+pnpm chatgpt:iss --phone
 ```
 
-Or use a real source if desired:
-- `SOURCE=webcam pnpm --filter @mcp-realtime/security-cam-server dev` (macOS AVFoundation webcam)
-- `SOURCE=screen pnpm --filter @mcp-realtime/security-cam-server dev` (screen capture)
-- `SOURCE=rtsp://... pnpm --filter @mcp-realtime/security-cam-server dev` (real IP/RTSP camera)
-
-Verify the server is up at `http://localhost:3101/health`.
-
-### 2. Load the Extension Unpacked in Chrome
-
-1. Open Chrome and navigate to `chrome://extensions`.
-2. Enable **Developer mode** (top-right toggle).
-3. Click **Load unpacked** and select:
-   ```text
-   extensions/chatgpt-channels-polyfill
-   ```
-4. Pin **MCP Channels Polyfill** to your toolbar (optional — there is also an unobtrusive floating HUD pill on `chatgpt.com`).
-
-### 3. Attach the MCP Camera Feed to ChatGPT Live Voice+Video
-
-1. Open **[https://chatgpt.com](https://chatgpt.com)** (if already open, refresh once so `page-hook.js` loads at `document_start`).
-2. Click the **MCP Channels** floating pill in the bottom-right corner (or open the toolbar popup):
-   - Leave the MCP Server URL as `http://localhost:3101/mcp` (or enter a remote HTTPS MCP server URL).
-   - Click **Discover** to run stateless `initialize` → `realtime/list` and verify `security-cam-feed`.
-   - Choose a camera (`Front Driveway` or `Back Patio`).
-   - Click **Attach to ChatGPT Live Video**.
-3. You'll see the mini live WebRTC video preview, live `scene:state` telemetry (PTZ, Spotlight, Anomaly), and the status badge:
-   - **`Waiting for ChatGPT Voice+Video session`** before you turn on video in ChatGPT.
-4. Start **ChatGPT Live Voice+Video** and enable the camera button in ChatGPT.
-   - The hook automatically intercepts ChatGPT's outgoing video `RTCRtpSender` / `getUserMedia` call and swaps in the live MCP WebRTC camera feed!
-   - The badge flips to **`Hooked into ChatGPT RTCRtpSender (active)`**.
-5. Ask ChatGPT out loud:
-   > *"What do you see on my security camera?"*
-6. While talking to ChatGPT, click **Person at Door**, **Delivery Van**, **Package Left**, **Spotlight**, or **Pan/Zoom** in the floating HUD or popup — the server updates the live VP8 stream over the `mcp-realtime` DataChannel and ChatGPT sees the change in real time!
-7. Click **Disconnect & Restore Webcam** at any time to cleanly close the MCP channel (`realtime/close`) and swap your real webcam track back into ChatGPT.
-
-> **Order doesn't matter:** You can start ChatGPT Voice+Video *first* and click **Attach** afterward (immediate `sender.replaceTrack` hot-swap), *or* click **Attach** first and then turn on ChatGPT Video (`getUserMedia` + `addTransceiver` interception).
-
----
-
-## Optional: Wiring into ChatGPT's Native MCP Connector (`cloudflared`)
-
-If you also want ChatGPT to invoke `list_cameras` / `connect_camera_feed` as a remote MCP tool connector:
-
-1. Expose your local `security-cam-server` over HTTPS using Cloudflare Tunnel:
-   ```bash
-   cloudflared tunnel --url http://localhost:3101
-   ```
-2. Copy the generated `https://<random>.trycloudflare.com` URL and register `https://<random>.trycloudflare.com/mcp` in ChatGPT's MCP Connector settings.
-3. In the extension popup, you can point the **MCP Server URL** either at `http://localhost:3101/mcp` (fastest local WebRTC) or at `https://<random>.trycloudflare.com/mcp` (the popup will prompt for optional host permission).
-4. When ChatGPT renders the `ui://security-cam/mcp-app.html` MCP App iframe or posts a `connect_camera_feed` / `realtime/request-open` signal, the extension detects it, surfaces a one-click **Attach** banner (or auto-attaches if toggled on), and relays live `scene:state` + `ImageBitmap` video frames into the sandboxed iframe.
+This opens a public tunnel with `cloudflared`, or else `ngrok`, and prints the steps: add the server to ChatGPT, open the ISS App in full screen, start Voice, and choose **+ > Share screen**. The App has a fallback for hosts without `realtime`, described in the [server's README](../../examples/nasa-video-server/README.md#in-chatgpt). It was tested in WebKit and Chromium with a stand-in host, not yet on a phone. The feed uses about 1 GB an hour, and ngrok's free plan limits traffic.
 
 ---
 

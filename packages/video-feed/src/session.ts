@@ -1,9 +1,7 @@
-import type { RealtimeServerConnection } from "@mcp-realtime/ext-realtime/server";
-import { MediaStreamTrack, type RTCPeerConnection } from "werift";
 import type { FeedDefinition } from "./server.js";
 import type { FeedState, Note } from "./protocol.js";
 import type { VideoSource } from "./sources.js";
-import { createRtpForwarder, streamVideo } from "./video.js";
+import type { VideoOutput } from "./video.js";
 
 /** What the model must know about footage before it reads anything into the picture. */
 export function describeFootage({ footage, videoTitle }: Pick<FeedState, "footage" | "videoTitle">): string {
@@ -17,30 +15,33 @@ export function describeFootage({ footage, videoTitle }: Pick<FeedState, "footag
   }
 }
 
+/** Who watches, and how their view gets the state. A realtime connection is one. */
+export interface Viewer {
+  readonly caller: string;
+  readonly params: unknown;
+  sendApp(payload: unknown): void;
+}
+
 /** One viewer: which camera they watch, and the video for it. */
 export class FeedSession {
   private readonly state: FeedState;
-  private readonly forwardRtp: ReturnType<typeof createRtpForwarder>;
-  private readonly track = new MediaStreamTrack({ kind: "video" });
   private playback?: { controller: AbortController; done: Promise<void> };
   private lastChange?: string;
 
   constructor(
-    readonly connection: RealtimeServerConnection,
-    peer: RTCPeerConnection,
+    readonly viewer: Viewer,
+    private readonly output: VideoOutput,
     private readonly feed: FeedDefinition,
     private readonly conditions: () => unknown,
     private readonly notes: () => Note[],
     private readonly onChange: () => void,
     private readonly addNote: (note: Pick<Note, "kind" | "text" | "cameraId" | "by">) => Promise<unknown>,
   ) {
-    const { cameraId } = feed.paramsSchema.parse(connection.params);
+    const { cameraId } = feed.paramsSchema.parse(viewer.params);
     this.state = {
       type: "feed:state", cameraId, cameraName: feed.cameras[cameraId].name, location: feed.cameras[cameraId].location,
       footage: "loading", videoTitle: null, credit: null, conditions: null, notes: [],
     };
-    peer.addTransceiver(this.track, { direction: "sendonly" });
-    this.forwardRtp = createRtpForwarder(this.track);
   }
 
   start() {
@@ -49,7 +50,7 @@ export class FeedSession {
 
   async stop() {
     this.playback?.controller.abort();
-    this.track.stop();
+    this.output.stop?.();
     await this.playback?.done;
   }
 
@@ -57,7 +58,7 @@ export class FeedSession {
   publish() {
     this.state.conditions = this.conditions();
     this.state.notes = this.notes();
-    this.connection.sendApp(this.state);
+    this.viewer.sendApp(this.state);
     this.onChange();
   }
 
@@ -112,16 +113,8 @@ export class FeedSession {
   /** Tries the camera's sources in order, and ends with a test pattern. */
   private async play(cameraId: string, signal: AbortSignal) {
     const attempt = async (source: VideoSource | "test-pattern") => {
-      const writePacket = this.forwardRtp();
-      let started = false;
       try {
-        await streamVideo(source, signal, (packet) => {
-          if (!started) {
-            started = true;
-            this.show(source === "test-pattern" ? { footage: source } : source);
-          }
-          writePacket(packet);
-        });
+        await this.output.play(source, signal, () => this.show(source === "test-pattern" ? { footage: source } : source));
       } catch (error) {
         console.error(`[${this.feed.name}] ${cameraId} (${source === "test-pattern" ? source : source.footage}):`, (error as Error).message);
       }
