@@ -106,7 +106,7 @@ Set environment variables before `pnpm start` or enter keys directly in the Host
 | --- | --- | --- | --- |
 | **[Realtime Host Playground](examples/realtime-host/README.md)** | `8080` / `8081` | Dual-origin web host with Chat, side-by-side Compare, MCP Client Inspector, `connect-src 'none'` sandbox, Pause & Mic consent | [README](examples/realtime-host/README.md) |
 | **[Headless CLI](examples/headless-cli/README.md)** | — | Generic CLI host with zero server-specific code: discovery, WebSocket/WebRTC, `--state-only`, `--compare`, and native TTY `terminal` profile | [README](examples/headless-cli/README.md) |
-| **[ChatGPT Live Polyfill](extensions/chatgpt-channels-polyfill/README.md)** | Chrome Ext | Manifest V3 extension that hot-swaps a remote MCP WebRTC camera into real ChatGPT Live Voice+Video via `RTCRtpSender.replaceTrack` | [README](extensions/chatgpt-channels-polyfill/README.md) |
+| **[ChatGPT Live Polyfill](extensions/chatgpt-channels-polyfill/README.md)** | Chrome Ext | Manifest V3 extension that shows a live MCP video source to ChatGPT Voice on the web, which has no camera button, via `RTCRtpSender.replaceTrack`. `pnpm chatgpt:iss` runs the ISS demo | [README](extensions/chatgpt-channels-polyfill/README.md) |
 
 ### Demo MCP Servers
 
@@ -120,7 +120,7 @@ Set environment variables before `pnpm start` or enter keys directly in the Host
 | **[Live tldraw Canvas](examples/tldraw-mcp-server/README.md)** | `3107` | WebSocket | `tldraw-live-canvas` | `tldraw://canvas/state` | **App-driven** (offline `<Tldraw />` ink & cursors; zero host tldraw code) | [README](examples/tldraw-mcp-server/README.md) |
 | **[Disco Studio](examples/disco-synth-server/README.md)** | `3109` | WebSocket | `disco-synth-studio` | `disco://studio/state` | **App-driven** (server musical clock + local Web Audio; model uses tools) | [README](examples/disco-synth-server/README.md) |
 | **[Live Documents](examples/live-doc-server/README.md)** | `3110` | WebSocket | `live-crdt-doc` | `live-doc://documents/state` | **App-driven** (Yjs CRDT + live carets; model edits via tools) | [README](examples/live-doc-server/README.md) |
-| **[NASA Video & ISS](examples/nasa-video-server/README.md)** | `3104` | WebRTC (VP8 + DC) | `nasa-video-feed` | `nasa-video://state` | **Weak example** (mostly recorded archive; honest counter-example) | [README](examples/nasa-video-server/README.md) |
+| **[NASA Video & ISS](examples/nasa-video-server/README.md)** | `3104` | WebRTC (VP8 + DC) | `nasa-live-video` | `nasa-video://state` | **Weak example** (mostly recorded archive; honest counter-example) | [README](examples/nasa-video-server/README.md) |
 | **[Tokyo Traffic](examples/tokyo-traffic-server/README.md)** | `3105` | WebRTC (VP8 + DC) | `tokyo-traffic-cam` | `tokyo-traffic://state` | **Weak example** (2/3 recorded; snapshots cover most questions) | [README](examples/tokyo-traffic-server/README.md) |
 | **[Watering Hole](examples/watering-hole-server/README.md)** | `3106` | WebRTC (VP8 + DC) | `watering-hole-cam` | `watering-hole://state` | **Weak example** (live animal sightings only when public stream is up) | [README](examples/watering-hole-server/README.md) |
 

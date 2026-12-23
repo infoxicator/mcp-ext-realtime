@@ -15,9 +15,9 @@ import {
 } from "./mcp-http.js";
 
 const DEFAULT_SETTINGS = {
-  serverUrl: "http://localhost:3101/mcp",
-  selectedChannelId: "security-cam-feed",
-  cameraId: "front-driveway",
+  serverUrl: "http://localhost:3114/mcp",
+  selectedChannelId: null,
+  attachWhileTyping: false,
   hudVisible: true,
   autoAttachOnIframeSignal: false,
 };

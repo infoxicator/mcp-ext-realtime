@@ -1,8 +1,8 @@
 # NASA Video & ISS Position (`nasa-video-server`)
 
-> **Port:** `3104` · **Transport:** WebRTC (`VP8` video + `mcp-realtime` DataChannel) · **Source ID:** `nasa-video-feed` · **State Resource:** `nasa-video://state` · **MCP App:** `ui://nasa-video/mcp-app.html`
+> **Port:** `3104` · **Transport:** WebRTC (`VP8` video + `mcp-realtime` DataChannel) · **Source ID:** `nasa-live-video` · **State Resource:** `nasa-video://state` · **MCP App:** `ui://nasa-video/mcp-app.html`
 
-Footage from NASA's public video archive paired with the live orbital position of the International Space Station (ISS). The archive feeds (`iss-earth-orbit`, `nasa-artemis-moon`, `nasa-solar-dynamics`) are **recorded**, and every tool result and state update explicitly labels them as such. When NASA's public live stream is up, the live feed uses it (which may show different programming). Shared video-feed plumbing lives in [`packages/video-feed`](../../packages/video-feed).
+Footage from NASA's public video archive paired with the live orbital position of the International Space Station (ISS). The archive feeds (`iss-earth-orbit`, `nasa-artemis-moon`, `nasa-solar-dynamics`) are **recorded**, and every tool result and state update explicitly labels them as such. The ISS feed uses NASA's official live view from the station's external cameras, then whatever NASA streams live, and recorded footage only when neither is up. Shared video-feed plumbing lives in [`packages/video-feed`](../../packages/video-feed).
 
 ![NASA video and ISS orbital telemetry running in the MCP Realtime Host Playground](../../docs/screenshots/nasa-video-server.png)
 
@@ -21,7 +21,7 @@ flowchart LR
 
 | Tool | What it does |
 | --- | --- |
-| `connect_nasa_video` | Opens the MCP App (`ui://nasa-video/mcp-app.html`) and returns a realtime reference to `nasa-video-feed` |
+| `connect_nasa_video` | Opens the MCP App (`ui://nasa-video/mcp-app.html`) and returns a realtime reference to `nasa-live-video` |
 | `list_nasa_feeds` | Lists available feeds and whether each is live or recorded footage |
 | `get_iss_telemetry` | Fetches the ISS's current latitude/longitude, daylight status, and crew |
 | `get_nasa_snapshot` | Returns one still JPEG frame from a feed (labelled live or recorded) for hosts without realtime |
@@ -46,16 +46,24 @@ Or run with all demos via `pnpm start` and open **http://localhost:8080** → **
 | --- | --- |
 | `PORT` | HTTP listen port (default `3104`) |
 | `NASA_STREAM_URL` | Optional custom HLS/RTSP live stream URL |
+| `DIRECT_VIEW_URL` | Public URL of this server. Lets the App read the feed from it in hosts without `realtime`, such as ChatGPT (see below). Off by default |
 | `VIDEO_FEED_YOUTUBE` | Set `0` to skip YouTube live lookup and use NASA archive footage immediately |
 
 For remote deployment on Fly.io, Cloudflare Containers, or Docker with WebRTC TURN/STUN, see [`deploy/README.md`](../../deploy/README.md).
+
+### In ChatGPT
+
+- **On the web, in Chrome:** `pnpm chatgpt:iss`, with the [polyfill extension](../../extensions/chatgpt-channels-polyfill/README.md).
+- **In the phone app:** `pnpm chatgpt:iss --phone` opens a tunnel. ChatGPT ignores `realtime`, so the App reads JPEG frames (8 fps) and state from `DIRECT_VIEW_URL` over one HTTPS response, and you share your screen with Voice.
+
+The direct view gives up what `realtime` is for: the host cannot see, pause or share the feed, and the App needs network access (`connectDomains` has only this server). If a host attaches a realtime connection, the App uses that instead.
 
 ### Headless CLI
 
 ```bash
 pnpm cli --url http://localhost:3104/mcp --list
 pnpm cli --url http://localhost:3104/mcp --call get_iss_telemetry
-pnpm cli --url http://localhost:3104/mcp --source nasa-video-feed --duration 5
+pnpm cli --url http://localhost:3104/mcp --source nasa-live-video --duration 5
 ```
 
 ## Show the Comparison
@@ -78,8 +86,8 @@ pnpm --filter @mcp-realtime/nasa-video-server test
 - The host gets footage and the station's position from one source.
 
 ### Against: this is a weak example (Cons)
-- Most of the footage is **recorded**. An App with a standard video player would show it better.
-- The ISS position is only text, and the recorded picture does not match the live orbital coordinates.
+- Two of the three feeds are **recorded**. An App with a standard video player would show it better.
+- The ISS position is only text, and a recorded picture does not match the live orbital coordinates.
 - Nothing in the video requires a quick reaction from the model.
 - The conditions change every few minutes at most — a tool or a subscribed resource is enough.
 - A model that takes one picture a second sees no more in continuous video than in snapshots at the same rate ([evidence measurements](../../evidence/README.md)).

@@ -1,10 +1,12 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
-import { RtpPacket, type MediaStreamTrack } from "werift";
+import { MediaStreamTrack, RtpPacket, type RTCPeerConnection } from "werift";
 import type { VideoSource } from "./sources.js";
 
 const FPS = 24;
+/** Enough to look live, and about 2 Mbit/s through a tunnel. */
+const JPEG_FPS = 8;
 const SIZE = "640:360";
 const FIT = `scale=${SIZE}:force_original_aspect_ratio=decrease,pad=${SIZE}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
 const PAYLOAD_TYPE = 96;
@@ -15,7 +17,7 @@ const USER_AGENT = "MCP-Realtime-Demo/0.1 (public video demo)";
  * Each FFmpeg restart resets its RTP clock and sequence numbers. This keeps both continuous on the
  * negotiated track, so that receivers can decode the new key frame.
  */
-export function createRtpForwarder(track: MediaStreamTrack) {
+function createRtpForwarder(track: MediaStreamTrack) {
   let lastSequence: number | undefined;
   let lastTimestamp: number | undefined;
   return () => {
@@ -68,8 +70,85 @@ export function captureStill(source: VideoSource): Promise<Buffer> {
   });
 }
 
+/** Where a viewer's video goes. */
+export interface VideoOutput {
+  /** Plays until the signal aborts, and calls `onStart` with the first picture. Rejects when it stops by itself. */
+  play(source: VideoSource | "test-pattern", signal: AbortSignal, onStart: () => void): Promise<void>;
+  stop?(): void;
+}
+
+/** Sends VP8 on a new track of a peer connection. */
+export function peerOutput(peer: RTCPeerConnection): VideoOutput {
+  const track = new MediaStreamTrack({ kind: "video" });
+  peer.addTransceiver(track, { direction: "sendonly" });
+  const forward = createRtpForwarder(track);
+  return {
+    async play(source, signal, onStart) {
+      const write = forward();
+      let started = false;
+      await streamVideo(source, signal, (packet) => {
+        if (!started) {
+          started = true;
+          onStart();
+        }
+        write(packet);
+      });
+    },
+    stop: () => track.stop(),
+  };
+}
+
+/** Runs FFmpeg until the signal aborts. `read` gets its output, and says when a picture arrived. */
+async function encode(
+  source: VideoSource | "test-pattern",
+  signal: AbortSignal,
+  output: string[],
+  read: (child: ChildProcess, handlers: { alive: () => void; fail: (error: Error) => void }) => void,
+): Promise<void> {
+  if (signal.aborted) return;
+  const child = spawn("ffmpeg", [
+    "-hide_banner", "-loglevel", "error", "-nostdin", ...inputArgs(source, true), "-map", "0:v:0", "-an", ...output,
+  ], { stdio: ["ignore", "pipe", "pipe"] });
+
+  let stderr = "";
+  let failure: Error | undefined;
+  let lastPictureAt = Date.now();
+  let kill: ReturnType<typeof setTimeout> | undefined;
+
+  const stop = () => {
+    if (kill) return;
+    child.kill("SIGTERM");
+    kill = setTimeout(() => child.kill("SIGKILL"), 1200);
+  };
+  const fail = (error: Error) => { failure ??= error; stop(); };
+
+  child.stderr!.setEncoding("utf8");
+  child.stderr!.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-1000); });
+  child.on("error", (error) => { failure = error; });
+  read(child, { alive: () => { lastPictureAt = Date.now(); }, fail });
+
+  signal.addEventListener("abort", stop, { once: true });
+  const watchdog = setInterval(() => {
+    if (Date.now() - lastPictureAt >= 12_000) fail(new Error("FFmpeg stopped producing video"));
+  }, 500);
+
+  try {
+    const [code, exitSignal] = await new Promise<[number | null, string | null]>((resolve) => {
+      child.once("close", (code, exitSignal) => resolve([code, exitSignal]));
+    });
+    if (!signal.aborted) {
+      const detail = source !== "test-pattern" && source.privateUrl ? "" : stderr.trim();
+      throw failure ?? new Error(`FFmpeg exited (${code ?? exitSignal})${detail ? `: ${detail}` : ""}`);
+    }
+  } finally {
+    signal.removeEventListener("abort", stop);
+    clearInterval(watchdog);
+    clearTimeout(kill);
+  }
+}
+
 /** Sends a source as VP8 until the signal aborts. Rejects when it stops by itself. */
-export async function streamVideo(
+async function streamVideo(
   source: VideoSource | "test-pattern",
   signal: AbortSignal,
   onPacket: (packet: RtpPacket) => void,
@@ -85,60 +164,53 @@ export async function streamVideo(
   }
 
   try {
-    if (signal.aborted) return;
-
-    const child = spawn("ffmpeg", [
-      "-hide_banner", "-loglevel", "error", "-nostdin", ...inputArgs(source, true),
-      "-map", "0:v:0", "-an", "-vf", `fps=${FPS},${FIT}`,
+    const { port } = socket.address();
+    await encode(source, signal, [
+      "-vf", `fps=${FPS},${FIT}`,
       "-c:v", "libvpx", "-pix_fmt", "yuv420p", "-deadline", "realtime", "-cpu-used", "6",
       "-lag-in-frames", "0", "-g", String(FPS), "-threads", "2", "-b:v", "900k",
-      "-payload_type", String(PAYLOAD_TYPE), "-f", "rtp",
-      `rtp://127.0.0.1:${socket.address().port}?rtcpport=${socket.address().port}&pkt_size=1200`,
-    ], { stdio: ["ignore", "ignore", "pipe"] });
-
-    let stderr = "";
-    let failure: Error | undefined;
-    let lastPacketAt = Date.now();
-    let kill: ReturnType<typeof setTimeout> | undefined;
-
-    const stop = () => {
-      if (kill) return;
-      child.kill("SIGTERM");
-      kill = setTimeout(() => child.kill("SIGKILL"), 1200);
-    };
-
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-1000); });
-    child.on("error", (error) => { failure = error; });
-    socket.on("error", (error) => { failure = error; stop(); });
-    socket.on("message", (packet) => {
-      if (signal.aborted || failure || packet.length < 13 || (packet[0] >> 6) !== 2
-        || (packet[1] & 127) !== PAYLOAD_TYPE) return;
-      lastPacketAt = Date.now();
-      onPacket(RtpPacket.deSerialize(packet));
-    });
-
-    signal.addEventListener("abort", stop, { once: true });
-    const watchdog = setInterval(() => {
-      if (Date.now() - lastPacketAt < 12_000) return;
-      failure = new Error("FFmpeg stopped producing video packets");
-      stop();
-    }, 500);
-
-    try {
-      const [code, exitSignal] = await new Promise<[number | null, string | null]>((resolve) => {
-        child.once("close", (code, exitSignal) => resolve([code, exitSignal]));
+      "-payload_type", String(PAYLOAD_TYPE), "-f", "rtp", `rtp://127.0.0.1:${port}?rtcpport=${port}&pkt_size=1200`,
+    ], (child, { alive, fail }) => {
+      child.stdout!.resume();
+      socket.on("error", fail);
+      socket.on("message", (packet) => {
+        if (signal.aborted || packet.length < 13 || (packet[0] >> 6) !== 2 || (packet[1] & 127) !== PAYLOAD_TYPE) return;
+        alive();
+        onPacket(RtpPacket.deSerialize(packet));
       });
-      if (!signal.aborted) {
-        const detail = source !== "test-pattern" && source.privateUrl ? "" : stderr.trim();
-        throw failure ?? new Error(`FFmpeg exited (${code ?? exitSignal})${detail ? `: ${detail}` : ""}`);
-      }
-    } finally {
-      signal.removeEventListener("abort", stop);
-      clearInterval(watchdog);
-      clearTimeout(kill);
-    }
+    });
   } finally {
     await new Promise<void>((resolve) => socket.close(() => resolve()));
   }
+}
+
+const JPEG_END = Buffer.from([0xff, 0xd9]);
+
+/** Sends a source as JPEG pictures, for a view that cannot receive WebRTC. */
+export function jpegOutput(onPicture: (picture: Buffer) => void): VideoOutput {
+  return {
+    async play(source, signal, onStart) {
+      let started = false;
+      let pending = Buffer.alloc(0);
+      await encode(source, signal, [
+        "-vf", `fps=${JPEG_FPS},${FIT}`, "-c:v", "mjpeg", "-pix_fmt", "yuvj420p", "-q:v", "6", "-f", "image2pipe", "pipe:1",
+      ], (child, { alive }) => {
+        child.stdout!.on("data", (chunk: Buffer) => {
+          if (signal.aborted) return;
+          // Compressed picture data escapes 0xff, so this only matches the end of a picture.
+          let from = Math.max(0, pending.length - 1);
+          pending = Buffer.concat([pending, chunk]);
+          for (let end; (end = pending.indexOf(JPEG_END, from)) >= 0; from = 0) {
+            alive();
+            if (!started) {
+              started = true;
+              onStart();
+            }
+            onPicture(pending.subarray(0, end + 2));
+            pending = pending.subarray(end + 2);
+          }
+        });
+      });
+    },
+  };
 }

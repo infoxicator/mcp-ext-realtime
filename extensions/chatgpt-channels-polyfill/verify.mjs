@@ -191,10 +191,10 @@ try {
     `Server must advertise ${REALTIME_EXTENSION_ID} capability`,
   );
 
-  const camChannel = discovery.channels.find((c) => c.id === "security-cam-feed");
-  assert.ok(camChannel, 'realtime/list must include "security-cam-feed"');
-  assert.ok(camChannel.profiles.includes("webrtc"), "security-cam-feed must support webrtc");
-  assert.ok(camChannel.media?.some(({ kind }) => kind === "video"), "security-cam-feed must include video media");
+  const camChannel = discovery.channels.find((c) => c.id === "security-cam-front-driveway");
+  assert.ok(camChannel, 'realtime/list must include "security-cam-front-driveway"');
+  assert.ok(camChannel.profiles.includes("webrtc"), "the camera must support webrtc");
+  assert.ok(camChannel.media?.some(({ kind }) => kind === "video"), "the camera must include video media");
 
   console.log(
     `  OK: Discovered ${discovery.serverInfo.name} v${discovery.serverInfo.version} (${discovery.protocolVersion}) with channel "${camChannel.id}" [${camChannel.profiles.join(", ")}].`,

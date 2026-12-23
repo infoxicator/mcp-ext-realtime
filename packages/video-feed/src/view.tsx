@@ -4,12 +4,16 @@ import { Activity, Bookmark, Camera, ShieldCheck, Thermometer } from "lucide-rea
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
-import type { FeedCommand, FeedProtocol, FeedState, Footage, Weather } from "./protocol.js";
+import { DirectFeed, directViewIn } from "./direct-client.js";
+import type { DirectView, FeedCommand, FeedProtocol, FeedState, Footage, Weather } from "./protocol.js";
 
 export const footageLabels: Record<Footage, string> = {
   loading: "Loading", live: "Live", recording: "Recording", archive: "Archive footage",
   "test-pattern": "Test pattern", unavailable: "Video unavailable",
 };
+
+/** How long the host gets to attach a realtime connection before the view opens the feed itself. */
+const HOST_ATTACH_MS = 1_500;
 
 /** A feed in the view: its video on a canvas, its latest state, and a way to send the user's input. */
 export function useFeed<Conditions>(name: string, protocol: FeedProtocol<Conditions>) {
@@ -20,11 +24,16 @@ export function useFeed<Conditions>(name: string, protocol: FeedProtocol<Conditi
   const [scene, setScene] = useState<FeedState<Conditions>>();
   const [requested, setRequested] = useState<{ cameraId: string; conditions: Conditions | null }>();
 
-  const { error: appError } = useApp({
+  const [offer, setOffer] = useState<DirectView>();
+  const [directOpen, setDirectOpen] = useState(false);
+  const direct = useRef<DirectFeed>(undefined);
+
+  const { app, error: appError } = useApp({
     appInfo: { name, version: "0.1.0" },
-    capabilities: {},
+    capabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     onAppCreated(app) {
       app.ontoolresult = (result) => {
+        setOffer(directViewIn(result));
         const { data } = z.object({
           camera: z.object({ id: protocol.cameraIdSchema }), conditions: protocol.conditionsSchema,
         }).safeParse(result.structuredContent);
@@ -34,31 +43,49 @@ export function useFeed<Conditions>(name: string, protocol: FeedProtocol<Conditi
   });
 
   const { attached, state, ended, sendApp, runCspExfilTest, lastCspTest } = useRealtimeApp({
-    onApp(payload) {
-      const { data } = protocol.serverMessageSchema.safeParse(payload);
-      if (!data) return;
-      setScene(data as FeedState<Conditions>);
-      const target = canvas.current;
-      if (data.footage === "loading" && target) {
-        target.getContext("2d", { alpha: false })?.clearRect(0, 0, target.width, target.height);
-        setFps(0);
-      }
-    },
-    onVideoFrame({ frame }) {
-      try {
-        const target = canvas.current;
-        if (!target) return;
-        if (target.width !== frame.width || target.height !== frame.height) {
-          target.width = frame.width;
-          target.height = frame.height;
-        }
-        target.getContext("2d", { alpha: false })?.drawImage(frame, 0, 0);
-        frames.current++;
-      } finally {
-        frame.close();
-      }
-    },
+    onApp: showState,
+    onVideoFrame: ({ frame }) => showPicture(frame),
   });
+
+  function showState(payload: unknown) {
+    const { data } = protocol.serverMessageSchema.safeParse(payload);
+    if (!data) return;
+    setScene(data as FeedState<Conditions>);
+    const target = canvas.current;
+    if (data.footage === "loading" && target) {
+      target.getContext("2d", { alpha: false })?.clearRect(0, 0, target.width, target.height);
+      setFps(0);
+    }
+  }
+
+  function showPicture(frame: ImageBitmap) {
+    try {
+      const target = canvas.current;
+      if (!target) return;
+      if (target.width !== frame.width || target.height !== frame.height) {
+        target.width = frame.width;
+        target.height = frame.height;
+      }
+      target.getContext("2d", { alpha: false })?.drawImage(frame, 0, 0);
+      frames.current++;
+    } finally {
+      frame.close();
+    }
+  }
+
+  // A host that owns the connection is always preferred.
+  useEffect(() => {
+    if (!app || !offer || attached) return;
+    const timer = window.setTimeout(() => {
+      direct.current = new DirectFeed(app, offer, { onOpen: setDirectOpen, onState: showState, onPicture: showPicture });
+    }, HOST_ATTACH_MS);
+    return () => {
+      window.clearTimeout(timer);
+      direct.current?.stop();
+      direct.current = undefined;
+      setDirectOpen(false);
+    };
+  }, [app, offer, attached]);
 
   useEffect(() => {
     let count = frames.current;
@@ -73,22 +100,28 @@ export function useFeed<Conditions>(name: string, protocol: FeedProtocol<Conditi
     return () => window.clearInterval(timer);
   }, []);
 
-  const open = state === "open" && !!attached;
+  const hosted = state === "open" && !!attached;
+  const open = hosted || directOpen;
+  const fullscreen = app?.getHostContext()?.availableDisplayModes?.includes("fullscreen");
   const active = open ? scene : undefined;
   return {
     canvas, now, active, open,
     fps: open ? fps : 0,
     cameraId: active?.cameraId ?? requested?.cameraId ?? protocol.cameraIdSchema.options[0],
     conditions: (active?.conditions ?? requested?.conditions) as Conditions | null | undefined,
-    connection: { idle: "Waiting for host", open: "Connected", closed: "Disconnected" }[state],
+    connection: directOpen ? "Connected directly" : { idle: "Waiting for host", open: "Connected", closed: "Disconnected" }[state],
     error: ended ? `Connection ended: ${ended}.` : attached ? undefined : appError?.message,
-    send: (command: FeedCommand) => sendApp(command),
-    cspTest: { run: runCspExfilTest, result: lastCspTest },
+    send: (command: FeedCommand) => directOpen ? direct.current?.send(command) : sendApp(command),
+    /** Fills the screen, if the host can. */
+    expand: fullscreen ? () => void app?.requestDisplayMode({ mode: "fullscreen" }).catch(() => {}) : undefined,
+    /** Not when the view has its own connection: the sandbox allows that one. */
+    cspTest: offer && !attached ? undefined : { run: runCspExfilTest, result: lastCspTest },
   };
 }
 
 export function CspTest({ test }: { test: ReturnType<typeof useFeed>["cspTest"] }) {
   const [testing, setTesting] = useState(false);
+  if (!test) return null;
   return (
     <>
       <button type="button" disabled={testing} onClick={() => {

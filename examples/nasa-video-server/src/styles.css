@@ -33,6 +33,7 @@ button {
 button:hover:not(:disabled) { background: #213655; border-color: #53749c; }
 button:disabled { opacity: .52; cursor: default; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+button { white-space: nowrap; }
 button svg, h2 svg { flex: none; }
 
 .mission { max-width: 1280px; margin: 0 auto; padding: 20px; }
