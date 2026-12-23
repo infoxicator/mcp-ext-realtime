@@ -2,6 +2,8 @@
 
 A self-contained **Chrome Extension (Manifest V3)** that polyfills `io.modelcontextprotocol/realtime` directly on **`https://chatgpt.com/*`** so **real ChatGPT Live Voice+Video** can see a remote MCP server's live WebRTC video feed (such as Demo 1: `security-cam-server` on `http://localhost:3101/mcp`, or any configured stateless Streamable HTTP MCP server).
 
+![MCP Channels Polyfill Chrome extension popup](../../docs/screenshots/chatgpt-polyfill-popup.png)
+
 ---
 
 ## How It Works
