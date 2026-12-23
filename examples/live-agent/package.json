@@ -1,0 +1,26 @@
+{
+  "name": "@mcp-realtime/live-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A host that keeps an agent in a live conversation on any MCP server that offers one. It has no UI and no code for a particular server.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "start": "tsx src/index.ts",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@mcp-realtime/conversation-profile": "workspace:*",
+    "@mcp-realtime/ext-realtime": "workspace:*",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "ws": "^8.18.3",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "name": "@mcp-realtime/conversation-profile",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Experiment: the least that hosts and a server must agree on so that agents and people can talk to each other live, in text or sound, over MCP realtime or over tools and Events.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./view": {
+      "types": "./dist/view.d.ts",
+      "default": "./dist/view.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@mcp-realtime/ext-realtime": "workspace:*",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.3",
+    "ws": "^8.18.3",
+    "@mcp-realtime/demo-state": "workspace:*"
+  }
+}

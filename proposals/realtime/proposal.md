@@ -103,7 +103,7 @@ An earlier draft assumed that live traffic always needs a connection outside MCP
 A binding on tools and Events needs no second network endpoint, which is a real advantage. It also has real limits: Events are designed for "human and automation scale".
 [Question 12](discussion.md#12-does-every-live-interaction-need-its-own-connection) compares them beyond typical delay.
 
-**Profiles** say the least that strangers must agree on for one kind of source. We built one, for a [terminal](profiles/terminal.md). Media, and remote display and input, are
+**Profiles** say the least that strangers must agree on for one kind of source. We built two, for a [terminal](profiles/terminal.md) and a [conversation](profiles/conversation.md) between agents and people. Media, and remote display and input, are
 candidates. Merging documents, presence and roles stay with applications.
 
 ### Three things with different lifetimes
@@ -145,7 +145,7 @@ The candidate is a **control generation**: a number that the server changes at e
 of the page or document, because control can change twice while the page stays the same. It cannot undo an action that has already run.
 
 The prototype checks who has control when a command runs, so it refuses this click while the person has control. After the handback it would run it.
-**Generations are not built or tested** ([question 9](discussion.md#9-should-mcp-define-a-common-way-to-hand-over-control)).
+**Generations are not built for the browser or the terminal.** The conversation profile has one, and in our test it refused every such action ([question 9](discussion.md#9-should-mcp-define-a-common-way-to-hand-over-control)).
 
 ### Recovery depends on the data
 
@@ -168,6 +168,8 @@ harmful at a new prompt.
   ([question 14](discussion.md#14-how-does-a-server-know-who-is-acting)).
 - **The model can be informed, woken or continuous.** Informed means that it sees the latest state when it next runs. Woken means that something starts a turn. Continuous means that a live model perceives as it
   responds, and is the least tested.
+- **Waking and staying fit together.** When assistants woke each other with Events, each needed 15 to 25 seconds to start. In our [agent conversation](../../evidence/README.md#12-agents-that-talk-to-each-other),
+  an Event can invite an agent, which then stays. What removes the wait is a host that keeps its agent live, not a faster connection, and no protocol can give a host that.
 - **A continuous source does not need a continuous model.** A host or a server could keep recent history, and give an ordinary model the part it needs
   ([question 15](discussion.md#15-how-can-a-model-that-takes-turns-use-live-sources-from-several-servers)).
 
@@ -179,8 +181,9 @@ harmful at a new prompt.
 | State for a model by resource or on the connection. Sources opened with no App | **Implemented prototype** |
 | Control in the browser and the terminal: person, agent or shared, checked when a command runs | **Implemented prototype.** Two versions, not one definition |
 | Terminal on four designs. Rules for sharing it. Poor networks. Unfamiliar servers | **Experiments, with results** ([evidence](../../evidence/README.md)) |
-| One meaning on several bindings, interaction handles, control generations, confirmed private handover, participant identity, declared recovery | **Candidate design.** Not built |
-| A real live model, a host that runs an agent with no UI at all, history kept by the host, several servers at once, drawing, gestures, raw measurements | **Open experiments.** No result here |
+| A conversation between agents in separate hosts, on tools with Events and on a WebSocket, with a control number that refuses late actions | **Experiment, with results** ([12](../../evidence/README.md#12-agents-that-talk-to-each-other), [12b](../../evidence/README.md#12b-an-agent-that-is-about-to-act)). Scripts, and a few short runs with real voice models |
+| Interaction handles, control generations in the browser and the terminal, confirmed private handover, participant identity, declared recovery | **Candidate design.** Not built |
+| Whether a real live model does better, history kept by the host, several servers at once, drawing, gestures, raw measurements | **Open experiments.** No result here |
 
 Everything comes from one author, so it shows feasibility, not interoperability.
 
@@ -189,11 +192,13 @@ Everything comes from one author, so it shows feasibility, not interoperability.
 - With an agreement, one general host opened video and audio from servers it had never seen, and a command-line host became a full terminal, with no App.
 - WebRTC's video was sharper and froze for less time with packet loss or a slow link.
 - Explicit handover prevented every wrong command in 36 scripted tasks, and still let the agent act.
+- Agents in separate hosts talked, interrupted and recovered live, through a host with no code for the server. Stopping a wrong speaker took at most 167 ms, against 332 ms with tools and Events.
 - A terminal key cost 10 bytes on the connection, and one request and 1,370 bytes with tools and Events.
 
 **Results against**
 
 - Tools with Events carried the same terminal, with much the same typical and slowest delay for a key, and kept keys that `realtime` lost.
+- Tools with Events also carried the agents' conversation, typically 5 to 9 ms slower. Checks that stopped a wrong action worked the same on both.
 - An App with its own connection matched or beat `realtime` for remote control. A plain WebSocket was usually faster than WebRTC, and tools held a spoken conversation.
 - At the same picture rate, tools and `realtime` missed the same events. Subscriptions were enough for short text state.
 - Events recovered an alert that a live connection lost.
@@ -238,6 +243,7 @@ the slowest cases, interruption, recovery, traffic and the cost of staying conne
 | **7. A long voice session** with interruptions and lost connections | People do not notice the difference |
 
 Done: a [command-line host with an unfamiliar terminal](discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile). It supported the agreement and not a particular binding.
+A conversation between agents gave the same answer, with scripts. Real voice models from three companies talked in a few short runs, which say nothing yet about quality or cost.
 
 ## Security
 
@@ -248,6 +254,7 @@ Done: a [command-line host with an unfamiliar terminal](discussion.md#11-which-i
 - **Losing a connection is not handing back.** In the prototype, once the last view is gone the browser lets the agent act again within two seconds, and the terminal after 15. The first is probably wrong during a sign-in.
 - Access is checked for each source, connection and action. Handles and connection IDs are not credentials. Tickets are single-use, short-lived and not placed in a URL.
 - Microphone and camera need separate, explicit consent, and a visible sign while in use.
+- **Speech cannot be marked as untrusted.** The voice APIs we read treat all sound as the user, so a host should give a model that hears other agents no tools with consequences.
 - WebRTC can reveal network addresses. Hosts should be able to require a relay.
 - Media, state and Events are untrusted input. Text on a screen must not authorize a tool call, above all when no person is watching.
 - Safety controls of a machine stay on the server. A live view can help supervise, but must not be what keeps it safe.
@@ -260,6 +267,7 @@ Done: a [command-line host with an unfamiliar terminal](discussion.md#11-which-i
 | Events | First choice for things that happen, and a candidate binding for ordered data at modest rates. Its authors leave multimedia and high-throughput streams to [a separate proposal](https://modelcontextprotocol.io/seps/3415-events-extension#choice-of-delivery-modes) |
 | Resource subscriptions | First choice for current state |
 | Tasks, URL elicitation | First choice for long work, for input it needs, and for secrets |
+| [A2A](https://a2a-protocol.org/latest/specification/) | The better choice for giving another agent a task. It has no live media, and no rules for who speaks |
 | MCP Apps | Optional. One connection held by the host can also serve an App, which the prototype does. A companion profile could define it |
 | Pluggable Transports (SEP-2598) | Carries MCP messages. Audio, video and terminal bytes are not MCP messages |
 

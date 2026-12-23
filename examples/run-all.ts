@@ -93,6 +93,13 @@ const DEMO_TARGETS: DemoTarget[] = [
     filter: "@mcp-realtime/live-audio-server",
   },
   {
+    name: "roundtable-server",
+    dir: path.join(__dirname, "roundtable-server"),
+    port: 3112,
+    url: "http://localhost:3112/mcp",
+    filter: "@mcp-realtime/roundtable-server",
+  },
+  {
     name: "car-telemetry-server",
     dir: path.join(__dirname, "car-telemetry-server"),
     port: 3113,

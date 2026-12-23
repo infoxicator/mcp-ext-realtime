@@ -10,9 +10,10 @@ const matches = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].m
 
 const clients = files([
   "realtime-host/*.{ts,html,json}", "realtime-host/src/**/*", "headless-cli/*.json", "headless-cli/src/**/*",
+  "live-agent/*.json", "live-agent/src/**/*",
 ]).filter((path) => /\.(ts|tsx|html|css|json)$/.test(path));
 
-test("the host and the CLI name nothing that belongs to an example server", () => {
+test("the hosts name nothing that belongs to an example server", () => {
   const servers = files(["*-server"]);
   assert.ok(servers.length >= 10 && clients.length > 15, "The scan found too few files.");
   const names = new Map<string, string>();
@@ -44,7 +45,7 @@ test("the host and the CLI name nothing that belongs to an example server", () =
   assert.deepEqual(found, []);
 });
 
-test("the host and the CLI import nothing from an example server", () => {
+test("the hosts import nothing from an example server", () => {
   for (const path of clients) {
     assert.doesNotMatch(read(path), /(?:from|import)\s*\(?\s*"[^"]*-server(?:\/[^"]*)?"|"@mcp-realtime\/[^"]*-server"/, path);
   }

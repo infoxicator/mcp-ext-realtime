@@ -85,7 +85,7 @@ pnpm build:ext && pnpm build:host && pnpm build:cli && pnpm build:demos
 pnpm start
 ```
 
-Open **[http://localhost:8080](http://localhost:8080)** in your browser. `pnpm start` launches the dual-origin Host Playground (`:8080` host + `:8081` sandbox) and all 12 demo servers (`:3101`–`:3111` and `:3113`).
+Open **[http://localhost:8080](http://localhost:8080)** in your browser. `pnpm start` launches the dual-origin Host Playground (`:8080` host + `:8081` sandbox) and all 13 demo servers (`:3101`–`:3113`).
 
 ### Or Use ChatGPT as the Host
 
@@ -93,7 +93,7 @@ Open **[http://localhost:8080](http://localhost:8080)** in your browser. `pnpm s
 pnpm chatgpt
 ```
 
-This runs the same 12 demos for **chatgpt.com**, with the [Chrome extension](extensions/chatgpt-channels-polyfill/README.md#use-every-demo-in-chatgpt). It opens a public tunnel with a secret address, because ChatGPT calls the tools from its own servers.
+This runs 12 of these demos, all except the agent roundtable, for **chatgpt.com**, with the [Chrome extension](extensions/chatgpt-channels-polyfill/README.md#use-every-demo-in-chatgpt). It opens a public tunnel with a secret address, because ChatGPT calls the tools from its own servers.
 
 ### Optional Live Model Keys
 
@@ -112,10 +112,11 @@ Set environment variables before `pnpm start` or enter keys directly in the Host
 
 | Example | Port | What It Does | Docs |
 | --- | --- | --- | --- |
-| **[Realtime Host Playground](examples/realtime-host/README.md)** | `8080` / `8081` | Dual-origin web host with Chat, side-by-side Compare, MCP Client Inspector, `connect-src 'none'` sandbox, Pause & Mic consent | [README](examples/realtime-host/README.md) |
+| **[Realtime Host Playground](examples/realtime-host/README.md)** | `8080` / `8081` | Dual-origin web host with Chat, a Compare panel beside it, MCP Client Inspector, `connect-src 'none'` sandbox, Pause & Mic consent | [README](examples/realtime-host/README.md) |
 | **[Headless CLI](examples/headless-cli/README.md)** | — | Generic CLI host with zero server-specific code: discovery, WebSocket/WebRTC, `--state-only`, `--compare`, and native TTY `terminal` profile | [README](examples/headless-cli/README.md) |
+| **[Live Agent](examples/live-agent/README.md)** | — | Host that keeps your own agent in a live conversation on any server that offers the conversation profile | [README](examples/live-agent/README.md) |
 | **[ChatGPT Live Polyfill](extensions/chatgpt-channels-polyfill/README.md)** | Chrome Ext | Runs the demos in chatgpt.com instead of the test host: connects their Apps to the live source, and gives the live state to the model and the video to ChatGPT Voice | [README](extensions/chatgpt-channels-polyfill/README.md) |
-| **[ChatGPT Gateway](examples/chatgpt-gateway/README.md)** | `3120` / `3121` | `pnpm chatgpt`: all 12 demos behind one MCP address, for ChatGPT and the extension | [README](examples/chatgpt-gateway/README.md) |
+| **[ChatGPT Gateway](examples/chatgpt-gateway/README.md)** | `3120` / `3121` | `pnpm chatgpt`: 12 of the demos, all except the roundtable, behind one MCP address, for ChatGPT and the extension | [README](examples/chatgpt-gateway/README.md) |
 
 ### Demo MCP Servers
 
@@ -124,6 +125,7 @@ Set environment variables before `pnpm start` or enter keys directly in the Host
 | **[Shared Remote Browser](examples/browser-kvm-server/README.md)** | `3108` | WebRTC (VP8 + DC) | `browser-kvm` | `browser-kvm://state` | **Strong** (remote video + ordered input + human sign-in handoff) | [README](examples/browser-kvm-server/README.md) |
 | **[Security Camera](examples/security-cam-server/README.md)** | `3101` | WebRTC (VP8 + DC) | `security-cam-front-driveway`, `security-cam-back-patio` | `security-cam://<id>/state` | **Moderate** (smooth human PTZ + visual-only anomalies; 1 fps models match snapshots) | [README](examples/security-cam-server/README.md) |
 | **[Live Audio](examples/live-audio-server/README.md)** | `3111` | WebRTC (Opus, no App) | `motor-sound`, `microphone-input` | `live-audio://motor`, `live-audio://microphone` | **Mixed** (missing mic convention; chunked tools / WS match speed) | [README](examples/live-audio-server/README.md) |
+| **[Agent Roundtable](examples/roundtable-server/README.md)** | `3112` | WebSocket + WebRTC + Events | `roundtable` | `roundtable://conversation` | **Mixed** (agents interrupt each other live; tools + Events do the same with more traffic) | [README](examples/roundtable-server/README.md) |
 | **[Live Ops](examples/live-ops-server/README.md)** | `3103` | WebSocket + Events | `ops-pty` (`terminal`), `ops-telemetry`, `ops-process` | `live-ops://<view>/state` | **Comparison showcase** (PTY + 20 Hz charts vs. Events + subscriptions) | [README](examples/live-ops-server/README.md) |
 | **[Live Car Diagnosis](examples/car-telemetry-server/README.md)** | `3113` | WebSocket + Events | `car-telemetry` | `car-telemetry://drive/state` | **Strong for a live agent, mixed for the transport** (the agent corrects the driver mid-test; fast turns matter more than how the data arrives) | [README](examples/car-telemetry-server/README.md) |
 | **[Collaborative Whiteboard](examples/collab-canvas-server/README.md)** | `3102` | WebSocket | `collab-canvas` | `collab-canvas://board/state` | **App-driven** (high-frequency drags/pointers; model works via tools + sub) | [README](examples/collab-canvas-server/README.md) |
@@ -224,6 +226,14 @@ Every screenshot below was captured directly from the live running playground (`
 
 ---
 
+## Agents That Talk to Each Other
+
+The [agent roundtable](examples/roundtable-server/README.md) puts agents from separate hosts in one live conversation with a person. It compares Events that wake an agent, tools with Events, and realtime.
+`pnpm roundtable:headless` runs it in a terminal, with no App and no keys. The [live agent](examples/live-agent/README.md) host brings your own agent. The [results](evidence/README.md#12-agents-that-talk-to-each-other)
+say that a host which keeps its agent live matters more than the connection.
+
+---
+
 ## How the Host Works With Any Server
 
 `examples/realtime-host` and `examples/headless-cli` contain **no code for any particular server**, and automated tests fail if a demo name appears in either host.
@@ -244,9 +254,9 @@ Every screenshot below was captured directly from the live running playground (`
 
 ## Compare the Two Ways to Get Live State
 
-Open **Compare** in the Host Playground and choose any source that offers both a `stateResource` and `observations`. Both paths follow the source simultaneously alongside its App or video — showing the exact text each would give the model, matched arrival times, update/request/byte counters, simulated network round-trip delay (`None`, `80 ms`, `200 ms`), and a side-by-side prompt box to test the selected model with each state.
+Choose **Compare** next to a source under **Feeds**, or in the bar above the stage once a source is open. It appears for any source that offers both a `stateResource` and `observations`. Both paths follow the source simultaneously, below its App or video and beside the chat — showing the exact text each would give the model, matched arrival times, update/request/byte counters, simulated network round-trip delay (`None`, `80 ms`, `200 ms`), and a side-by-side prompt box to test the selected model with each state.
 
-![Side-by-side Compare view measuring subscribed resources vs. realtime observations at 80 ms RTT](docs/screenshots/host-playground-compare.png)
+![Compare panel beside the chat, measuring subscribed resources vs. realtime observations at 80 ms RTT](docs/screenshots/host-playground-compare.png)
 
 The Headless CLI prints the exact same comparison in your terminal:
 
@@ -296,6 +306,8 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 | **Realtime SDK contract** | `pnpm test:ext` | Protocol rules, WS & WebRTC lifecycles, auth/caller scoping, `stateResource` vs. `observations`, deadlines |
 | **State comparison ledger** | `pnpm test:compare` | Update matching, arrival deltas, and byte/request accounting |
 | **Terminal interaction profile** | `pnpm test:terminal` | Output replay, resize, human takeover lock, backpressure |
+| **Conversation profile** | `pnpm test:conversation` | Turns, interruption, control numbers, recovery |
+| **Live Agent / Roundtable** | `pnpm test:agent` and `pnpm test:roundtable` | Model adapters against stand-ins, fair turns, one conversation over each design |
 | **Host Playground** | `pnpm test:host` | Live calls, tool namespacing, Pause gating, zero demo-specific host code |
 | **Headless CLI** | `pnpm test:cli` | Discovery, consent, `--state-only`, `--compare`, terminal TTY, zero demo-specific code |
 | **Browser KVM** | `pnpm --filter @mcp-realtime/browser-kvm-server test` (+ `test:smoke`) | Shared browser tools, password privacy, control handoff (+ real Chrome/FFmpeg smoke on `:13108`) |
@@ -309,7 +321,7 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 | **Live Car Diagnosis** | `pnpm test:car` | ELM327 replies over TCP, reading commands only, driver and agent loop, Events, hidden fault stays hidden |
 | **Live Audio** | `pnpm --filter @mcp-realtime/live-audio-server test` | Opus motor synth, WAV clip fallback, bidirectional mic detection |
 | **ChatGPT Extension & Gateway** | `pnpm test:chatgpt` | Every demo through the packaged extension in Chromium, with a stand-in for chatgpt.com; the panel's controls; the gateway's key, shell and Origin rules |
-| **Evidence Benchmarks** | `pnpm evidence` (`:discovery`, `:terminal`, `:terminal-control`, `:network`, `:live-model`) | Reproduces the measurements in [`evidence/README.md`](evidence/README.md) |
+| **Evidence Benchmarks** | `pnpm evidence` (`:discovery`, `:terminal`, `:terminal-control`, `:agents`, `:agents-actions`, `:network`, `:live-model`) | Reproduces the measurements in [`evidence/README.md`](evidence/README.md) |
 
 ---
 
@@ -322,13 +334,15 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 │   ├── demo-state/              # Shared revision & recent-changes helpers for the data servers
 │   ├── state-compare/           # Parallel subscribed-resource vs. observation ledger used by Host & CLI
 │   ├── terminal-profile/        # Experiment: generic terminal profile that any host can use over realtime
+│   ├── conversation-profile/    # Experiment: agents and people that talk live, over realtime or tools and Events
 │   ├── video-feed/              # Shared WebRTC video, tools, observations & UI for the 3 public video servers
 │   └── testing/                 # Headless test host helpers for media server tests
 ├── examples/
-│   ├── run-all.ts               # One-command dev runner for realtime-host + all 12 demo servers
-│   ├── chatgpt-gateway/         # (:3120) All demos behind one MCP address, for ChatGPT
+│   ├── run-all.ts               # One-command dev runner for realtime-host + all 13 demo servers
+│   ├── chatgpt-gateway/         # (:3120) 12 of the demos behind one MCP address, for ChatGPT
 │   ├── realtime-host/           # Dual-origin Host Playground (:8080 host + :8081 connect-src 'none' sandbox)
 │   ├── headless-cli/            # Generic CLI host without a UI
+│   ├── live-agent/              # Host that keeps an agent in a live conversation on any server
 │   ├── security-cam-server/     # (:3101, WebRTC) Dual-aimed camera with visual-only anomalies
 │   ├── collab-canvas-server/    # (:3102, WebSocket) Shared architecture whiteboard
 │   ├── live-ops-server/         # (:3103, WebSocket + Events) Interactive PTY, 20 Hz reactor & shared job
@@ -340,10 +354,11 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 │   ├── disco-synth-server/      # (:3109, WebSocket) Server-clocked 3D disco synth & Web Audio jam studio
 │   ├── live-doc-server/         # (:3110, WebSocket) Yjs CRDT document & code co-editor
 │   ├── live-audio-server/       # (:3111, WebRTC) Bidirectional Opus motor synth & microphone detector
+│   ├── roundtable-server/       # (:3112, WebSocket + WebRTC + Events) Agents from different hosts talk to each other and a person
 │   └── car-telemetry-server/    # (:3113, WebSocket + Events) Diagnosis of a real or simulated car while someone drives it
 ├── extensions/
 │   └── chatgpt-channels-polyfill/ # Manifest V3 Chrome extension that adds `realtime` to chatgpt.com
-├── proposals/realtime/          # Draft proposal, contract, working-group questions, decisions & terminal profile
+├── proposals/realtime/          # Draft proposal, contract, working-group questions, decisions, terminal & conversation profiles
 ├── evidence/                    # Benchmarks comparing realtime against tools, subscriptions, Events & Apps
 ├── deploy/                      # Docker Compose, Fly.io & Cloudflare Containers deployment configs
 └── docs/

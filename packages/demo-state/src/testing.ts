@@ -80,7 +80,10 @@ export async function openHost(t: { after: (fn: () => Promise<void>) => void }, 
   async function connect(sourceId: string, params?: Record<string, unknown>) {
     const source = (await listSources(client)).find(({ id }) => id === sourceId);
     if (!source) throw new Error(`Source ${sourceId} is not listed.`);
-    const connection: RealtimeConnection = await connectSource(client, source, { params, WebSocket: WebSocket as never });
+    const connection: RealtimeConnection = await connectSource(client, source, {
+      // There is no WebRTC here. A source with sound may offer both.
+      profile: source.profiles.includes("websocket") ? "websocket" : undefined, params, WebSocket: WebSocket as never,
+    });
     t.after(() => connection.close());
     const app: unknown[] = [];
     const observations = new Updates();

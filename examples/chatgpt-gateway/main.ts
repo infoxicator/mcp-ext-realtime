@@ -28,6 +28,9 @@ const { values: flags, positionals } = parseArgs({
   options: { local: { type: "boolean", default: false }, "allow-shell": { type: "boolean", default: false } },
 });
 
+// The roundtable can start agents that use the user's own model, and this address is public. It is also not tested in ChatGPT.
+const DEMOS = DEFAULT_DEMO_SERVERS.filter(({ id }) => id !== "roundtable-server");
+
 const children: ChildProcess[] = [];
 let gateway: Gateway | undefined;
 let stopping = false;
@@ -52,9 +55,9 @@ function fail(message: string): Promise<never> {
   return stop(1);
 }
 
-const unknown = positionals.filter((name) => !DEFAULT_DEMO_SERVERS.some(({ id }) => id.startsWith(name)));
-if (unknown.length) await fail(`Unknown demo: ${unknown.join(", ")}. Choose from: ${DEFAULT_DEMO_SERVERS.map(({ id }) => id.replace(/-server$/, "")).join(", ")}`);
-const demos = DEFAULT_DEMO_SERVERS
+const unknown = positionals.filter((name) => !DEMOS.some(({ id }) => id.startsWith(name)));
+if (unknown.length) await fail(`Unknown demo: ${unknown.join(", ")}. Choose from: ${DEMOS.map(({ id }) => id.replace(/-server$/, "")).join(", ")}`);
+const demos = DEMOS
   .filter(({ id }) => !positionals.length || positionals.some((name) => id.startsWith(name)))
   .map(({ id, port }) => ({ id, port: port + PORT_OFFSET, folder: fileURLToPath(new URL(`../${id}/`, import.meta.url)) }));
 

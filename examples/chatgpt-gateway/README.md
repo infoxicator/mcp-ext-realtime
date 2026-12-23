@@ -1,6 +1,6 @@
 # Every demo in ChatGPT (`chatgpt-gateway`)
 
-Runs the 12 demo servers behind one MCP address, so that ChatGPT needs one connector and the [Chrome extension](../../extensions/chatgpt-channels-polyfill/README.md) needs one URL.
+Runs 12 of the demo servers behind one MCP address, so that ChatGPT needs one connector and the [Chrome extension](../../extensions/chatgpt-channels-polyfill/README.md) needs one URL.
 
 ```bash
 pnpm install && pnpm build:ext && pnpm build:demos
@@ -29,6 +29,7 @@ Without `--allow-shell`, ChatGPT cannot start a shell, or type into one that you
 
 ## Limits
 
+- The [agent roundtable](../roundtable-server/README.md) is left out. It can start agents that use your own model, and it has not been tested in ChatGPT.
 - MCP Events and resource subscriptions are not passed on. The extension gives ChatGPT the live state instead.
 - OpenAI's models refuse a tool whose input is a union at the top. `doc_apply_edit` has one, so the gateway describes it as one object. The server still checks the real rules.
 - A free `cloudflared` address changes at each start. Then change the connector's address in ChatGPT too.

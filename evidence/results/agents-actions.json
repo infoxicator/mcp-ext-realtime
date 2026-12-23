@@ -1,0 +1,455 @@
+{
+  "date": "2026-12-23",
+  "node": "v24.14.0",
+  "quick": false,
+  "tookSeconds": 54,
+  "eventLoop": {
+    "p50Ms": 0.3,
+    "p99Ms": 60.7,
+    "maxMs": 506.4
+  },
+  "setup": {
+    "RTT": 80,
+    "WAIT_MS": 1500,
+    "WORD_MS": 60,
+    "START_MS": 15000,
+    "OUTAGE_MS": 1000
+  },
+  "corrections": [
+    {
+      "way": "finished",
+      "checks": "all",
+      "length": 12,
+      "runs": 8,
+      "wrong": 0,
+      "unknown": 0,
+      "silenceMs": null,
+      "stopMs": {
+        "n": 8,
+        "min": 761.3,
+        "p50": 764.6,
+        "p95": 1184.3,
+        "max": 1184.3
+      },
+      "rightMs": {
+        "n": 8,
+        "min": 2349.6,
+        "p50": 2353.9,
+        "p95": 3063.1,
+        "max": 3063.1
+      }
+    },
+    {
+      "way": "finished",
+      "checks": "all",
+      "length": 40,
+      "runs": 8,
+      "wrong": 8,
+      "unknown": 8,
+      "silenceMs": null,
+      "stopMs": null,
+      "rightMs": {
+        "n": 8,
+        "min": 4191.2,
+        "p50": 4235.7,
+        "p95": 6300.9,
+        "max": 6300.9
+      }
+    },
+    {
+      "way": "events",
+      "checks": "all",
+      "length": 12,
+      "runs": 8,
+      "wrong": 0,
+      "unknown": 0,
+      "silenceMs": {
+        "n": 8,
+        "min": 87,
+        "p50": 91.2,
+        "p95": 273.1,
+        "max": 273.1
+      },
+      "stopMs": {
+        "n": 8,
+        "min": 44.2,
+        "p50": 44.9,
+        "p95": 154,
+        "max": 154
+      },
+      "rightMs": {
+        "n": 8,
+        "min": 2289.5,
+        "p50": 2298.4,
+        "p95": 2667,
+        "max": 2667
+      }
+    },
+    {
+      "way": "events",
+      "checks": "all",
+      "length": 40,
+      "runs": 8,
+      "wrong": 0,
+      "unknown": 0,
+      "silenceMs": {
+        "n": 8,
+        "min": 87.5,
+        "p50": 95,
+        "p95": 729.8,
+        "max": 729.8
+      },
+      "stopMs": {
+        "n": 8,
+        "min": 44.6,
+        "p50": 47.3,
+        "p95": 249.4,
+        "max": 249.4
+      },
+      "rightMs": {
+        "n": 8,
+        "min": 3971.4,
+        "p50": 4069.1,
+        "p95": 7253.8,
+        "max": 7253.8
+      }
+    },
+    {
+      "way": "realtime",
+      "checks": "all",
+      "length": 12,
+      "runs": 8,
+      "wrong": 0,
+      "unknown": 0,
+      "silenceMs": {
+        "n": 8,
+        "min": 82.2,
+        "p50": 85.6,
+        "p95": 440.9,
+        "max": 440.9
+      },
+      "stopMs": {
+        "n": 8,
+        "min": 41.2,
+        "p50": 43,
+        "p95": 245.9,
+        "max": 245.9
+      },
+      "rightMs": {
+        "n": 8,
+        "min": 2284,
+        "p50": 2449.4,
+        "p95": 2705.7,
+        "max": 2705.7
+      }
+    },
+    {
+      "way": "realtime",
+      "checks": "all",
+      "length": 40,
+      "runs": 8,
+      "wrong": 0,
+      "unknown": 0,
+      "silenceMs": {
+        "n": 8,
+        "min": 84.2,
+        "p50": 86.9,
+        "p95": 1113,
+        "max": 1113
+      },
+      "stopMs": {
+        "n": 8,
+        "min": 42.5,
+        "p50": 44,
+        "p95": 314.2,
+        "max": 314.2
+      },
+      "rightMs": {
+        "n": 8,
+        "min": 3964.3,
+        "p50": 4173.8,
+        "p95": 6838.8,
+        "max": 6838.8
+      }
+    },
+    {
+      "way": "events",
+      "checks": "none",
+      "length": 12,
+      "runs": 8,
+      "wrong": 0,
+      "unknown": 0,
+      "silenceMs": {
+        "n": 8,
+        "min": 87,
+        "p50": 91.4,
+        "p95": 269.4,
+        "max": 269.4
+      },
+      "stopMs": {
+        "n": 8,
+        "min": 129,
+        "p50": 135.6,
+        "p95": 423,
+        "max": 423
+      },
+      "rightMs": {
+        "n": 8,
+        "min": 2290.1,
+        "p50": 2299.2,
+        "p95": 2651.4,
+        "max": 2651.4
+      }
+    },
+    {
+      "way": "realtime",
+      "checks": "none",
+      "length": 12,
+      "runs": 8,
+      "wrong": 0,
+      "unknown": 0,
+      "silenceMs": {
+        "n": 8,
+        "min": 83.6,
+        "p50": 86.5,
+        "p95": 438.5,
+        "max": 438.5
+      },
+      "stopMs": {
+        "n": 8,
+        "min": 125.4,
+        "p50": 130.1,
+        "p95": 528.3,
+        "max": 528.3
+      },
+      "rightMs": {
+        "n": 8,
+        "min": 2286.7,
+        "p50": 2449.7,
+        "p95": 2702.1,
+        "max": 2702.1
+      }
+    }
+  ],
+  "late": [
+    {
+      "way": "events",
+      "checks": "none",
+      "runs": 11,
+      "wrong": 9,
+      "tooLate": 1
+    },
+    {
+      "way": "events",
+      "checks": "control",
+      "runs": 11,
+      "wrong": 9,
+      "tooLate": 1
+    },
+    {
+      "way": "events",
+      "checks": "all",
+      "runs": 11,
+      "wrong": 0,
+      "tooLate": 1
+    },
+    {
+      "way": "realtime",
+      "checks": "none",
+      "runs": 10,
+      "wrong": 10,
+      "tooLate": 2
+    },
+    {
+      "way": "realtime",
+      "checks": "control",
+      "runs": 9,
+      "wrong": 9,
+      "tooLate": 3
+    },
+    {
+      "way": "realtime",
+      "checks": "all",
+      "runs": 10,
+      "wrong": 0,
+      "tooLate": 2
+    }
+  ],
+  "lastMoment": [
+    {
+      "way": "events",
+      "checks": "all",
+      "runs": 1,
+      "wrong": 0,
+      "tooLate": 11
+    },
+    {
+      "way": "realtime",
+      "checks": "all",
+      "runs": 10,
+      "wrong": 0,
+      "tooLate": 2
+    }
+  ],
+  "delayed": [
+    {
+      "way": "events",
+      "checks": "none",
+      "runs": 10,
+      "wrong": 10
+    },
+    {
+      "way": "events",
+      "checks": "control",
+      "runs": 10,
+      "wrong": 0
+    },
+    {
+      "way": "events",
+      "checks": "all",
+      "runs": 10,
+      "wrong": 0
+    },
+    {
+      "way": "realtime",
+      "checks": "none",
+      "runs": 10,
+      "wrong": 10
+    },
+    {
+      "way": "realtime",
+      "checks": "control",
+      "runs": 10,
+      "wrong": 0
+    },
+    {
+      "way": "realtime",
+      "checks": "all",
+      "runs": 10,
+      "wrong": 0
+    }
+  ],
+  "outages": [
+    {
+      "way": "events",
+      "checks": "none",
+      "runs": 4,
+      "wrong": 4,
+      "wordsAsNew": 0,
+      "soundAsNew": 0
+    },
+    {
+      "way": "events",
+      "checks": "control",
+      "runs": 4,
+      "wrong": 0,
+      "wordsAsNew": 0,
+      "soundAsNew": 0
+    },
+    {
+      "way": "events",
+      "checks": "all",
+      "runs": 4,
+      "wrong": 0,
+      "wordsAsNew": 0,
+      "soundAsNew": 0
+    },
+    {
+      "way": "realtime",
+      "checks": "none",
+      "runs": 4,
+      "wrong": 4,
+      "wordsAsNew": 0,
+      "soundAsNew": 0
+    },
+    {
+      "way": "realtime",
+      "checks": "control",
+      "runs": 4,
+      "wrong": 0,
+      "wordsAsNew": 0,
+      "soundAsNew": 0
+    },
+    {
+      "way": "realtime",
+      "checks": "all",
+      "runs": 4,
+      "wrong": 0,
+      "wordsAsNew": 0,
+      "soundAsNew": 0
+    }
+  ],
+  "remarks": [
+    {
+      "way": "events",
+      "silenceMs": {
+        "n": 5,
+        "min": 1544.1,
+        "p50": 1553.9,
+        "p95": 2017.6,
+        "max": 2017.6
+      },
+      "remarkMs": {
+        "n": 5,
+        "min": 2268.5,
+        "p50": 2332.6,
+        "p95": 4285.5,
+        "max": 4285.5
+      },
+      "takenBackMs": {
+        "n": 5,
+        "min": 2294.3,
+        "p50": 2349.3,
+        "p95": 3024.6,
+        "max": 3024.6
+      }
+    },
+    {
+      "way": "realtime",
+      "silenceMs": {
+        "n": 5,
+        "min": 1543.6,
+        "p50": 1548.5,
+        "p95": 1842.3,
+        "max": 1842.3
+      },
+      "remarkMs": {
+        "n": 5,
+        "min": 2104.6,
+        "p50": 2117.2,
+        "p95": 4145.1,
+        "max": 4145.1
+      },
+      "takenBackMs": {
+        "n": 5,
+        "min": 2446,
+        "p50": 2540,
+        "p95": 2983.8,
+        "max": 2983.8
+      }
+    }
+  ],
+  "cold": {
+    "startMs": 15000,
+    "wrong": true,
+    "wrongAfterMs": 1726,
+    "repairedAfterMs": 33630,
+    "simulatedMs": 30000
+  },
+  "idle": [
+    {
+      "way": "events",
+      "seconds": 45,
+      "connections": 0,
+      "requests": 0,
+      "bytesPerMinute": 479
+    },
+    {
+      "way": "realtime",
+      "seconds": 45,
+      "connections": 0,
+      "requests": 0,
+      "bytesPerMinute": 32
+    }
+  ]
+}

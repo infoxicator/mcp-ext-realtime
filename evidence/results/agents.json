@@ -1,0 +1,704 @@
+{
+  "date": "2026-12-22",
+  "node": "v24.14.0",
+  "quick": false,
+  "tookSeconds": 119,
+  "eventLoop": {
+    "p50Ms": 0.6,
+    "p99Ms": 2.2,
+    "maxMs": 14.6
+  },
+  "setup": {
+    "WORD_MS": 60,
+    "WORDS": 60,
+    "TRIGGER": 20,
+    "OUTAGE_MS": 2000
+  },
+  "delays": [
+    {
+      "rtt": 0,
+      "text": {
+        "finished": {
+          "gapMs": {
+            "n": 16,
+            "min": 5.7,
+            "p50": 8.1,
+            "p95": 15.5,
+            "max": 15.5
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 2337.9,
+            "p50": 2339.9,
+            "p95": 2341,
+            "max": 2341
+          },
+          "wordsAfterTrigger": {
+            "n": 8,
+            "min": 39,
+            "p50": 39,
+            "p95": 39,
+            "max": 39
+          },
+          "wordsOthersGotAfterTrigger": {
+            "n": 8,
+            "min": 39,
+            "p50": 39,
+            "p95": 39,
+            "max": 39
+          },
+          "oneTurn": {
+            "up": 1776,
+            "down": 3086,
+            "requests": 2
+          }
+        },
+        "events": {
+          "gapMs": {
+            "n": 16,
+            "min": 5.5,
+            "p50": 8,
+            "p95": 12.8,
+            "max": 12.8
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 2.5,
+            "p50": 3.6,
+            "p95": 8.5,
+            "max": 8.5
+          },
+          "wordsAfterTrigger": {
+            "n": 8,
+            "min": 0,
+            "p50": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "wordsOthersGotAfterTrigger": {
+            "n": 8,
+            "min": 0,
+            "p50": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "oneTurn": {
+            "up": 48818,
+            "down": 26613,
+            "requests": 61
+          }
+        },
+        "realtime": {
+          "gapMs": {
+            "n": 16,
+            "min": 5.5,
+            "p50": 8.1,
+            "p95": 13.5,
+            "max": 13.5
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 0.6,
+            "p50": 2.5,
+            "p95": 8.7,
+            "max": 8.7
+          },
+          "wordsAfterTrigger": {
+            "n": 8,
+            "min": 0,
+            "p50": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "wordsOthersGotAfterTrigger": {
+            "n": 8,
+            "min": 0,
+            "p50": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "oneTurn": {
+            "up": 5508,
+            "down": 7675,
+            "requests": 0
+          }
+        }
+      },
+      "sound": {
+        "events": {
+          "gapMs": {
+            "n": 12,
+            "min": 66.3,
+            "p50": 89,
+            "p95": 91.9,
+            "max": 91.9
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 61.6,
+            "p50": 66.3,
+            "p95": 124.3,
+            "max": 124.3
+          },
+          "soundAfterTriggerMs": {
+            "n": 8,
+            "min": 60,
+            "p50": 60,
+            "p95": 120,
+            "max": 120
+          },
+          "twoSeconds": {
+            "up": 157830,
+            "down": 139349,
+            "requests": 38
+          }
+        },
+        "events-20": {
+          "gapMs": {
+            "n": 12,
+            "min": 3.8,
+            "p50": 8.4,
+            "p95": 12.9,
+            "max": 12.9
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 2.1,
+            "p50": 2.7,
+            "p95": 6.8,
+            "max": 6.8
+          },
+          "soundAfterTriggerMs": {
+            "n": 8,
+            "min": 0,
+            "p50": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "twoSeconds": {
+            "up": 205408,
+            "down": 162500,
+            "requests": 102
+          }
+        },
+        "realtime": {
+          "gapMs": {
+            "n": 12,
+            "min": 2.4,
+            "p50": 5.7,
+            "p95": 11.8,
+            "max": 11.8
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 0.4,
+            "p50": 1.4,
+            "p95": 11.9,
+            "max": 11.9
+          },
+          "soundAfterTriggerMs": {
+            "n": 8,
+            "min": 0,
+            "p50": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "twoSeconds": {
+            "up": 97784,
+            "down": 98120,
+            "requests": 0
+          }
+        }
+      }
+    },
+    {
+      "rtt": 80,
+      "text": {
+        "finished": {
+          "gapMs": {
+            "n": 16,
+            "min": 170.5,
+            "p50": 175.8,
+            "p95": 182,
+            "max": 182
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 2339.4,
+            "p50": 2340.3,
+            "p95": 2341.3,
+            "max": 2341.3
+          },
+          "wordsAfterTrigger": {
+            "n": 8,
+            "min": 39,
+            "p50": 39,
+            "p95": 39,
+            "max": 39
+          },
+          "wordsOthersGotAfterTrigger": {
+            "n": 8,
+            "min": 39,
+            "p50": 39,
+            "p95": 39,
+            "max": 39
+          },
+          "oneTurn": {
+            "up": 1776,
+            "down": 3086,
+            "requests": 2
+          }
+        },
+        "events": {
+          "gapMs": {
+            "n": 16,
+            "min": 171,
+            "p50": 174.7,
+            "p95": 329.5,
+            "max": 329.5
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 168,
+            "p50": 172.6,
+            "p95": 332.4,
+            "max": 332.4
+          },
+          "wordsAfterTrigger": {
+            "n": 8,
+            "min": 2,
+            "p50": 2,
+            "p95": 5,
+            "max": 5
+          },
+          "wordsOthersGotAfterTrigger": {
+            "n": 8,
+            "min": 1,
+            "p50": 1,
+            "p95": 4,
+            "max": 4
+          },
+          "oneTurn": {
+            "up": 48818,
+            "down": 26613,
+            "requests": 61
+          }
+        },
+        "realtime": {
+          "gapMs": {
+            "n": 16,
+            "min": 163,
+            "p50": 166.1,
+            "p95": 178.2,
+            "max": 178.2
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 162.9,
+            "p50": 164.6,
+            "p95": 167,
+            "max": 167
+          },
+          "wordsAfterTrigger": {
+            "n": 8,
+            "min": 2,
+            "p50": 2,
+            "p95": 2,
+            "max": 2
+          },
+          "wordsOthersGotAfterTrigger": {
+            "n": 8,
+            "min": 1,
+            "p50": 1,
+            "p95": 1,
+            "max": 1
+          },
+          "oneTurn": {
+            "up": 5508,
+            "down": 7675,
+            "requests": 0
+          }
+        }
+      },
+      "sound": {
+        "events": {
+          "gapMs": {
+            "n": 12,
+            "min": 234.5,
+            "p50": 240.2,
+            "p95": 409,
+            "max": 409
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 224.7,
+            "p50": 233.1,
+            "p95": 393.6,
+            "max": 393.6
+          },
+          "soundAfterTriggerMs": {
+            "n": 8,
+            "min": 220,
+            "p50": 220,
+            "p95": 380,
+            "max": 380
+          },
+          "twoSeconds": {
+            "up": 165282,
+            "down": 139040,
+            "requests": 48
+          }
+        },
+        "events-20": {
+          "gapMs": {
+            "n": 12,
+            "min": 170.5,
+            "p50": 176.3,
+            "p95": 397.3,
+            "max": 397.3
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 170.3,
+            "p50": 171.7,
+            "p95": 331.1,
+            "max": 331.1
+          },
+          "soundAfterTriggerMs": {
+            "n": 8,
+            "min": 160,
+            "p50": 160,
+            "p95": 320,
+            "max": 320
+          },
+          "twoSeconds": {
+            "up": 205408,
+            "down": 162500,
+            "requests": 102
+          }
+        },
+        "realtime": {
+          "gapMs": {
+            "n": 12,
+            "min": 164,
+            "p50": 166.9,
+            "p95": 173.1,
+            "max": 173.1
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 165.2,
+            "p50": 166.7,
+            "p95": 181.9,
+            "max": 181.9
+          },
+          "soundAfterTriggerMs": {
+            "n": 8,
+            "min": 160,
+            "p50": 160,
+            "p95": 160,
+            "max": 160
+          },
+          "twoSeconds": {
+            "up": 97784,
+            "down": 98120,
+            "requests": 0
+          }
+        }
+      }
+    },
+    {
+      "rtt": 200,
+      "text": {
+        "finished": {
+          "gapMs": {
+            "n": 16,
+            "min": 406.5,
+            "p50": 411.4,
+            "p95": 813.1,
+            "max": 813.1
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 2339.1,
+            "p50": 2339.7,
+            "p95": 2340.4,
+            "max": 2340.4
+          },
+          "wordsAfterTrigger": {
+            "n": 8,
+            "min": 39,
+            "p50": 39,
+            "p95": 39,
+            "max": 39
+          },
+          "wordsOthersGotAfterTrigger": {
+            "n": 8,
+            "min": 39,
+            "p50": 39,
+            "p95": 39,
+            "max": 39
+          },
+          "oneTurn": {
+            "up": 1776,
+            "down": 696,
+            "requests": 2
+          }
+        },
+        "events": {
+          "gapMs": {
+            "n": 16,
+            "min": 407.2,
+            "p50": 413.7,
+            "p95": 812.3,
+            "max": 812.3
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 410.7,
+            "p50": 413.2,
+            "p95": 816.1,
+            "max": 816.1
+          },
+          "wordsAfterTrigger": {
+            "n": 8,
+            "min": 6,
+            "p50": 6,
+            "p95": 13,
+            "max": 13
+          },
+          "wordsOthersGotAfterTrigger": {
+            "n": 8,
+            "min": 3,
+            "p50": 3,
+            "p95": 10,
+            "max": 10
+          },
+          "oneTurn": {
+            "up": 48078,
+            "down": 26613,
+            "requests": 60
+          }
+        },
+        "realtime": {
+          "gapMs": {
+            "n": 16,
+            "min": 403,
+            "p50": 405.4,
+            "p95": 408.6,
+            "max": 408.6
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 403.9,
+            "p50": 405.2,
+            "p95": 406.2,
+            "max": 406.2
+          },
+          "wordsAfterTrigger": {
+            "n": 8,
+            "min": 6,
+            "p50": 6,
+            "p95": 6,
+            "max": 6
+          },
+          "wordsOthersGotAfterTrigger": {
+            "n": 8,
+            "min": 3,
+            "p50": 3,
+            "p95": 3,
+            "max": 3
+          },
+          "oneTurn": {
+            "up": 5514,
+            "down": 7677,
+            "requests": 0
+          }
+        }
+      },
+      "sound": {
+        "events": {
+          "gapMs": {
+            "n": 12,
+            "min": 514,
+            "p50": 517,
+            "p95": 930.9,
+            "max": 930.9
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 422.8,
+            "p50": 479.8,
+            "p95": 879.9,
+            "max": 879.9
+          },
+          "soundAfterTriggerMs": {
+            "n": 8,
+            "min": 420,
+            "p50": 460,
+            "p95": 880,
+            "max": 880
+          },
+          "twoSeconds": {
+            "up": 154836,
+            "down": 137180,
+            "requests": 34
+          }
+        },
+        "events-20": {
+          "gapMs": {
+            "n": 12,
+            "min": 411,
+            "p50": 415.4,
+            "p95": 739.7,
+            "max": 739.7
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 422.6,
+            "p50": 425.7,
+            "p95": 822.4,
+            "max": 822.4
+          },
+          "soundAfterTriggerMs": {
+            "n": 8,
+            "min": 400,
+            "p50": 420,
+            "p95": 820,
+            "max": 820
+          },
+          "twoSeconds": {
+            "up": 174946,
+            "down": 162500,
+            "requests": 61
+          }
+        },
+        "realtime": {
+          "gapMs": {
+            "n": 12,
+            "min": 404.4,
+            "p50": 405.8,
+            "p95": 411.4,
+            "max": 411.4
+          },
+          "stopMs": {
+            "n": 8,
+            "min": 403,
+            "p50": 404.4,
+            "p95": 409.2,
+            "max": 409.2
+          },
+          "soundAfterTriggerMs": {
+            "n": 8,
+            "min": 400,
+            "p50": 400,
+            "p95": 400,
+            "max": 400
+          },
+          "twoSeconds": {
+            "up": 97790,
+            "down": 98120,
+            "requests": 0
+          }
+        }
+      }
+    }
+  ],
+  "outage": {
+    "rtt": 80,
+    "events": {
+      "wordsLost": {
+        "n": 4,
+        "min": 0,
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "soundLostMs": {
+        "n": 4,
+        "min": 2220,
+        "p50": 2280,
+        "p95": 4140,
+        "max": 4140
+      },
+      "caughtUpMs": {
+        "n": 4,
+        "min": 340.3,
+        "p50": 1176.2,
+        "p95": 4893.8,
+        "max": 4893.8
+      }
+    },
+    "realtime": {
+      "wordsLost": {
+        "n": 4,
+        "min": 0,
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "soundLostMs": {
+        "n": 4,
+        "min": 2600,
+        "p50": 2600,
+        "p95": 2600,
+        "max": 2600
+      },
+      "caughtUpMs": {
+        "n": 4,
+        "min": 587.3,
+        "p50": 587.4,
+        "p95": 587.7,
+        "max": 587.7
+      }
+    }
+  },
+  "collisions": [
+    {
+      "way": "events",
+      "oneAtATime": true,
+      "seconds": 12,
+      "turns": 10,
+      "overlapShare": 0,
+      "wordsNobodyHeard": 12
+    },
+    {
+      "way": "events",
+      "oneAtATime": false,
+      "seconds": 12,
+      "turns": 32,
+      "overlapShare": 0.54,
+      "wordsNobodyHeard": 0
+    },
+    {
+      "way": "realtime",
+      "oneAtATime": true,
+      "seconds": 12,
+      "turns": 10,
+      "overlapShare": 0,
+      "wordsNobodyHeard": 6
+    },
+    {
+      "way": "realtime",
+      "oneAtATime": false,
+      "seconds": 12,
+      "turns": 32,
+      "overlapShare": 0.53,
+      "wordsNobodyHeard": 0
+    }
+  ],
+  "loops": [
+    {
+      "limit": null,
+      "seconds": 6,
+      "turns": 45,
+      "stoppedByItself": false
+    },
+    {
+      "limit": 12,
+      "seconds": 6,
+      "turns": 12,
+      "stoppedByItself": true
+    }
+  ]
+}

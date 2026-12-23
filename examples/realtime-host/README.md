@@ -9,8 +9,8 @@ Just like [`headless-cli`](../headless-cli/README.md), `realtime-host` contains 
 ### Chat & Live Sandboxed Stage
 ![Host Playground Chat and Stage](../../docs/screenshots/host-playground-chat.png)
 
-### Compare View — Subscribed Resource vs. Observations
-![Host Playground Compare View](../../docs/screenshots/host-playground-compare.png)
+### Compare Panel — Subscribed Resource vs. Observations
+![Host Playground Compare panel beside the chat](../../docs/screenshots/host-playground-compare.png)
 
 ### MCP Client Inspector & CSP Verification
 ![Host Playground MCP Client Inspector](../../docs/screenshots/host-playground-inspector.png)
@@ -25,7 +25,7 @@ flowchart LR
   end
 
   subgraph Host["Host Origin (:8080)"]
-    UI["Chat / Compare / MCP Client UI"]
+    UI["Chat + Compare / MCP Client UI"]
     Ctrl["SourceController (Auth, Consent, Pause, Mic)"]
     Relay["RealtimeAppRelay (postMessage + ImageBitmap)"]
     Bridge["LiveModelBridge (OpenAI / Claude / Gemini / Astra / Mock)"]
@@ -47,10 +47,10 @@ flowchart LR
 1. **Host Server (`http://localhost:8080`)**: Serves the playground UI, `/api/servers`, `/api/providers`, and local API proxies for OpenAI, Anthropic, Gemini, and GPT-Live WebRTC sessions (so server-side environment API keys never leak to the browser).
 2. **Sandbox Server (`http://localhost:8081`)**: Serves `sandbox.html` on a **separate origin** with an HTTP `Content-Security-Policy` enforcing `connect-src 'none'`. Sandboxed MCP App iframes have zero direct `fetch()`, `WebSocket`, or `RTCPeerConnection` access — all realtime traffic flows through the Host's `RealtimeAppRelay`.
 
-### Three Views
+### Two Views, and a Compare Panel
 
 - **Chat**: Split view with the live sandboxed App / WebRTC video / live state on the left and a multi-provider model conversation on the right. Includes the **Feeds** picker (with a **State only** option that follows `stateResource` without opening a realtime connection), inline **Model** selector, and **LiveBar** above the stage showing active media/state, **Pause** (halts everything sent to the model — video, audio, state, and that server's tool results — while keeping your view live), audio mute, and microphone consent controls.
-- **Compare**: Follows any source that exposes both a `stateResource` and `observations` simultaneously side-by-side next to its App or video. Shows matched update timestamps, arrival delta, request counts, wire bytes, simulated network round-trip delay (`0`, `80`, or `200` ms), and lets you ask the selected model the same question with each state.
+- **Compare**, a panel in the Chat view: Opens from **Feeds** or from the bar above the stage, for any source that exposes both a `stateResource` and `observations`. Follows both at once, below its App or video, while the chat stays usable. Shows matched update timestamps, arrival delta, request counts, wire bytes, simulated network round-trip delay (`0`, `80`, or `200` ms), and lets you ask the selected model the same question with each state.
 - **MCP Client**: Full protocol inspector listing all connected servers (plus an **Add** bar for any remote `https://<host>/mcp` URL), tools (clickable to invoke), realtime sources, live connection stats, **CSP (`connect-src 'none'`) exfil proof status**, and the raw JSON-RPC wire log.
 
 ## Supported Model Providers
@@ -79,7 +79,7 @@ Open **http://localhost:8080**.
 ### Standalone (pointing at specific or remote servers)
 
 ```bash
-# Default local servers (ports 3101–3111 and 3113)
+# Default local servers (ports 3101–3113)
 pnpm build:ext && pnpm build:host
 pnpm host
 
@@ -104,7 +104,7 @@ By default, the model sees the live state when you send a message. In **Settings
 | --- | --- | --- |
 | `HOST_PORT` | `8080` | Port for the Host UI and proxy API |
 | `SANDBOX_PORT` | `8081` | Separate origin port for `sandbox.html` (`connect-src 'none'`) |
-| `SERVERS` | Local `:3101`–`:3111`, `:3113` | JSON array of MCP server `/mcp` URLs to discover on startup |
+| `SERVERS` | Local `:3101`–`:3113` | JSON array of MCP server `/mcp` URLs to discover on startup |
 | `OPENAI_API_KEY` | — | Enables OpenAI Agent & GPT-6.3 Astra Live WebRTC calls |
 | `ANTHROPIC_API_KEY` | — | Enables Anthropic Claude tool + vision loop |
 | `GEMINI_API_KEY` | — | Enables Gemini Agent tool + vision loop |

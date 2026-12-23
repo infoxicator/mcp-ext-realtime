@@ -51,7 +51,7 @@ were rewritten.
 | --- | --- | --- | --- |
 | `doc:ack` and its test | Told a sender what happened to an edit | Tools return results | Tool results |
 | Whiteboard: `agent:request` | Asked the host's model for help | Private to one demo | The standard App message, `ui/message` |
-| Whiteboard: "Live comparison" panel | Showed the benefit of a live connection | Its numbers had never been measured | The host's Compare view and the [evidence](../../evidence/README.md) |
+| Whiteboard: "Live comparison" panel | Showed the benefit of a live connection | Its numbers had never been measured | The host's Compare panel and the [evidence](../../evidence/README.md) |
 | Terminal: one for each connection | Kept viewers apart | Tools could not reach it | One for each caller |
 | Terminal: its own `Host` and `Origin` check | Blocked other websites | The MCP SDK refuses the same requests | The SDK's check, with a test |
 | Terminal: output as plain text | Showed the model what was printed | It differed from what the user saw | The terminal's screen |

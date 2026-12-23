@@ -34,11 +34,13 @@ limit its scope to audio and video, which [went too far](../proposals/realtime/d
 
 | [10. Unfamiliar terminal](#10-an-unfamiliar-terminal) | With an equally exact agreement, tools with Events performed the same as realtime. Without an agreement, no design works with an unfamiliar server. | A terminal profile is useful. That it needs realtime is **not** shown. | High for the numbers. Medium for what they suggest. |
 | [11. Sharing a terminal](#11-a-person-and-an-agent-in-one-terminal) | Only control that a person takes and hands back protected all their work and still let the agent act. | Control should be part of an agreement for terminals. | Medium. Both were scripts. |
+| [12. Agents that talk](#12-agents-that-talk-to-each-other) | Tools with Events did all that realtime did, 5 to 9 ms slower at an 80 ms round trip. Realtime was steadier and used less traffic. An agent that stays in the conversation matters far more than either. | Agents need an agreement and hosts that keep them live. That they need realtime is **not** shown. | High for the numbers. Low for real models: almost all were scripts or stand-ins. |
+| [12b. An agent that is about to act](#12b-an-agent-that-is-about-to-act) | A server that checks at the last moment prevented every wrong action if it had heard an objection, over both connections. An agent that only cancels its own call did not. Agents that a message wakes objected 15 s too late. | Hearing early helps only if the server uses it. That needs an agreement, and works without realtime. | High that the checks work. Scripts only. |
 
 **Results that count most against realtime:** existing features matched it for state, alerts and pictures. A tool with short
 chunks gives text while the user speaks. And three designs with no new MCP method let a host open live audio and
 video on a server it had never seen. On poor networks, a plain WebSocket was usually faster than WebRTC, and tools held a
-conversation. Tools with Events also carried a full terminal.
+conversation. Tools with Events also carried a full terminal, and a live conversation between agents.
 
 **Results that count most for it:** with packet loss or a slow link, WebRTC's video stayed sharper and froze for less time, and its replies had
 the most even timing. No tool version had an interface that a host could use without being told how.
@@ -544,6 +546,146 @@ say that they are done, so a host needs a way to pass that on. The price is that
 **Confidence:** medium. Both sides were scripts and the agent was very active, so this shows what each rule allows and **not how often people and models collide.** The longest
 pause was 4 seconds, so the 5-second rule looks safer than it is.
 
+## 12. Agents that talk to each other
+
+Three agents and a person talk, each in its own host. It began with a real setup: three assistants from different companies, connected with MCP Events. An Event took about 1.6 s to
+arrive, and the assistant then needed **15 to 25 s to start.** Those are the author's own observations, not part of this test. Run the test with `pnpm evidence:agents`, in about two minutes.
+
+**Three ways,** all with the same server and the same [agreement](../proposals/realtime/profiles/conversation.md):
+
+| Way | How it works |
+| --- | --- |
+| Finished messages | A tool sends a whole message. An Event delivers it. This is what hosts can do today. The test leaves out the start of the agent. |
+| Tools and Events, live | The agent stays. A tool call sends each word or piece of sound. One Event carries words, with replay. Another carries sound, without. |
+| Realtime | The agent stays. Words are messages, and sound is binary frames, on one WebSocket. |
+
+**Results at an 80 ms round trip** (median, and lowest to highest):
+
+| | Finished messages | Tools and Events, live | Realtime |
+| --- | --- | --- | --- |
+| Someone finishes, until the first word of the answer arrives | 176 ms (171–182) | 175 ms (171–330) | 166 ms (163–178) |
+| A wrong word, until its speaker stops | **not possible.** All 39 remaining words are sent | 173 ms (168–332), 2 more words | 165 ms (163–167), 2 more words |
+| The same with sound, in pieces of 20 ms | – | 172 ms (170–331) | 167 ms (165–182) |
+| The same with sound, in pieces of 60 ms | – | 233 ms (225–394) | – |
+| Words lost after 2 s without a network | – | 0 | 0 |
+| All words there again after the network returned | – | 1.2 s (0.3–4.9) | 0.6 s |
+| Sound lost in the same outage | – | 2.3 s (2.2–4.1) | 2.6 s |
+| Sent for a turn of 60 words | **1.7 KB** in 2 requests | 47.7 KB in 61 requests | 5.4 KB |
+| Sent for 2 s of sound | – | 161 KB in 48 requests, or 201 KB in 102 | 96 KB |
+
+Other round trips are in [results/agents.md](results/agents.md). At 200 ms the two live ways differed by 8 to 22 ms, when both sent pieces of the same size.
+
+**Rules,** with scripts that always want to talk:
+
+| Rule | Without it | With it |
+| --- | --- | --- |
+| One at a time | Several spoke at once for 53% of the time with realtime, and 54% with Events | 0% with both. 6 to 12 words were wasted, by agents that started and were turned away |
+| Agents wait after 12 turns without a person | Two polite agents took 45 turns in 6 s and did not stop | Stopped at 12 |
+
+**What it suggests**
+
+- **Against realtime:** it is not needed for this. Once hosts agree on the messages, tools with Events do the same, and nobody would notice 5 to 9 ms.
+- **What helps is an agent that stays.** Five answers that each wait 15 to 25 s cost 75 to 125 s. The network cost of all five is under a second in any design. No protocol gives a host this. It has to keep a model session open.
+- **For realtime:** the slowest stop took 182 ms, against 331 to 394 ms with tools, because a tool call sometimes had to open a new connection. It needs no numbered calls and no choice of piece size, and much less traffic.
+- **Live is worth it only if someone reacts early.** For answers alone, finished messages were as fast, with a third of the traffic of realtime and a thirtieth of that of live Events.
+- **The rules matter however words travel.** Loops and collisions were the same in both.
+
+**From the person's question to the end.** `pnpm evidence:agents-aloud` asks the demo's scripts by voice, through a WebRTC microphone and Apple's speech recognition. Times count from the
+last sound of the question, one run each ([results](results/agents-aloud.md)):
+
+| Way | First reply | Last answer over | Of that, simulated start of agents |
+| --- | --- | --- | --- |
+| Events wake an agent, text | 20.5 s | 85.8 s | 75.0 s |
+| Tools and Events, stays live, text | 1.0 s | 8.4 s | none |
+| Realtime, text | 2.5 s, usually 1.0 | 9.8 s, usually 8.3 | none |
+| Tools and Events, stays live, voice | 1.0 s | 38.0 s | none |
+| Realtime, voice | 1.0 s | 38.0 s | none |
+
+About 0.8 s of each first reply is noticing that the person has stopped, and writing down the words. **The simulated 75 s are our assumption, not a measurement:** 15 s for each of five answers. Voice takes longer because
+the speech itself does. In all, 17 of 19 live runs answered after 1.0 to 1.1 s. Two took 2.5 and 3.5 s, both with realtime. **We could not make this happen again and do not know why.**
+
+**Reacting before someone has finished.** Our first version passed on sound as it came, but its adapters for OpenAI, xAI, Meta and text models asked for an answer only *after* each turn. An
+independent review found this. With real keys, agents would have waited for each other. Now each agent asks its model during the turn. What we checked:
+
+| Check | How | Result |
+| --- | --- | --- |
+| A correction is heard before the speaker finishes | Tests with stand-ins for all four adapters. The words are only in the test | Yes. The same test shows that asking only at the end cannot do it |
+| Silence, a person who speaks first, stop and go on, two agents that object at once, late answers, the limit | The same tests | Pass |
+| A question asked only aloud, a correction, a person who interrupts aloud, and an answer to that | `pnpm evidence:agents-aloud --answers stand-in`. Real speech, recognition, server and hosts. **Fixed answers in the place of a model** | One agent stopped another in the middle. The person's voice stopped an agent after 0.2 s. [Transcript](results/agents-aloud-stand-in.md) |
+| The same with a real model | One try with Qwen3 8B on the author's laptop | **Not passed.** It answered a new question in its own words, but after 19.6 s. No agent corrected another, and the follow-up got no answer. The laptop was too slow to run three agents |
+| The same with voice models of OpenAI, xAI and Meta | Four short runs with real accounts, with a typed question | They spoke and interrupted each other. **Too few runs to judge** how well. See "What it does not show" below |
+
+**What depends on the model.** The three kinds need different things, and most assistants today are the first:
+
+| Model | Gains from a live conversation |
+| --- | --- |
+| Runs for one turn, and starts again each time | Almost nothing. The start hides everything else |
+| Text model that a host keeps ready | It can interrupt and be interrupted, if the host asks it during a turn. It needs words, so someone has to write down speech |
+| Live voice model | It hears tone, and needs no recognition. By its documentation it still does not interrupt by itself, so the host has to ask it too. Meta's cannot listen while it prepares an answer |
+
+**Confidence:** high that the two live ways are close. Low on whether live conversation gives better results.
+
+**What it does not show**
+
+- **How well real models talk to each other.** On 2026-12-23 GPT, Grok and Muse talked live with real accounts, in four runs of 45 to 50 s with one typed question. They interrupted each other and added facts, and also repeated themselves and stopped each other
+  in the middle. Their first sound came 0.7 to 1.7 s after most questions. At first Muse never spoke in the group, because stand-ins that followed the documentation had hidden three faults of our host. After the fixes it did, in the one run we made.
+- What it costs. Asking during every turn adds up to 6 requests for each listener in 10 seconds of speech.
+- How often real agents would interrupt well, or badly.
+- Packet loss, a real network, or several server instances. The network with a delay carries TCP only.
+- The three assistants themselves. Their apps cannot stay in a conversation on an MCP server. The demo imitates their start with a fixed wait of 15 s.
+- One author wrote every way. Our first realtime host was worse at outages than the Events version (4.1 s of sound lost), only because it waited longer before it tried again. Such choices matter as much as the protocol.
+
+**What would change this:** real voice models that use the difference in the slowest cases, or many agents at once, where hundreds of tool calls a second become a cost. Then realtime would have a stronger case. If hosts
+begin to keep agents live with Events, the case is weaker.
+
+## 12b. An agent that is about to act
+
+An agent says that it installs version A, and calls an ordinary tool. The action waits 1.5 s for objections. Someone knows that A is wrong. Does it happen anyway? Run it with `pnpm evidence:agents-actions`, in about a minute, with no
+keys. **Everyone is a script that reacts at once, and the action changes one word in memory.** Round trip 80 ms.
+
+**When someone objects 300 ms after the agent began,** with the check that the [profile](../proposals/realtime/profiles/conversation.md#acting-while-others-talk) asks for (median, and lowest to highest):
+
+| How words travel | Objection | Wrong action happened | It was stopped after | The agent was silent after | The right action was done after |
+| --- | --- | --- | --- | --- | --- |
+| Finished messages | 12 words | 0 of 8 | 765 ms | it had finished | 2.4 s |
+| Finished messages | 40 words | **8 of 8** | – | it had finished | 4.2 s |
+| Tools and Events, live | either | 0 of 16 | 46 ms (44–249) | 93 ms (87–730) | 2.3 and 4.1 s |
+| Realtime | either | 0 of 16 | 44 ms (41–314) | 87 ms (82–1113) | 2.4 and 4.2 s |
+
+Times count from the first word of the objection, and include the words themselves and the new wait. **Stopping the action and stopping the voice are two things.** The server ended the action when the first word arrived. The voice
+stopped half a round trip later.
+
+**What has to check?** In each case the agent's host also cancels its call as soon as it hears the objection. How often the wrong action happened:
+
+| Case | Connection | The server checks nothing | Only the control number | The number, and that nobody spoke |
+| --- | --- | --- | --- | --- |
+| The objection reaches the server just before the action | Tools and Events | 9 of 11 | 9 of 11 | **0 of 11** |
+| | Realtime | 10 of 10 | 9 of 9 | **0 of 10** |
+| A person takes control and hands it back while the request is on its way | either | 20 of 20 | **0 of 20** | **0 of 20** |
+| After an outage, the host sends the request again. A person stepped in meanwhile | either | 8 of 8 | **0 of 8** | **0 of 8** |
+
+In that outage the agent also spoke. Its old words and sound did not reach anyone as new, in 24 of 24 runs.
+
+**A slow start is a separate matter.** With finished messages and a simulated start of 15 s, the objection came long after the action. The wrong version was installed after 1.7 s and replaced after 34 s, of which 30 s were two starts. With
+[the demo's own agents](../examples/roundtable-server/README.md#without-an-app), the same story had its first reply after 0.3 s live and 19.5 s woken. The wrong version was stopped after 0.3 s live, and ran for 33 s woken.
+
+**What it suggests**
+
+- **For an agreement:** an agent that hears early and cancels is not safe by itself. The server has to check at the moment it acts, and has to know what the agent knew. Nothing in MCP says how to pass that on.
+- **Against realtime:** all checks work the same with tools and Events. The action is a tool call in both.
+- **For realtime:** an objection sent 25 ms before the last moment arrived in time in 10 of 12 runs, and with tools in 1 of 12, because an idle host often has to open a new connection. An agent that stays silent used 32 bytes a minute, against 479.
+- **Against realtime, smaller:** its open connection does not carry the tool call. After a correction, the right action was often 150 ms later than with tools and Events, whose connections were still warm.
+- **The check has a price.** Any words end the attempt. "Good idea, I think" delayed a right action by 0.6 to 0.8 s, and an objection that was taken back by 0.8 to 1.0 s. An agent that never stops talking could block the others.
+
+**What it does not show**
+
+- **Whether a model would notice the mistake,** or decide well the second time. The text model adapter can act, and was tested only against a stand-in. The voice adapters have no tools on purpose.
+- **A quiet machine.** Other work was running, which explains the slowest times. In a run just before this one, one of 8 wrong actions happened with tools and Events and 40 words. We did not record whether its objection had reached the
+  server. It did not come back in 128 more runs, in which objections took up to 1.1 s to arrive. The wait must be longer than the slowest objection.
+- An objection after the action. Nothing here can take it back. Some actions need an undo, or a person's approval first.
+- **Safety against a host that lies** about what its model knew.
+- How long to wait. 1.5 s is our choice. Agents that need 15 s to start need minutes, or an approval that MCP hosts already offer.
+
 ---
 
 ## What the first round contradicted in the proposal
@@ -604,6 +746,9 @@ pnpm evidence listening --runs 1    # one repeat
 pnpm evidence:discovery             # can a host use a server it has never seen? About 15 seconds
 pnpm evidence:terminal              # four ways to offer a terminal, about 90 seconds; needs python3 and Bash
 pnpm evidence:terminal-control      # a person and an agent in one terminal, about a minute
+pnpm evidence:agents                # agents that talk to each other, about two minutes
+pnpm evidence:agents-actions        # an agent that is about to do the wrong thing, about a minute
+pnpm evidence:agents-aloud          # the demo's agents, asked by voice, about two minutes. Needs macOS 26
 pnpm evidence:network               # poor networks, about an hour; needs Docker, and changes nothing on your machine
 pnpm evidence:network listening --condition "3% loss" --runs 1 --save-as try   # one part, in under a minute
 pnpm evidence:network probe         # checks that UDP and TCP get the same conditions

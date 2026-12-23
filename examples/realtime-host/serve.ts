@@ -47,7 +47,7 @@ hostApp.get("/api/servers", (_req, res) => {
   });
 });
 
-// The Compare view links to the question it is about.
+// The comparison links to the question it is about.
 hostApp.get("/discussion.md", (_req, res) => {
   res.type("text/plain").sendFile("discussion.md", { root: join(__dirname, "../../proposals/realtime") });
 });

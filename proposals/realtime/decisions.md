@@ -145,6 +145,21 @@ Events, and SSH. The [results](../../evidence/README.md#10-an-unfamiliar-termina
 | Our first profile relied on the network to slow a fast program | Ctrl-C took 850 ms. The Events version did better by saying what it had received | We copied that. It now takes 100 to 153 ms |
 | Handover was built for the browser only | Rules that a server applies alone failed, or never let the agent act | Control is part of the profile, and the recommendation in [question 9](discussion.md#9-should-mcp-define-a-common-way-to-hand-over-control) is firmer |
 
+## What the agent conversation experiment changed
+
+The proposal began with a wish to connect three assistants from different companies so that they can talk. With MCP Events it worked, but each answer took 15 to 25 seconds to
+start. On 22 December 2026 we built a [conversation profile](profiles/conversation.md), an [example](../../examples/roundtable-server/README.md) and a host for live agents, and gave tools with Events
+the same agreement. The [results](../../evidence/README.md#12-agents-that-talk-to-each-other) are mostly not about `realtime`.
+
+| Before | What we found | Now |
+| --- | --- | --- |
+| Events seemed too slow for agents that talk | Delivery is a small part. Starting the agent takes most of the time, and words sent live by Events arrive almost as fast as with `realtime` | The proposal says that a host has to keep its agent live, and that `realtime` alone does not fix it |
+| "Woken" and "continuous" were listed as separate ways to take part | They fit together: an Event invites, and the agent then stays | Said in the proposal |
+| A terminal was the only tested profile for live data | A second, very different interaction gave the same answer: the agreement is needed, `realtime` is not shown to be | [Question 11](discussion.md#11-which-interactions-beyond-media-deserve-a-shared-profile) covers both |
+| The caller is the account | A person and their agents share an account, so it does not say who speaks | The example gives each agent its own invitation. The general fix is an open question in the profile |
+| Media is untrusted input | Voice models have no way to mark sound as coming from someone else | A security requirement: no tools with consequences for a model that hears other agents |
+| WebSocket only for sources without media | Voice APIs take PCM over a WebSocket, so agents do too | The profile breaks the rule on purpose. [Question 2](discussion.md#2-webrtc-only-or-websocket-too) says so |
+
 ## Design changes
 
 | Before | Now | Why |

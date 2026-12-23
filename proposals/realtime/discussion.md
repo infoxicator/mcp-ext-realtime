@@ -9,12 +9,12 @@ know, what we recommend, and what would change our mind.
 
 | # | Question | Recommendation | Confidence |
 | --- | --- | --- | --- |
-| **12** | Does every live interaction need its own connection? | No. Define the meaning once, and try it on more than one binding | Medium. One data type compared |
-| **9** | Should MCP define a common way to hand over control? | Yes, to announce it, and try a generation that refuses late commands | Medium to announce. Low for generations, not built |
+| **12** | Does every live interaction need its own connection? | No. Define the meaning once, and try it on more than one binding | Medium. Two kinds of data compared |
+| **9** | Should MCP define a common way to hand over control? | Yes, to announce it, and try a generation that refuses late commands | Medium to announce. Low for generations, tried only in a conversation |
 | **13** | What should survive a lost connection? | Try an ordinary handle for the interaction, and a recovery rule for each data type | Low, not built |
 | **15** | How can a model that takes turns use live sources from several servers? | Compare history on each server with history in the host | Low, no results here |
 | **14** | How does a server know who is acting? | Separate a label for coordination from real authority | Low, not built |
-| **11** | Which interactions, beyond media, deserve a shared profile? | A terminal first, then remote display and input | Medium that it helps |
+| **11** | Which interactions, beyond media, deserve a shared profile? | A terminal first, then remote display and input. A conversation also works as one | Medium that it helps |
 | **7** | Where does this work belong? | Start in Transports, and ask for a home for the rest | Low |
 
 **These are about how to build it:**
@@ -71,6 +71,9 @@ This applies where an interaction needs its own connection ([question 12](#12-do
 
 In outages of 2 and 5 seconds, WebRTC lost 6% and 16% of the words and was live again at once. A WebSocket and a tool that repeats late chunks lost none, and delivered them up to 5.5 seconds late. A
 transcript wants the second, and a conversation may want the first. We did not test browsers, relays, proxies, real speech or a WebRTC tuned for low delay.
+
+The [conversation profile](profiles/conversation.md) sends agents' sound as PCM over a WebSocket, because the voice APIs of OpenAI, xAI and Meta take exactly that, and a host without a browser then needs no WebRTC. That breaks the
+prototype's own rule that a WebSocket is only for sources without media.
 
 **Recommendation:** B. **We would choose A** if this leaves too many pairs that cannot connect, or if a tuned WebRTC closes the gap.
 
@@ -166,6 +169,9 @@ prefer E for everything if a page showing the live browser works well in practic
 every rule that a server can apply alone either let the agent spoil the person's work or never gave it a turn. With explicit handover, none of 36 tasks went wrong. An agent waits for ever if the person forgets to
 hand back. That test had no delayed commands.
 
+The [conversation profile](profiles/conversation.md#acting-while-others-talk) tried C for [an agent that is about to act](../../evidence/README.md#12b-an-agent-that-is-about-to-act). When a person took control and handed it back while a request was on its way, the
+wrong action ran in 20 of 20 cases without the number and in none of 20 with it. The number did not catch an objection that arrived just before the action. The server also had to check that nobody had spoken since.
+
 **The late command.** Both servers check the mode when a command runs. That refuses a late command while the person has control, but not one that arrives after they hand back. A page revision would not catch
 it either, if the page is the same.
 
@@ -200,12 +206,14 @@ Without a profile, a host can open an unfamiliar source and read a description o
 | Candidate | Why it might deserve one | Why it might not |
 | --- | --- | --- |
 | **Terminal** ([built](profiles/terminal.md)) | Output, keys, size and exit are well known. Useful with no App. | SSH exists. An App works where Apps do. |
+| **Conversation** between agents and people ([built](profiles/conversation.md)) | Agents in different hosts can answer and stop each other before a message is complete. | Only useful if hosts keep agents live. Finished messages by Events are enough for most work. |
 | **Remote display and input** | Browsers and desktops need the same pointer, keys and control. | A person can use an App. |
 | **Timed data** | Waveforms and pointer paths lose their meaning as "latest state". | A summary from the server may be enough for a model. |
 | **Shared editing and drawing** | Models could join in as it happens. | Every app merges changes differently. [Pi Roam](research/pi-roam.md)'s agent reads on demand. |
 | **None** | The least to agree on. | Leaves out hosts without Apps. |
 
 **What we know.** A command-line host used [unfamiliar terminals](../../evidence/README.md#10-an-unfamiliar-terminal) once there was an agreement. With only what is specified today, no design could.
+Agents in separate hosts [held a conversation](../../evidence/README.md#12-agents-that-talk-to-each-other) once they had one, too.
 
 **Recommendation:** define what a terminal is, apart from how it travels. Take remote display and input next, because taking over a browser needs it. Leave merging, presence and roles to applications. **We would
 drop a profile** if two independent authors cannot use it from its text.
@@ -240,7 +248,17 @@ drop a profile** if two independent authors cannot use it from its text.
 - **Staying connected costs something everywhere.** Each push subscription is [its own long request](https://modelcontextprotocol.io/seps/3415-events-extension#push-based-delivery) with a regular heartbeat. A WebSocket holds a socket on one instance. WebRTC
   [checks consent about every five seconds](https://www.rfc-editor.org/rfc/rfc7675.html), and a server may keep encoding video.
 
-**Recommendation:** B, and run one interaction with the same control and recovery rules on two bindings. **We would choose C** if tools and Events are enough for everything but media and an App covers media. **We would return to A** if several
+**A conversation gave the same answer.** Agents that talk to each other did everything on both bindings, at an 80 ms round trip:
+
+| | `realtime` | Tools and Events |
+| --- | --- | --- |
+| Stop an agent that says something wrong, median / slowest | 165 / 167 ms | 173 / 332 ms |
+| Send a turn of 60 words | 5 KB | 48 KB, in 61 requests |
+| New to agree on | The extension, six messages, a sound frame | The same messages, a tool, two Events, numbered calls, and how much sound goes in one |
+
+Starting an agent took far longer than either. These were scripts, so this says nothing about what real models gain.
+
+**Recommendation:** B, and run the shared browser with the same control and recovery rules on two bindings. **We would choose C** if tools and Events are enough for everything but media and an App covers media. **We would return to A** if several
 bindings leave too many hosts and servers unable to meet.
 
 ## 13. What should survive a lost connection?
@@ -280,6 +298,8 @@ can write it. That is right for access, and leaves the question open for coordin
 | **A. The account only.** What the prototype does | Nothing to add. | "A person takes over from their agent" relies on every host behaving. |
 | **B. A label from the host,** such as "person" or "agent 2" | Enough to show who did what, and for hosts that cooperate. | A claim, not proof. MCP says the same of [`clientInfo`](https://modelcontextprotocol.io/specification/2026-07-28/basic/index), which should not be relied on for security decisions. |
 | **C. Separate authority** for each participant, such as a token that names the agent as acting for the person ([`act` in RFC 8693](https://www.rfc-editor.org/rfc/rfc8693.html#section-4.1)) | A server can enforce it. An agent's access can end while the person's continues. | MCP does not define it. Needs the authorization server and the Auth group. |
+
+**What we know.** In the [agent roundtable](../../examples/roundtable-server/README.md) a person and their agents share an account. The server gives each agent its own invitation, so it can tell them apart. That works for one server and is not a general answer.
 
 **Recommendation:** B for coordination and history, never for access. Explore C with people who work on authorization, for servers that must enforce it. **We would stay with A** if one trusted host is always in the middle. Out of scope for a first
 specification.
