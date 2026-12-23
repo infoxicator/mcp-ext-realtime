@@ -22,6 +22,7 @@
     "cli": "pnpm --filter @mcp-realtime/headless-cli start --",
     "agent": "pnpm --filter @mcp-realtime/live-agent start --",
     "roundtable": "pnpm --filter @mcp-realtime/roundtable-server dev",
+    "roundtable:headless": "pnpm --filter @mcp-realtime/roundtable-server headless",
     "disco": "pnpm --filter @mcp-realtime/disco-synth-server dev",
     "test:ext": "pnpm --filter @mcp-realtime/ext-realtime test",
     "test:terminal": "pnpm --filter @mcp-realtime/terminal-profile test",
@@ -40,6 +41,7 @@
     "evidence:terminal": "pnpm --filter @mcp-realtime/evidence terminal",
     "evidence:terminal-control": "pnpm --filter @mcp-realtime/evidence terminal-control",
     "evidence:agents": "pnpm --filter @mcp-realtime/evidence agents",
+    "evidence:agents-actions": "pnpm --filter @mcp-realtime/evidence agents-actions",
     "evidence:agents-aloud": "pnpm --filter @mcp-realtime/evidence agents-aloud",
     "evidence:network": "pnpm --filter @mcp-realtime/evidence network",
     "evidence:live-model": "pnpm --filter @mcp-realtime/evidence live-model"

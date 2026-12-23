@@ -16,7 +16,19 @@
     {
       "when": "\\b(approve|yes|go ahead)\\b",
       "from": "person",
-      "say": "Thank you. This is a demo, so I change nothing. Here is where I would roll back."
+      "say": "Thank you. I go back one version, to 4.1, in three seconds, unless someone objects.",
+      "call": { "tool": "install_payment_version", "arguments": { "version": "4.1" } }
+    },
+    { "when": "fail on 4\\.1", "from": "agent", "takeBack": true },
+    {
+      "when": "4\\.0 had no complaints",
+      "from": "agent",
+      "say": "Then not 4.1. I go back to 4.0 in three seconds, unless someone objects.",
+      "call": {
+        "tool": "install_payment_version",
+        "arguments": { "version": "4.0" },
+        "done": "Done. The payment service runs 4.0. Nothing real has changed, because this is a demo."
+      }
     }
   ]
 }

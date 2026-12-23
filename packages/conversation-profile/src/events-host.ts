@@ -12,6 +12,8 @@ export function byEventsReference(result: { _meta?: Record<string, unknown> }): 
 const MAX_CALLS = 6;
 /** Sound is grouped, because each call costs a whole HTTP request. Less is faster and costs more. */
 const SOUND_GROUP_MS = 60;
+/** Sound that waited longer, for example during an outage, is not live any more. It is dropped, as on a lost realtime connection. */
+const SOUND_LATE_MS = 1_000;
 
 /** The same conversation by one tool and two Events. The SDK repairs a lost subscription, and calls are repeated. */
 export function overEvents(client: Client, events: EventsClientExtension, reference: ByEvents, soundGroupMs = SOUND_GROUP_MS): OpenLink {
@@ -29,22 +31,24 @@ export function overEvents(client: Client, events: EventsClientExtension, refere
     };
     let n = 0;
     let active = 0;
-    let waiting: Item[] = [];
+    let waiting: Array<{ item: Item; at: number }> = [];
+    const fresh = (parts: typeof waiting) => parts.filter(({ item, at }) => typeof item !== "string" || performance.now() - at < SOUND_LATE_MS);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
       clearTimeout(timer);
       timer = undefined;
       if (!waiting.length || active >= MAX_CALLS) return;
-      const items = waiting;
+      const parts = waiting;
       waiting = [];
       n += 1;
-      void call({ ...reference.arguments, n, items });
+      void call(n, parts);
     };
-    const call = async (args: Record<string, unknown>) => {
+    const call = async (n: number, parts: typeof waiting) => {
       active += 1;
       while (!closed) {
         // The answer can be lost after the call worked, so the server ignores a number it has seen.
-        const result = await client.callTool({ name: reference.tool, arguments: args }).catch(() => undefined);
+        const items = fresh(parts).map(({ item }) => item);
+        const result = await client.callTool({ name: reference.tool, arguments: { ...reference.arguments, n, items } }).catch(() => undefined);
         if (result?.isError) {
           closed = true;
           return lost("revoked");
@@ -62,9 +66,9 @@ export function overEvents(client: Client, events: EventsClientExtension, refere
     void read(sounds, (item) => { if (typeof item === "string") sound(new Uint8Array(Buffer.from(item, "base64"))); });
 
     return {
-      send: (item) => { waiting.push(item); flush(); },
+      send: (item) => { waiting.push({ item, at: performance.now() }); flush(); },
       sound: (frame) => {
-        waiting.push(Buffer.from(frame).toString("base64"));
+        waiting.push({ item: Buffer.from(frame).toString("base64"), at: performance.now() });
         if (soundGroupMs === 0) flush();
         else timer ??= setTimeout(flush, soundGroupMs);
       },

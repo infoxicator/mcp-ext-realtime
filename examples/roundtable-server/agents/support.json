@@ -6,6 +6,11 @@
       "when": "keep that setting",
       "from": "agent",
       "say": "That fits what customers say. The first complaint came at three minutes past two, and only card payments fail."
+    },
+    {
+      "when": "to 4\\.1, in three seconds",
+      "from": "agent",
+      "say": "Wait. Cards already fail on 4.1, and we have eleven reports from before the last deploy. 4.0 had no complaints at all."
     }
   ]
 }

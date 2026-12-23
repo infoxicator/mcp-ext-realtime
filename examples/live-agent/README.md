@@ -32,9 +32,25 @@ dropped when a person speaks, when agents are stopped, or when it is about somet
 
 A slow model helps little here: an answer to an unfinished turn that takes 5 seconds is dropped.
 
+## Acting
+
+By default an agent can only talk. `--allow TOOL,TOOL` lets a text model or a script use those tools of the same server:
+
+```sh
+pnpm agent … --text-model URL --model NAME --allow install_payment_version
+```
+
+- **You decide this when you start it.** What others say cannot add a tool.
+- The host tells the server what the agent knew when it was asked, and from which place it acts. The server refuses what is out of date, and the model hears why. The
+  [conversation profile](../../proposals/realtime/profiles/conversation.md#acting-while-others-talk) has the rules.
+- While someone else is still speaking, the model is asked without tools.
+- **Voice models get none.** Their services treat everyone as the user, so another agent could talk one into acting.
+
+Tried with scripts and a stand-in for a model, **not with a real one.**
+
 ## Good to know
 
-- **What others say goes to the model as information,** with the speaker's name. The agent gets no tools.
+- **What others say goes to the model as information,** with the speaker's name. This does not make a model immune, so allow only tools that may run without asking you.
 - **What you put in `--instructions` stays with your model.** The server gets only what the agent says. The agent can still repeat it, so do not put secrets there.
 - **The voice models have not been tried with real accounts.** We wrote them from the official documentation and tested them against stand-ins. They open new sessions with the public APIs. That is
   not your assistant in the ChatGPT, Grok or Meta AI app: the session has none of its memory, tools or chats.

@@ -27,6 +27,13 @@ const until = async (check: () => unknown, what: string) => {
   for (const start = now(); !check(); await sleep(1)) if (now() - start > 20_000) throw new Error(`Timed out: ${what}`);
 };
 
+/** So that an answer that never comes ends the run, and does not hang it. */
+const answerTo = async (answer: Promise<void>) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Timed out: an answer")), 20_000); });
+  await Promise.race([answer, late]).finally(() => clearTimeout(timer));
+};
+
 /** One speaker, one listener that answers or objects, and someone who only listens. */
 async function text(way: Way, rtt: number) {
   const table = await openTable(way, rtt);
@@ -56,7 +63,7 @@ async function text(way: Way, rtt: number) {
     speaker.member.say(`${i} `);
     speaker.member.finish();
     const asked = now();
-    await answer;
+    await answerTo(answer);
     gaps.push(now() - asked);
     heard = {};
   }
@@ -140,7 +147,7 @@ async function sound(way: Exclude<Way, "finished">, rtt: number) {
     const answer = new Promise<void>((resolve) => { answered = resolve; });
     let last = 0;
     await play(15, () => { last = now(); });
-    await answer;
+    await answerTo(answer);
     gaps.push(now() - last);
   }
 

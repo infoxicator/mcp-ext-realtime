@@ -31,6 +31,7 @@ limit its scope to audio and video, which [went too far](../proposals/realtime/d
 | [10. Unfamiliar terminal](#10-an-unfamiliar-terminal) | With an equally exact agreement, tools with Events performed the same as realtime. Without an agreement, no design works with an unfamiliar server. | A terminal profile is useful. That it needs realtime is **not** shown. | High for the numbers. Medium for what they suggest. |
 | [11. Sharing a terminal](#11-a-person-and-an-agent-in-one-terminal) | Only control that a person takes and hands back protected all their work and still let the agent act. | Control should be part of an agreement for terminals. | Medium. Both were scripts. |
 | [12. Agents that talk](#12-agents-that-talk-to-each-other) | Tools with Events did all that realtime did, 5 to 9 ms slower at an 80 ms round trip. Realtime was steadier and used less traffic. An agent that stays in the conversation matters far more than either. | Agents need an agreement and hosts that keep them live. That they need realtime is **not** shown. | High for the numbers. Low for real models: almost all were scripts or stand-ins. |
+| [12b. An agent that is about to act](#12b-an-agent-that-is-about-to-act) | A server that checks at the last moment prevented every wrong action if it had heard an objection, over both connections. An agent that only cancels its own call did not. Agents that a message wakes objected 15 s too late. | Hearing early helps only if the server uses it. That needs an agreement, and works without realtime. | High that the checks work. Scripts only. |
 
 **Results that count most against realtime:** existing features matched it for state, alerts and pictures. A tool with short
 chunks gives text while the user speaks. And three designs with no new MCP method let a host open live audio and
@@ -632,6 +633,54 @@ independent review found this. With real keys, agents would have waited for each
 **What would change this:** real voice models that use the difference in the slowest cases, or many agents at once, where hundreds of tool calls a second become a cost. Then realtime would have a stronger case. If hosts
 begin to keep agents live with Events, the case is weaker.
 
+## 12b. An agent that is about to act
+
+An agent says that it installs version A, and calls an ordinary tool. The action waits 1.5 s for objections. Someone knows that A is wrong. Does it happen anyway? Run it with `pnpm evidence:agents-actions`, in about a minute, with no
+keys. **Everyone is a script that reacts at once, and the action changes one word in memory.** Round trip 80 ms.
+
+**When someone objects 300 ms after the agent began,** with the check that the [profile](../proposals/realtime/profiles/conversation.md#acting-while-others-talk) asks for (median, and lowest to highest):
+
+| How words travel | Objection | Wrong action happened | It was stopped after | The agent was silent after | The right action was done after |
+| --- | --- | --- | --- | --- | --- |
+| Finished messages | 12 words | 0 of 8 | 765 ms | it had finished | 2.4 s |
+| Finished messages | 40 words | **8 of 8** | – | it had finished | 4.2 s |
+| Tools and Events, live | either | 0 of 16 | 46 ms (44–249) | 93 ms (87–730) | 2.3 and 4.1 s |
+| Realtime | either | 0 of 16 | 44 ms (41–314) | 87 ms (82–1113) | 2.4 and 4.2 s |
+
+Times count from the first word of the objection, and include the words themselves and the new wait. **Stopping the action and stopping the voice are two things.** The server ended the action when the first word arrived. The voice
+stopped half a round trip later.
+
+**What has to check?** In each case the agent's host also cancels its call as soon as it hears the objection. How often the wrong action happened:
+
+| Case | Connection | The server checks nothing | Only the control number | The number, and that nobody spoke |
+| --- | --- | --- | --- | --- |
+| The objection reaches the server just before the action | Tools and Events | 9 of 11 | 9 of 11 | **0 of 11** |
+| | Realtime | 10 of 10 | 9 of 9 | **0 of 10** |
+| A person takes control and hands it back while the request is on its way | either | 20 of 20 | **0 of 20** | **0 of 20** |
+| After an outage, the host sends the request again. A person stepped in meanwhile | either | 8 of 8 | **0 of 8** | **0 of 8** |
+
+In that outage the agent also spoke. Its old words and sound did not reach anyone as new, in 24 of 24 runs.
+
+**A slow start is a separate matter.** With finished messages and a simulated start of 15 s, the objection came long after the action. The wrong version was installed after 1.7 s and replaced after 34 s, of which 30 s were two starts. With
+[the demo's own agents](../examples/roundtable-server/README.md#without-an-app), the same story had its first reply after 0.3 s live and 19.5 s woken. The wrong version was stopped after 0.3 s live, and ran for 33 s woken.
+
+**What it suggests**
+
+- **For an agreement:** an agent that hears early and cancels is not safe by itself. The server has to check at the moment it acts, and has to know what the agent knew. Nothing in MCP says how to pass that on.
+- **Against realtime:** all checks work the same with tools and Events. The action is a tool call in both.
+- **For realtime:** an objection sent 25 ms before the last moment arrived in time in 10 of 12 runs, and with tools in 1 of 12, because an idle host often has to open a new connection. An agent that stays silent used 32 bytes a minute, against 479.
+- **Against realtime, smaller:** its open connection does not carry the tool call. After a correction, the right action was often 150 ms later than with tools and Events, whose connections were still warm.
+- **The check has a price.** Any words end the attempt. "Good idea, I think" delayed a right action by 0.6 to 0.8 s, and an objection that was taken back by 0.8 to 1.0 s. An agent that never stops talking could block the others.
+
+**What it does not show**
+
+- **Whether a model would notice the mistake,** or decide well the second time. The text model adapter can act, and was tested only against a stand-in. The voice adapters have no tools on purpose.
+- **A quiet machine.** Other work was running, which explains the slowest times. In a run just before this one, one of 8 wrong actions happened with tools and Events and 40 words. We did not record whether its objection had reached the
+  server. It did not come back in 128 more runs, in which objections took up to 1.1 s to arrive. The wait must be longer than the slowest objection.
+- An objection after the action. Nothing here can take it back. Some actions need an undo, or a person's approval first.
+- **Safety against a host that lies** about what its model knew.
+- How long to wait. 1.5 s is our choice. Agents that need 15 s to start need minutes, or an approval that MCP hosts already offer.
+
 ---
 
 ## What the first round contradicted in the proposal
@@ -693,6 +742,7 @@ pnpm evidence:discovery             # can a host use a server it has never seen?
 pnpm evidence:terminal              # four ways to offer a terminal, about 90 seconds; needs python3 and Bash
 pnpm evidence:terminal-control      # a person and an agent in one terminal, about a minute
 pnpm evidence:agents                # agents that talk to each other, about two minutes
+pnpm evidence:agents-actions        # an agent that is about to do the wrong thing, about a minute
 pnpm evidence:agents-aloud          # the demo's agents, asked by voice, about two minutes. Needs macOS 26
 pnpm evidence:network               # poor networks, about an hour; needs Docker, and changes nothing on your machine
 pnpm evidence:network listening --condition "3% loss" --runs 1 --save-as try   # one part, in under a minute

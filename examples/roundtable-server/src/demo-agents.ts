@@ -7,6 +7,8 @@ import { DEMO_AGENTS, type DemoSetup } from "./room-protocol.js";
 const MODELS = [
   { model: "openai", key: "OPENAI_API_KEY" }, { model: "grok", key: "XAI_API_KEY" }, { model: "muse", key: "MODEL_API_KEY" },
 ];
+/** Only the agent that knows about deploys may change the simulated service. The voice models have no tools. */
+const MAY_INSTALL = "Deploys";
 export const voiceModelsReady = () => MODELS.every(({ key }) => Boolean(process.env[key]));
 
 /** Any model with an OpenAI-compatible chat API, on this computer or elsewhere. Its key, if any, is in TEXT_MODEL_KEY. */
@@ -42,6 +44,7 @@ export function startDemoAgents(options: {
     const args = [
       "--url", url, "--join-tool", "join_roundtable", "--join-args", JSON.stringify({ invitation: invite(name) }),
       "--over", way === "realtime" ? "realtime" : "events", ...(way === "wake" ? ["--wake-ms", String(wakeMs)] : []),
+      ...(name === MAY_INSTALL && brains !== "voice-models" ? ["--allow", "install_payment_version"] : []),
       ...(brains === "scripts" ? ["--script", agentFile(`${file}.json`), ...(medium === "sound" ? ["--sound"] : [])]
         : ["--instructions", agentFile(`${file}.md`), "--name", name, ...(brains === "voice-models"
           ? ["--voice-model", MODELS[i]!.model]

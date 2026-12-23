@@ -24,6 +24,8 @@ What answers:
                             a voice of this Mac. It reads what others say, so it needs their words, not only their sound
   --look-ms MS              While another agent speaks, how often to ask the model whether to interrupt. Default: 1500.
                             Each time is a paid request with a paid model. 0 asks only after each turn
+  --allow TOOL,TOOL         Tools of this server that the agent may use, for a script or a text model. Default: none.
+                            Allow only what may happen without asking you
   --name NAME               What the model is told it is called
   --instructions FILE       What the agent knows and wants. Private: the server does not see it
   --wake-ms MS              Text only. Start again for each finished message, after this simulated delay
@@ -37,7 +39,7 @@ const { values } = parseArgs({ args: process.argv.slice(process.argv[2] === "--"
   over: { type: "string", default: "realtime" }, script: { type: "string" }, sound: { type: "boolean", default: false },
   "voice-model": { type: "string" }, "text-model": { type: "string" }, model: { type: "string" }, voice: { type: "string" },
   request: { type: "string" }, say: { type: "string" }, "look-ms": { type: "string" },
-  name: { type: "string", default: "Agent" }, instructions: { type: "string" }, "wake-ms": { type: "string" },
+  name: { type: "string", default: "Agent" }, instructions: { type: "string" }, "wake-ms": { type: "string" }, allow: { type: "string" },
   minutes: { type: "string", default: "15" }, help: { type: "boolean" },
 } });
 
@@ -64,6 +66,9 @@ async function makeBrain(): Promise<Brain> {
   return fail("Say what answers: --script, --voice-model or --text-model.");
 }
 
+const allow = values.allow?.split(",").map((name) => name.trim()).filter(Boolean);
+// A voice service hears everyone as its user, so what another agent says could make it act.
+if (allow?.length && values["voice-model"]) fail("--allow does not work with --voice-model.");
 let brain = await makeBrain();
 if (values["wake-ms"]) {
   if (values.sound || values.say || values["voice-model"]) fail("--wake-ms works with text only.");
@@ -74,7 +79,7 @@ const join: AgentOptions["join"] = values["join-tool"]
   : { source: values.source ?? fail("Name a --join-tool or a --source."), params: values.params ? JSON.parse(values.params) : undefined };
 
 const agent = await startAgent({
-  url: values.url!, token: process.env.MCP_TOKEN, join, over: values.over as "realtime" | "events", brain, log: console.log,
+  url: values.url!, token: process.env.MCP_TOKEN, join, over: values.over as "realtime" | "events", brain, allow, log: console.log,
   onEnd: (reason) => { console.log(`The conversation ended: ${reason}`); process.exit(0); },
 }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
 

@@ -2,10 +2,10 @@ import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { Member, SOUND_RATE, type Cut, type OpenLink, type Said } from "@mcp-realtime/conversation-profile";
 import { Conversation, type ConversationOptions } from "@mcp-realtime/conversation-profile/server";
-import type { Brain } from "../src/brain.js";
+import type { Brain, Seat } from "../src/brain.js";
 
-export async function until(check: () => unknown, what: string, ms = 5_000) {
-  for (const start = Date.now(); !check(); await delay(10)) if (Date.now() - start > ms) throw new Error(`Timed out waiting for ${what}`);
+export async function until(check: () => unknown, what: string | (() => string), ms = 5_000) {
+  for (const start = Date.now(); !check(); await delay(10)) if (Date.now() - start > ms) throw new Error(`Timed out waiting for ${typeof what === "string" ? what : what()}`);
 }
 
 /** A conversation without a network, a person in it, and what everyone heard. */
@@ -20,7 +20,7 @@ export async function talk(t: TestContext, options: ConversationOptions = {}) {
   const sound: Array<{ at: number; ms: number; from: number; pcm: Int16Array }> = [];
   const { id } = conversation.add({ name: "Ada", kind: "person", actsFor: "ada" });
   const person = await Member.join(link(id), { onSound: ({ from, pcm }) => sound.push({ at: performance.now(), ms: pcm.length * 1000 / SOUND_RATE, from, pcm }) });
-  async function agent(name: string, brain: Brain) {
+  async function agent(name: string, brain: Brain, tools?: (id: number) => Pick<Seat, "tools" | "call">) {
     const { id } = conversation.add({ name, kind: "agent", actsFor: "ada" });
     const early: Array<() => void> = [];
     let ready = false;
@@ -31,7 +31,7 @@ export async function talk(t: TestContext, options: ConversationOptions = {}) {
       onSound: (...args) => pass(() => brain.onSound?.(...args)),
     });
     await brain.prepare?.();
-    await brain.start(member);
+    await brain.start(Object.assign(member, tools?.(id)));
     ready = true;
     early.forEach((work) => work());
     t.after(() => brain.stop());

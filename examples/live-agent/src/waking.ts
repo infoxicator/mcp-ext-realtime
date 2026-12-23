@@ -11,8 +11,11 @@ export class WakingBrain implements Brain {
   private readonly partial = new Map<string, string>();
   private inbox: Array<{ said: Said; who?: Participant }> = [];
   private timer?: ReturnType<typeof setTimeout>;
+  private sent?: number;
   private draft = "";
-  private outbox: string[] = [];
+  private outbox: Array<{ text: string; control?: number }> = [];
+  /** From when the agent decided what it is about to send. */
+  private control?: number;
 
   constructor(private readonly brain: Brain, private readonly wakeMs: number) {
     this.label = `${brain.label}, woken by each message (${wakeMs / 1000} s simulated)`;
@@ -23,9 +26,10 @@ export class WakingBrain implements Brain {
     this.seat = seat;
     const self = this;
     await this.brain.start({
-      say(delta) { self.draft += delta; }, sound() {},
-      finish() { self.outbox.push(self.draft); self.draft = ""; self.send(); },
-      get speaking() { return self.draft !== ""; }, mayStart: true, get state() { return seat.state; }, who: (id) => seat.who(id),
+      say(delta) { if (!self.draft) self.control = seat.basis.control; self.draft += delta; }, sound() {},
+      finish() { self.outbox.push({ text: self.draft, control: self.control }); self.draft = ""; self.send(); },
+      get speaking() { return self.draft !== ""; }, mayStart: true, get state() { return seat.state; }, get basis() { return seat.basis; }, who: (id) => seat.who(id),
+      tools: seat.tools, call: seat.call,
     });
   }
 
@@ -39,7 +43,10 @@ export class WakingBrain implements Brain {
     const key = `${from}/${turn}`;
     this.deliver(key, { type: "conversation/said", seq, from, turn, at: 0, delta: (this.partial.get(key) ?? "").slice(0, at), done: true }, who);
   }
-  onStopped(_cut: Cut, unsent: string) { if (unsent) this.outbox.unshift(unsent); }
+  onStopped({ reason }: Cut, unsent: string) {
+    // What a person said meanwhile will wake it again. The old answer is about something else.
+    if (unsent && reason !== "outdated") this.outbox.unshift({ text: unsent, control: this.sent });
+  }
   onState() { this.send(); }
 
   private deliver(key: string, said: Said, who?: Participant) {
@@ -52,9 +59,10 @@ export class WakingBrain implements Brain {
   }
   private send() {
     if (this.seat.speaking || !this.seat.mayStart) return;
-    const text = this.outbox.shift();
-    if (!text) return;
-    this.seat.say(text);
+    const next = this.outbox.shift();
+    if (!next) return;
+    this.sent = next.control;
+    this.seat.say(next.text, { control: next.control });
     this.seat.finish();
   }
   stop() { clearTimeout(this.timer); this.brain.stop(); }

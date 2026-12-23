@@ -1,6 +1,6 @@
 import {
   SOUND_RATE, cleanName, decodeSound, encodeSound,
-  type Cut, type Participant, type ParticipantMessage, type Rules, type Said, type ServerMessage, type TurnRef,
+  type Basis, type Control, type Cut, type Participant, type ParticipantMessage, type Rules, type Said, type ServerMessage, type TurnRef,
 } from "./protocol.js";
 
 /** Where a participant's messages go. */
@@ -36,6 +36,25 @@ export interface ConversationOptions {
   onWasted?: (from: number, wasted: { chars: number; ms: number }) => void;
 }
 
+/** Why an action did not happen. */
+export type Refusal =
+  | "outdated" | "person" | "paused" | "speaking" | "tried" | "unheard" | "busy" | "replaced" | "withdrawn" | "left";
+export const REFUSALS: Record<Refusal, string> = {
+  outdated: "A person stepped in after you decided this, so it no longer counts",
+  person: "A person has control, and has not handed it back",
+  paused: "The agents are stopped until a person lets them go on",
+  speaking: "Someone is speaking. Hear them first",
+  tried: "Someone wanted to say something while others spoke. Hear them first",
+  unheard: "Someone said more after you decided this. Read it, and decide again",
+  busy: "Another agent is about to act",
+  replaced: "You started another action instead",
+  withdrawn: "You took it back",
+  left: "Your connection to the conversation was lost",
+};
+export type Attempt<T> = { done: true; result: T } | { done: false; reason: Refusal };
+
+interface Pending { by: number; basis: Basis; settle: (reason: Refusal) => void }
+
 interface Member extends Participant {
   outlet?: Outlet;
   since: number;
@@ -57,6 +76,10 @@ export class Conversation {
   private nextId = 1;
   private agentTurns = 0;
   private stateDue = false;
+  private pending?: Pending;
+  /** The number of the last message of each participant. */
+  private readonly lastFrom = new Map<number, number>();
+  control: Control = { number: 1, by: "agents" };
   rules: Rules;
   paused?: "person" | "limit";
 
@@ -94,6 +117,7 @@ export class Conversation {
     if (member.open) this.cut(member, "left");
     clearTimeout(member.timer);
     this.members.delete(id);
+    this.gone(id);
     this.changed();
   }
 
@@ -113,20 +137,29 @@ export class Conversation {
           if (this.members.get(id) === member) this.catchUp(member, outlet, message.since);
         } else if (!current()) return;
         else if (message.type === "conversation/say") this.say(member, message);
-        else if (member.kind === "person") this.pause(message.paused);
+        else if (member.kind !== "person") return;
+        else if (message.type === "conversation/control") this.take(message.by);
+        else this.pause(message.paused);
       },
       sound: (frame) => { if (current()) this.sound(member, frame); },
       lost: () => {
         if (!current()) return;
         member.outlet = undefined;
+        this.gone(id);
         if (member.open) this.endIfQuiet(member, this.options.graceMs, "left");
       },
-      away: () => { if (current() && member.open) this.endIfQuiet(member, this.options.graceMs, "left"); },
+      away: () => {
+        if (!current()) return;
+        this.gone(id);
+        if (member.open) this.endIfQuiet(member, this.options.graceMs, "left");
+      },
     };
   }
 
   /** Agents stop now and start no more turns. */
   pause(paused: boolean): void {
+    // To let agents go on who never stopped changes nothing for them, so what they are about to say still counts.
+    const steps = paused || this.paused !== undefined || this.control.by === "person";
     if (paused) {
       this.paused = "person";
       for (const member of this.members.values()) if (member.open && member.kind === "agent") this.cut(member, "paused");
@@ -134,8 +167,68 @@ export class Conversation {
       this.paused = undefined;
       this.agentTurns = 0;
     }
-    this.changed();
+    if (steps) this.stepIn(paused ? "person" : "agents");
+    else this.tell();
   }
+
+  /** A person takes control of what agents can act on, or hands it back. */
+  take(by: Control["by"]): void { if (this.control.by !== by) this.stepIn(by); }
+
+  /** A person did something that ends what agents had decided before. They learn the new number before anything else. */
+  private stepIn(by = this.control.by) {
+    this.control = { number: this.control.number + 1, by };
+    this.pending?.settle(by === "person" ? "person" : "outdated");
+    this.tell();
+  }
+
+  // ---- Actions --------------------------------------------------------------------------------------------------------
+
+  /** Why this participant may not act now on what it knew then. */
+  private refusal(id: number, basis: Basis): Refusal | undefined {
+    const member = this.members.get(id);
+    if (!member?.outlet) return "left";
+    if (this.control.by === "person") return "person";
+    if (this.paused) return "paused";
+    if (basis.control !== this.control.number) return "outdated";
+    if (this.speaking.some(({ from }) => from !== id)) return "speaking";
+    const heard = Math.max(basis.heard, member.since);
+    return [...this.lastFrom].some(([from, seq]) => from !== id && seq > heard) ? "unheard" : undefined;
+  }
+
+  /**
+   * An action of an agent that can still be stopped for `waitMs`. It happens only if nobody said or tried to say anything and no person
+   * stepped in since the agent decided. This is checked when it is asked for, and again at the moment `commit` runs, so it
+   * does not matter how late the request or an objection arrives. A person needs no wait, and takes control by acting.
+   */
+  attempt<T>(id: number, basis: Basis, { waitMs = 0, signal, commit }: { waitMs?: number; signal?: AbortSignal; commit: () => T }): Promise<Attempt<T>> {
+    if (this.members.get(id)?.kind === "person") {
+      this.take("person");
+      return Promise.resolve({ done: true, result: commit() });
+    }
+    const reason = signal?.aborted ? "withdrawn" : this.refusal(id, basis) ?? (this.pending && this.pending.by !== id ? "busy" : undefined);
+    if (reason) return Promise.resolve({ done: false, reason });
+    this.pending?.settle("replaced");
+    return new Promise((resolve, reject) => {
+      const end = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", withdraw);
+        this.pending = undefined;
+      };
+      const settle = (reason: Refusal) => { end(); resolve({ done: false, reason }); };
+      const withdraw = () => settle("withdrawn");
+      signal?.addEventListener("abort", withdraw, { once: true });
+      const timer = setTimeout(() => {
+        const late = this.refusal(id, basis);
+        if (late) return settle(late);
+        end();
+        try { resolve({ done: true, result: commit() }); } catch (error) { reject(error as Error); }
+      }, waitMs);
+      this.pending = { by: id, basis, settle };
+    });
+  }
+
+  /** Nobody can tell an agent that is gone to stop. */
+  private gone(id: number) { if (this.pending?.by === id) this.pending.settle("left"); }
 
   setRules(rules: Partial<Rules>): void {
     this.rules = { ...this.rules, ...rules };
@@ -154,7 +247,7 @@ export class Conversation {
   private stateFor(member: Member, missed = false): ServerMessage {
     return {
       type: "conversation/state", you: member.id, participants: this.participants, speaking: this.speaking,
-      ...(this.paused && { paused: this.paused }), agentTurnsLeft: this.agentTurnsLeft, rules: this.rules,
+      ...(this.paused && { paused: this.paused }), agentTurnsLeft: this.agentTurnsLeft, control: this.control, rules: this.rules,
       heard: { turn: member.turn, at: member.at, open: member.open }, ...(missed && { missed: true as const }),
     };
   }
@@ -163,22 +256,26 @@ export class Conversation {
   private changed() {
     if (this.stateDue) return;
     this.stateDue = true;
-    queueMicrotask(() => {
-      this.stateDue = false;
-      for (const member of this.members.values()) member.outlet?.send(this.stateFor(member));
-      this.options.onChange?.();
-    });
+    queueMicrotask(() => { if (this.stateDue) this.tell(); });
+  }
+  private tell() {
+    this.stateDue = false;
+    for (const member of this.members.values()) member.outlet?.send(this.stateFor(member));
+    this.options.onChange?.();
   }
 
   private publish(message: Omit<Said, "seq"> | Omit<Cut, "seq">) {
     const numbered = { ...message, seq: ++this.seq } as Said | Cut;
     this.log.push(numbered);
+    this.lastFrom.set(message.from, this.seq);
     if (this.log.length > this.options.keep) this.log.splice(0, Math.ceil(this.options.keep / 10));
     for (const member of this.members.values()) {
       // A speaker knows what it said, but must hear that it was stopped.
       if (member.id !== message.from || message.type === "conversation/cut") member.outlet?.send(numbered);
     }
     this.options.onMessage?.(numbered);
+    // Whatever it was, the agent that is about to act has not taken it into account.
+    if (this.pending && this.pending.by !== message.from) this.pending.settle("unheard");
   }
 
   private say(member: Member, message: Extract<ParticipantMessage, { type: "conversation/say" }>) {
@@ -191,16 +288,19 @@ export class Conversation {
     }
     if (turn > member.turn) {
       if (member.open) this.cut(member, "error");
-      const refused = at > 0 ? "error" : this.refuse(member, message.interrupt);
+      const refused = at > 0 ? "error" : this.refuse(member, message);
       Object.assign(member, { turn, at: 0, samples: 0, open: !refused });
       if (refused) {
         member.outlet?.send({ type: "conversation/cut", from: member.id, turn, at: 0, soundMs: 0, reason: refused });
+        // It may have been an objection. Its words have to wait for their turn, and so does the action.
+        if (refused === "busy" && this.pending?.by !== member.id) this.pending?.settle("tried");
         this.options.onWasted?.(member.id, { chars: message.delta.length, ms: 0 });
         return;
       }
       if (member.kind === "person") {
         this.agentTurns = 0;
         if (this.paused === "limit") this.paused = undefined;
+        this.stepIn();
       } else this.agentTurns += 1;
       this.changed();
     }
@@ -218,10 +318,12 @@ export class Conversation {
   }
 
   /** Why this participant may not start now. Stops others if it may interrupt them. */
-  private refuse(member: Member, interrupt?: true | TurnRef): Cut["reason"] | undefined {
+  private refuse(member: Member, { interrupt, control }: { interrupt?: true | TurnRef; control?: number }): Cut["reason"] | undefined {
     const person = member.kind === "person";
     if (this.paused && !person) return this.paused === "limit" ? "limit" : "paused";
     const others = [...this.members.values()].filter((other) => other.open && other.id !== member.id);
+    // It was decided before a person last stepped in, and waited somewhere since.
+    if (!person && control !== this.control.number) return others.some(({ kind }) => kind === "person") ? "busy" : "outdated";
     const meant = (other: Member) => typeof interrupt === "object" && interrupt.from === other.id && interrupt.turn === other.turn;
     if (interrupt && others.every((other) => person || (other.kind === "agent" && this.rules.interruptions === "anyone" && meant(other)))) {
       for (const other of others) this.cut(other, "interrupted", member.id);

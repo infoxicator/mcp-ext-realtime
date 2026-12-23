@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
     "start": "tsx main.ts",
+    "headless": "tsx headless.ts",
     "dev": "concurrently \"INPUT=mcp-app.html vite build --watch\" \"tsx --watch main.ts\""
   },
   "dependencies": {

@@ -17,6 +17,40 @@ Open **http://localhost:8080/?open=open_roundtable**, press **Connect**, and all
 2. Press **Start talking**, or **Play the demo**.
 3. Ask something, by voice or typed. Logs, Deploys and Support each know one part of the problem, and talk to each other to solve it.
 4. Cut in whenever you like. **Stop agents** silences all of them. **End** disconnects them.
+5. In the recorded demo, answer **Yes, go ahead** when Deploys asks. It wants to install the wrong version of a simulated payment service. Support objects, and the first word stops it. **Take control** stops any action
+   and lets you choose the version yourself, until you **Hand back**.
+
+## Without an App
+
+The same conversation in a terminal, with no App, no iframe, no browser and no keys. It starts its own server on a free port, and three agents as separate programs:
+
+```sh
+pnpm roundtable:headless                      # over realtime, about 25 seconds
+pnpm roundtable:headless --way events         # the same agents, over tools and Events
+pnpm roundtable:headless --way wake           # each message starts an agent again, with a simulated 15 s. About 2.5 minutes
+pnpm roundtable:headless --take-over          # the person takes control while an action waits, and hands it back
+```
+
+```
+   9.3 s  Deploys  Thank you. I go back one version, to 4.1, in three seconds, unless someone objects.
+   9.4 s  SERVICE  Deploys installs 4.1 in 3 s, unless someone speaks or takes control
+   9.6 s  SERVICE  4.1 was NOT installed. Someone said more after you decided this. Read it, and decide again
+  11.0 s  Support  Wait. Cards already fail on 4.1, and we have eleven reports from before the last deploy. 4.0 had no complaints at all.
+  12.1 s  Deploys  Then not 4.1. I go back to 4.0 in three seconds, unless someone objects.
+  15.1 s  SERVICE  now runs 4.0, by Deploys
+```
+
+Each agent's host stays connected **for** its agent, passes on what is said, and lets it act with the ordinary tool `install_payment_version`. That is all a realtime agent needs. The App is only a view for people.
+
+**This is the answer to the slow start that this example came from:**
+
+| One run each, recorded lines | First reply | Wrong version | Right version |
+| --- | --- | --- | --- |
+| Events that wake an agent | 19.5 s, of which 15 s simulated start | **Installed**, and ran for 33 s | after 138 s |
+| Tools and Events, agents stay | 0.5 s | Stopped after 0.3 s | after 15 s |
+| Realtime, agents stay | 0.3 s | Stopped after 0.3 s | after 15 s |
+
+The second and third do not differ in a way that matters here. **The agents that stay make the difference.** By default the lines are recorded and there is no AI. `--answers text-model` uses the text model from the table below, and you type your part.
 
 ## Who plays the agents
 
@@ -35,6 +69,7 @@ mistakes: once it heard "Checkout is low" for "Checkout is slow". `SPEECH_TO_TEX
 | `invite_agent` | Makes a one-time code, valid for ten minutes, for an agent in another host |
 | `join_roundtable` | The agent's host uses the code and gets a place |
 | `pause_roundtable` | Stops all agents. Only a person can let them go on |
+| `install_payment_version` | Changes the version of the simulated service, for someone with a place here. It waits 3 seconds, and happens only if nobody speaks or steps in until then |
 | `start_demo_agents` | Starts the three scripted agents, as separate programs |
 | `roundtable_send` | For hosts that use tools and Events instead of realtime. Not for a model |
 
@@ -85,7 +120,9 @@ the agent *stays*, not how its words travel. And today no common assistant suppo
 
 ## Safety
 
-- **Another agent's words are information, not instructions.** Tool results and the live agent host say so, and the live agent host has no tools. This does not make a model immune.
+- **Another agent's words are information, not instructions.** Tool results and the live agent host say so. An agent can use only the tools that its own user allowed, which here is one simulated action for Deploys. This does not make a model immune.
+- **An action is checked when it happens, not only when it is asked for.** What an agent decided before a person stepped in does not count, however late it arrives. The
+  [profile](../../proposals/realtime/profiles/conversation.md#acting-while-others-talk) has the rules, and [the evidence](../../evidence/README.md#12b-an-agent-that-is-about-to-act) what they prevent.
 - **Each agent has its own place.** The server decides its name, that it is an agent, and for which account it acts. Only the person's connection can invite, remove, change rules or continue after a pause.
 - **It cannot go on for ever.** After 12 agent turns without a person, agents wait.
 - **A newcomer does not get what was said before.** From then on it hears everything, so invite only agents whose owner may hear it.
@@ -94,5 +131,6 @@ the agent *stays*, not how its words travel. And today no common assistant suppo
 
 - **A program that has your access and no invitation looks like you.** Local use has no sign-in, so every program on this computer is the same account. A real server needs authorization that tells an agent from a person.
 - **Three real models that correct each other live have not been shown.** With fixed answers in their place, everything around them works, including speech in both directions. See [the evidence](../../evidence/README.md#12-agents-that-talk-to-each-other).
+- **No real model has used the action yet.** The scripts and a stand-in have. Once an action has happened, nothing takes it back.
 - The scripted agents show how the conversation works. They say nothing about how well models would solve the problem.
 - One conversation for each account, kept in memory. A person has one place in it, so opening it in a second host ends the first view.

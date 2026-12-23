@@ -4,6 +4,8 @@ import { z } from "zod";
 export const CONVERSATION = "conversation";
 /** Where a tool result says how to take part with tools and Events, for the comparison with realtime. */
 export const CONVERSATION_BY_EVENTS = "mcp-realtime.example/conversation-by-events";
+/** Where a tool call says from which place in a conversation it comes, and what its sender knew. */
+export const CONVERSATION_PLACE = "mcp-realtime.example/conversation-place";
 
 /** Sound is 16-bit PCM, mono, little-endian, at the rate that current voice models take and return. */
 export const SOUND_RATE = 24_000;
@@ -40,12 +42,17 @@ export const SaySchema = z.object({
    * that reacts to the same mistake would stop the first one's correction. A person may use `true`, for everyone.
    */
   interrupt: z.union([z.literal(true), TurnRefSchema]).optional(),
+  /** On the first part, from an agent: the control number it knew when it decided to say this. An older one is refused. */
+  control: z.number().int().positive().optional(),
 });
 
 /** Only from a person. */
 export const PauseSchema = z.object({ type: z.literal("conversation/pause"), paused: z.boolean() });
 
-export const ParticipantMessageSchema = z.discriminatedUnion("type", [JoinSchema, SaySchema, PauseSchema]);
+/** Only from a person: take control of what agents can act on, or hand it back. Agents may go on talking. */
+export const TakeControlSchema = z.object({ type: z.literal("conversation/control"), by: z.enum(["person", "agents"]) });
+
+export const ParticipantMessageSchema = z.discriminatedUnion("type", [JoinSchema, SaySchema, PauseSchema, TakeControlSchema]);
 export type ParticipantMessage = z.infer<typeof ParticipantMessageSchema>;
 
 // ============================================================================
@@ -72,6 +79,21 @@ export const RulesSchema = z.object({
 });
 export type Rules = z.infer<typeof RulesSchema>;
 
+/**
+ * Who may act. The number goes up each time a person steps in: they speak, stop the agents, take control or hand it back.
+ * What an agent decided under an older number no longer counts. It is not a version of the content, which can stay the same.
+ */
+export const ControlSchema = z.object({ number: z.number().int().positive(), by: z.enum(["person", "agents"]) });
+export type Control = z.infer<typeof ControlSchema>;
+
+/** What an agent knew when it decided. Its host notes this when it asks the model, not when the model has answered. */
+export const BasisSchema = z.object({
+  control: z.number().int().positive(),
+  /** The last `seq` it had. */
+  heard: count,
+});
+export type Basis = z.infer<typeof BasisSchema>;
+
 export const StateSchema = z.object({
   type: z.literal("conversation/state"),
   you: z.number().int().positive(),
@@ -80,6 +102,8 @@ export const StateSchema = z.object({
   /** Agents may not start a turn. */
   paused: z.enum(["person", "limit"]).optional(),
   agentTurnsLeft: count,
+  /** A server from before this existed does not send it. */
+  control: ControlSchema.default({ number: 1, by: "agents" }),
   rules: RulesSchema,
   /** What the server has of your last turn, to continue it after a lost connection. */
   heard: z.object({ turn: count, at: count, open: z.boolean() }),
@@ -94,7 +118,7 @@ export const SaidSchema = z.object({
 });
 export type Said = z.infer<typeof SaidSchema>;
 
-export const CUT_REASONS = ["interrupted", "busy", "paused", "limit", "silent", "left", "error"] as const;
+export const CUT_REASONS = ["interrupted", "busy", "paused", "limit", "silent", "left", "outdated", "error"] as const;
 /**
  * The turn ended early, and the others got only its first `at` characters and `soundMs` of its sound.
  * Its speaker must stop at once, and make its model forget the rest.

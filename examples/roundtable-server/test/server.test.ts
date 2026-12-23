@@ -3,10 +3,11 @@ import { readFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { serve, textOf, until } from "@mcp-realtime/demo-state/testing";
-import { SOUND_RATE, encodeSound, type Cut, type Said, type ServerMessage } from "@mcp-realtime/conversation-profile";
+import { CONVERSATION_PLACE, SOUND_RATE, encodeSound, type Cut, type Said, type ServerMessage } from "@mcp-realtime/conversation-profile";
 import { connectSource, listSources } from "@mcp-realtime/ext-realtime/client";
 import { MediaStreamTrack, RTCPeerConnection, useOPUS} from "werift";
 import { startAgent } from "../../live-agent/src/agent.js";
+import type { Seat } from "../../live-agent/src/brain.js";
 import { ScriptedBrain } from "../../live-agent/src/scripted.js";
 import { speak } from "../../live-agent/src/speak.js";
 import { TextModelBrain } from "../../live-agent/src/text-model.js";
@@ -18,7 +19,7 @@ import { MacSpeechToText, type SpeechToText } from "../src/speech-to-text.js";
 
 async function start(t: TestContext, wakeMs = 300, more: RoundtableOptions = {}) {
   let url = "";
-  const { registry, createServer, close, roomOf } = createRoundtableServer({ url: () => url, token: () => "ada", wakeMs, ...more });
+  const { registry, createServer, close, roomOf } = createRoundtableServer({ url: () => url, token: () => "ada", wakeMs, actMs: 400, ...more });
   const served = await serve(t, { registry, createMcpServer: createServer });
   url = served.url;
   t.after(close);
@@ -98,6 +99,7 @@ for (const over of ["realtime", "events"] as const) {
       const agent = await startAgent({
         url, token: "ada", over, join: { tool: "join_roundtable", args: await invite(ada.host, name) },
         brain: new ScriptedBrain({ ...script, msPerWord: 15, thinkMs: 30 }, false),
+        ...(name === "Deploys" && { allow: ["install_payment_version"] }),
       });
       t.after(() => agent.stop());
     }
@@ -111,7 +113,14 @@ for (const over of ["realtime", "events"] as const) {
     assert.match(retreat!, /^Logs: Then I take back the restart/);
     assert.match(ready!, /^Deploys: The rollback is ready/);
     ada.say("Yes, go ahead.");
-    await until(() => ada.turns().at(-1)!.startsWith("Deploys: Thank you."), "the answer to the person");
+    await until(() => ada.turns().at(-1)!.startsWith("Deploys: Done."), () => `the right action, got ${ada.turns().slice(5).join("\n")}`);
+    const [thanks, objection, change] = ada.turns().slice(5);
+    assert.match(thanks!, /^Deploys: Thank you\. I go back one version, to 4\.1/);
+    assert.match(objection!, /^Support: Wait\. Cards already fail on 4\.1/);
+    assert.match(change!, /^Deploys: Then not 4\.1/);
+    // The first words of the objection stopped the wrong action, although nobody stopped the agent that wanted it.
+    assert.deepEqual(ada.view().service.actions, [{ by: "Deploys", version: "4.1", state: "stopped", reason: "unheard" }, { by: "Deploys", version: "4.0", state: "done" }]);
+    assert.equal(ada.view().service.version, "4.0");
     assert.match(await ada.host.read("roundtable://conversation"), /"Logs": ".*" \(stopped: interrupted\)/);
   });
 }
@@ -156,7 +165,7 @@ test("an invitation works once, and a place belongs to who took it", async (t) =
 
   // An agent cannot do what only the person may.
   live.send({ type: "roundtable:remove", id: 2 });
-  live.send({ type: "conversation/say", turn: 1, at: 0, delta: "Long", interrupt: true });
+  live.send({ type: "conversation/say", turn: 1, at: 0, delta: "Long", interrupt: true, control: 1 });
   await until(() => ada.messages().some((message) => message.type === "conversation/said"), "the words");
   assert.ok(!(await ada.host.call("pause_roundtable")).isError);
   await until(() => live.app.some((message) => (message as Cut).type === "conversation/cut" && (message as Cut).reason === "paused"), "the stop");
@@ -166,6 +175,43 @@ test("an invitation works once, and a place belongs to who took it", async (t) =
 
   ada.live.send({ type: "roundtable:remove", id: 2 });
   await until(() => live.connection.ended === "revoked", "the end of the connection");
+});
+
+test("only an agent with a place can act, and only while the person lets agents", async (t) => {
+  const { host, person, invite, url } = await start(t);
+  const ada = await person();
+  const install = (who: typeof ada.host, version: string, meta?: Record<string, unknown>) =>
+    who.client.callTool({ name: "install_payment_version", arguments: { version }, ...(meta && { _meta: { [CONVERSATION_PLACE]: meta } }) });
+  assert.match(textOf(await install(ada.host, "4.1")), /Join the roundtable first/);
+  let seat!: Seat;
+  const agent = await startAgent({
+    url, token: "ada", over: "events", join: { tool: "join_roundtable", args: await invite(ada.host, "Deploys") }, allow: ["install_payment_version"],
+    brain: { label: "test", start: async (given) => { seat = given; }, stop: () => {} },
+  });
+  t.after(() => agent.stop());
+  const call = (tool: string, basis = seat.basis) => seat.call!(tool, { version: "4.1" }, basis, new AbortController().signal);
+  assert.deepEqual(seat.tools!.map(({ name }) => name), ["install_payment_version"]);
+  assert.match((await call("pause_roundtable")).text, /may not use/, "Its host keeps it to the tools that its own user allowed");
+
+  // The person takes control in the middle, acts, and hands back.
+  const decided = seat.basis;
+  const acting = call("install_payment_version");
+  await until(() => ada.view().service.actions.at(-1)?.state === "waiting", "the action to wait");
+  ada.live.send({ type: "conversation/control", by: "person" });
+  assert.match((await acting).text, /^Not done, the payment service still runs 4\.2\. A person has control/);
+  ada.live.send({ type: "roundtable:install", version: "4.0" });
+  await until(() => ada.view().service.version === "4.0", "the person's own action");
+  ada.live.send({ type: "conversation/control", by: "agents" });
+  await until(() => seat.state.control.by === "agents" && seat.basis.control === decided.control + 2, "control to come back");
+  assert.match((await call("install_payment_version", decided)).text, /A person stepped in after you decided/);
+  assert.equal(ada.view().service.version, "4.0");
+  assert.equal((await call("install_payment_version")).ok, true);
+
+  // Someone else cannot use this place, even with its name.
+  const { seat: name } = (agent.place ?? {}) as { seat: string };
+  assert.ok(name);
+  assert.match(textOf(await install(await host("eve"), "4.0", { seat: name, control: 99, heard: 99 })), /Join the roundtable first/);
+  assert.match(await ada.host.read("roundtable://conversation"), /simulated payment service runs 4\.1\. Last action: Deploys chose 4\.1, done/);
 });
 
 test("a host without realtime reads the conversation", async (t) => {
@@ -189,7 +235,7 @@ test("a person's browser hears the agents and can stop them by voice", async (t)
   let heard = 0;
   const { speakAloud } = await withMicrophone(t, ada, roomOf, () => { heard += 1; });
 
-  live.send({ type: "conversation/say", turn: 1, at: 0, delta: "Hmm" });
+  live.send({ type: "conversation/say", turn: 1, at: 0, delta: "Hmm", control: 1 });
   let i = 0;
   const speaking = setInterval(() => live.connection.sendBinary(encodeSound({ from: 0, turn: 1, pcm: tone(i++) })), 20);
   t.after(() => clearInterval(speaking));

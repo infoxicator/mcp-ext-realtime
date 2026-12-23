@@ -1,4 +1,4 @@
-import type { Cut, Participant, Said, SoundFrame, TurnEnd } from "@mcp-realtime/conversation-profile";
+import type { Basis, Cut, Participant, Said, SoundFrame, TurnEnd } from "@mcp-realtime/conversation-profile";
 import type { Brain, Seat } from "./brain.js";
 
 /** Someone else's turn that is not over. */
@@ -45,7 +45,7 @@ export abstract class LiveBrain implements Brain {
   private readonly open = new Map<string, Turn>();
   /** Something was said since the last answer. */
   private news = false;
-  private thinking?: { about?: Turn; spoke: boolean; late?: ReturnType<typeof setTimeout> };
+  private thinking?: { about?: Turn; basis: Basis; spoke: boolean; late?: ReturnType<typeof setTimeout> };
   /** Who stopped this agent may finish. Otherwise two agents could stop each other for ever. */
   private yieldTo?: number;
   private settle?: ReturnType<typeof setTimeout>;
@@ -53,8 +53,11 @@ export abstract class LiveBrain implements Brain {
 
   constructor({ lookMs = LOOK_MS }: LiveOptions = {}) { this.lookMs = lookMs; }
 
-  /** Ask the model. `about` is a turn that goes on. Call `begin` with the first of an answer, and `thought` at the end. */
-  protected abstract think(about?: Turn): void;
+  /**
+   * Ask the model. `about` is a turn that goes on. `basis` is what the conversation is at now, for what the model does.
+   * Call `begin` with the first of an answer, and `thought` at the end.
+   */
+  protected abstract think(about: Turn | undefined, basis: Basis): void;
   /** Tell the model what was said. Call `heard` when it knows. */
   protected abstract learn(turn: Turn, end: TurnEnd): void;
   /** Nobody heard anything of the answer. Drop it. */
@@ -129,11 +132,13 @@ export abstract class LiveBrain implements Brain {
     clearTimeout(thinking.late);
     const { about } = thinking;
     if (about) about.answered = true;
-    this.seat.say(text, about ? { interrupt: { from: about.from, turn: about.turn } } : {});
+    // The number from when the model was asked. A person may have stepped in since.
+    this.seat.say(text, { control: thinking.basis.control, ...(about && { interrupt: { from: about.from, turn: about.turn } }) });
     return this.thinking === thinking;
   }
-  /** The answer is complete, or the model chose to stay silent. */
-  protected thought(): void {
+  /** The answer is complete, or the model chose to stay silent. `more` when it has something new to think about, such as a result. */
+  protected thought(more = false): void {
+    if (more) this.news = true;
     clearTimeout(this.thinking?.late);
     this.thinking = undefined;
     this.review();
@@ -175,9 +180,10 @@ export abstract class LiveBrain implements Brain {
     this.ask();
   }
   private ask(about?: Turn) {
-    const thinking: LiveBrain["thinking"] = this.thinking = { about, spoke: false };
+    const { basis } = this.seat;
+    const thinking: LiveBrain["thinking"] = this.thinking = { about, basis, spoke: false };
     if (about) thinking.late = setTimeout(() => { if (this.thinking === thinking) { this.drop(); this.review(); } }, LATE_MS);
-    this.think(about);
+    this.think(about, basis);
   }
   private worthALook(): Turn | undefined {
     // Agents may not interrupt a person, so there is nothing to decide while one speaks.

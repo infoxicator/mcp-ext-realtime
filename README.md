@@ -56,7 +56,7 @@ The extension is described in [proposals/realtime/proposal.md](proposals/realtim
 
 ### Agents that talk to each other
 
-The [agent roundtable](examples/roundtable-server/README.md) puts several agents from separate hosts in one live conversation with a person. It compares Events that wake an agent, tools with Events, and realtime.
+The [agent roundtable](examples/roundtable-server/README.md) puts several agents from separate hosts in one live conversation with a person. It compares Events that wake an agent, tools with Events, and realtime. `pnpm roundtable:headless` runs it in a terminal, with no App and no keys.
 It needs no keys. The [live agent](examples/live-agent/README.md) host brings your own agent.
 
 ### What a model gets from the data servers

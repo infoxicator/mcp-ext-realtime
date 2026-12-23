@@ -3,9 +3,9 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { EventsError, type EventsExtension } from "@modelcontextprotocol/server/ext/events";
 import { z } from "zod";
 import type { Conversation, Joined, Outlet } from "./conversation.js";
-import { CONVERSATION_BY_EVENTS, ItemSchema, ParticipantMessageSchema, type ByEvents, type Item, type ServerMessage } from "./protocol.js";
+import { BasisSchema, CONVERSATION_BY_EVENTS, CONVERSATION_PLACE, ItemSchema, ParticipantMessageSchema, type ByEvents, type Item, type ServerMessage } from "./protocol.js";
 
-export { Conversation, DEFAULT_RULES, type ConversationOptions, type Joined, type Outlet } from "./conversation.js";
+export { Conversation, DEFAULT_RULES, REFUSALS, type Attempt, type ConversationOptions, type Refusal, type Joined, type Outlet } from "./conversation.js";
 
 /**
  * Joins a participant over a realtime connection. Pass what the connection receives to the result.
@@ -32,6 +32,11 @@ export function joinOverRealtime(
     },
     binary: (bytes: Uint8Array) => joined.sound(bytes),
   };
+}
+
+/** From which place a tool call comes, and what its sender knew. The server still checks that the place is the caller's. */
+export function placeOf(meta: unknown) {
+  return z.object({ [CONVERSATION_PLACE]: BasisSchema.loose() }).safeParse(meta).data?.[CONVERSATION_PLACE];
 }
 
 const SOUND_GROUP_MS = 60;

@@ -6,7 +6,7 @@ import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
 import { Bot, Hand, Play, Send, ShieldCheck, Square, UserPlus, Volume2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { DEMO_AGENTS, type Brains, type DemoSetup, type RoomInput, type RoomView, type RunSummary, type Spoken, type Way } from "./room-protocol.js";
+import { DEMO_AGENTS, type Brains, type DemoSetup, type RoomInput, type RoomView, type RunSummary, type ServiceView, type Spoken, type Way } from "./room-protocol.js";
 import "./styles.css";
 
 /** The scripts answer this. */
@@ -47,10 +47,16 @@ const ANSWERS: Record<Brains, { label: (view?: RoomView) => string; hint: (view:
 };
 const REASONS: Record<Cut["reason"], string> = {
   interrupted: "stopped", busy: "too late", paused: "stopped by a person", limit: "stopped at the limit",
-  silent: "went silent", left: "left", error: "stopped after an error",
+  silent: "went silent", left: "left", outdated: "too late, you had stepped in", error: "stopped after an error",
 };
 
 interface Turn { key: string; from: number; text: string; cut?: Cut; done: boolean; sound: boolean }
+/** Why an agent did not get to act. */
+const NOT_DONE: Record<string, string> = {
+  unheard: "someone spoke first", speaking: "someone was speaking", tried: "someone wanted to speak", outdated: "you spoke first", person: "you have control", paused: "the agents are stopped",
+  busy: "another agent was first", replaced: "it chose something else", withdrawn: "it took that back", left: "it lost its connection",
+};
+const APPROVAL = "Yes, go ahead.";
 const colour = (id: number) => `c${id % 6}`;
 const seconds = (ms?: number) => ms === undefined ? "–" : ms < 1_000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 
@@ -156,11 +162,13 @@ function App() {
   const available = setup.brains === "scripts" || (setup.brains === "text-model" ? Boolean(view?.brains.textModel) : view?.brains.voiceModels);
   const joining = Boolean(running) && agents.length < DEMO_AGENTS.length;
   const speaker = state?.speaking.map(({ from }) => people[from]).find((who) => who?.kind === "agent");
+  const waitsForYou = scripted && !state?.speaking.length && last?.done && last.from !== you && /has to approve/.test(last.text);
   const youSpeak = you !== undefined && speaking.has(you);
   const started = Boolean(running) || agents.length > 0 || turns.length > 0;
   const now = joining ? "The agents are joining…"
     : youSpeak ? "Listening to you…"
       : speaker ? `${speaker.name} is speaking. Cut in whenever you like.`
+        : view?.service?.actions.at(-1)?.state === "waiting" ? "Object now, if you do not want this."
         : state?.paused ? ""
           : agents.length === 0 ? "The demo is over."
             : turns.length === 0 ? "They are listening. Ask them something."
@@ -216,8 +224,13 @@ function App() {
                 </li>
               ))}
             </ul>
+            {running && <small className="mode">{scripted ? "Recorded lines, no AI" : `Live answers: ${ANSWERS[running.brains].label(view)}`}<br />{WAYS[running.way].label}</small>}
             {running && <button onClick={() => send({ type: "roundtable:stop" })}><Square size={14} />End</button>}
           </div>
+          {view?.service && state && (
+            <Service service={view.service} yours={state.control.by === "person"} stopped={Boolean(state.paused)} disabled={!live}
+              onTake={(by) => sendApp({ type: "conversation/control", by })} onInstall={(version) => send({ type: "roundtable:install", version })} />
+          )}
           <p className="now" role="status">{now}</p>
           <div className="turns" aria-live="polite">
             {turns.map((turn) => (
@@ -231,6 +244,7 @@ function App() {
               </article>
             ))}
             {unanswered && question && <p className="empty">{scripted ? "The recorded demo has no answer to that. End it and pick a model to ask your own questions." : "Nobody answered. They may have nothing to add, so try another question."}</p>}
+            {waitsForYou && <div className="examples"><button onClick={() => say(APPROVAL)}>{APPROVAL}</button></div>}
             {running && !scripted && !joining && turns.length === 0 && (
               <div className="examples">
                 {EXAMPLES.map((example) => <button key={example} onClick={() => say(example)}>{example}</button>)}
@@ -295,6 +309,27 @@ function Choice<T extends string>({ label, value, options, disabled, onChange }:
         <button key={option} type="button" aria-pressed={option === value} onClick={() => onChange(option)}>{text}</button>
       ))}</div>
     </fieldset>
+  );
+}
+
+/** What the agents can act on. The person can take it from them at any moment, and hand it back. */
+function Service({ service, yours, stopped, disabled, onTake, onInstall }: {
+  service: ServiceView; yours: boolean; stopped: boolean; disabled: boolean; onTake: (by: "person" | "agents") => void; onInstall: (version: string) => void;
+}) {
+  const last = service.actions.at(-1);
+  return (
+    <div className={`service ${last?.state === "waiting" ? "waiting" : ""}`}>
+      <span><b>Payment service {service.version}</b> <small>simulated</small></span>
+      <span className="what" role="status">
+        {yours ? "You have control." : !last ? "Agents can change it." : last.state === "waiting"
+          ? `${last.by} installs ${last.version} in ${service.waitMs / 1000} s, unless someone speaks…`
+          : last.state === "done" ? `${last.by} installed ${last.version}.` : `${last.version} was not installed: ${NOT_DONE[last.reason ?? ""] ?? last.reason}.`}
+      </span>
+      {yours && !stopped && service.versions.filter((version) => version !== service.version).map((version) => (
+        <button key={version} disabled={disabled} onClick={() => onInstall(version)}>Install {version}</button>
+      ))}
+      {!stopped && <button disabled={disabled} onClick={() => onTake(yours ? "agents" : "person")}>{yours ? "Hand back" : "Take control"}</button>}
+    </div>
   );
 }
 

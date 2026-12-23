@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { act, done, opened } from "@mcp-realtime/demo-state";
 import { CONVERSATION } from "@mcp-realtime/conversation-profile";
-import { conversationByEvents, joinOverRealtime } from "@mcp-realtime/conversation-profile/server";
+import { conversationByEvents, joinOverRealtime, placeOf } from "@mcp-realtime/conversation-profile/server";
 import { RealtimeRegistry, type RealtimeServerConnection } from "@mcp-realtime/ext-realtime/server";
 import { withRealtimeReference } from "@mcp-realtime/ext-realtime/protocol";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
@@ -10,6 +10,7 @@ import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
 import { MediaStreamTrack } from "werift";
 import { z } from "zod";
 import { startDemoAgents, voiceModelsReady, type TextModel } from "./src/demo-agents.js";
+import { VERSIONS } from "./src/payments.js";
 import { Microphone, QUIET_MS, Speaker, SpokenTurns } from "./src/person-sound.js";
 import { Room } from "./src/room.js";
 import { RESOURCE_URI, SOURCE_ID, STATE_URI, type DemoSetup, type Spoken } from "./src/room-protocol.js";
@@ -31,6 +32,7 @@ const inputs = z.discriminatedUnion("type", [
   z.object({ type: z.literal("roundtable:stop") }),
   z.object({ type: z.literal("roundtable:remove"), id: z.number().int() }),
   z.object({ type: z.literal("roundtable:invite"), name: z.string() }),
+  z.object({ type: z.literal("roundtable:install"), version: z.enum(VERSIONS) }),
   z.object({ type: z.literal("roundtable:rules"), oneAtATime: z.boolean().optional(), interruptions: z.enum(["anyone", "people"]).optional() }),
 ]);
 
@@ -44,6 +46,8 @@ export interface RoundtableOptions {
    * Events woke agents in products that people use today: 15 to 25 seconds.
    */
   wakeMs?: number;
+  /** How long others can object before an agent's action happens. */
+  actMs?: number;
   /** Writes down what the person says aloud. */
   speechToText?: SpeechToText;
   /** Can answer for the demo's agents. */
@@ -51,7 +55,7 @@ export interface RoundtableOptions {
 }
 
 export function createRoundtableServer({
-  url = () => "", token = () => process.env.MCP_BEARER_TOKEN, wakeMs = 15_000, speechToText, textModel,
+  url = () => "", token = () => process.env.MCP_BEARER_TOKEN, wakeMs = 15_000, actMs = 3_000, speechToText, textModel,
 }: RoundtableOptions = {}) {
   const registry = new RealtimeRegistry();
   const events = new EventsExtension({
@@ -68,6 +72,7 @@ export function createRoundtableServer({
     let room = rooms.get(caller);
     if (!room) {
       const created: Room = room = new Room(caller, {
+        actMs,
         onChange: () => registry.stateChanged(SOURCE_ID),
         onView: () => person.get(created)?.sendApp(created.view(about())),
         onSeatEnd: (seat) => {
@@ -184,6 +189,7 @@ export function createRoundtableServer({
       else if (input.type === "roundtable:stop") room.stopDemo();
       else if (input.type === "roundtable:remove") room.remove(input.id);
       else if (input.type === "roundtable:invite") room.invite(input.name);
+      else if (input.type === "roundtable:install") void room.payments.install(room.person.id, input.version, { control: room.conversation.control.number, heard: 0 });
       else room.conversation.setRules({
         ...(input.oneAtATime !== undefined && { oneAtATime: input.oneAtATime }), ...(input.interruptions && { interruptions: input.interruptions }),
       });
@@ -277,6 +283,21 @@ export function createRoundtableServer({
       return done(answers === "scripts" ? "The agents are starting. They follow scripts, so say this to start them: Checkout is slow. Please find the cause together."
         : "The agents are starting. Ask them anything.");
     }));
+
+    server.registerTool("install_payment_version", {
+      title: "Install a version of the payment service (simulated)",
+      description: `Install ${VERSIONS.join(", ")} of a made-up payment service. Only for someone with a place in the roundtable. It happens after ${actMs / 1000} seconds, and only if `
+        + "nobody says anything and no person steps in until then. The result says whether it happened. Nothing outside this demo changes.",
+      inputSchema: z.object({ version: z.enum(VERSIONS) }),
+      annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }, async ({ version }, { http, mcpReq }) => {
+      // The host adds the place. The model does not see it, and what it says about itself does not count.
+      const place = placeOf(mcpReq._meta);
+      const found = place && findSeat(place.seat, callerOf(http?.authInfo));
+      if (!found) return { isError: true, content: [{ type: "text" as const, text: "Not done. Join the roundtable first. An App or a host acts for a person by taking control." }] };
+      const { text, ...outcome } = await found.room.payments.install(found.id, version, place, mcpReq.signal);
+      return { ...(!outcome.done && { isError: true }), content: [{ type: "text" as const, text }], structuredContent: outcome };
+    });
 
     byEvents.registerTool(server, (ctx: { http?: { authInfo?: AuthInfo } }) => callerOf(ctx.http?.authInfo));
 

@@ -1,83 +1,10 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { openHost, until } from "@mcp-realtime/demo-state/testing";
-import { listSources } from "@mcp-realtime/ext-realtime/client";
-import { RealtimeRegistry, startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
-import { EventsClientExtension } from "@modelcontextprotocol/client/ext/events";
-import { McpServer } from "@modelcontextprotocol/server";
-import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
-import type { AddressInfo } from "node:net";
-import WebSocket from "ws";
-import {
-  CONVERSATION, Member, attributed, byEventsReference, decodeSound, encodeSound, overEvents, overRealtime,
-  type Cut, type OpenLink, type SoundFrame,
-} from "../src/index.js";
-import { Conversation, conversationByEvents, joinOverRealtime, type ConversationOptions } from "../src/server.js";
-
-const ways = ["realtime", "tools and Events"] as const;
-type Way = typeof ways[number];
-
-/** A server with one conversation, and agents that join it over a real connection. */
-async function start(t: TestContext, way: Way, options: ConversationOptions = {}) {
-  const wasted: Array<{ chars: number; ms: number }> = [];
-  const conversation = new Conversation({ onWasted: (_from, amount) => wasted.push(amount), ...options });
-  const registry = new RealtimeRegistry();
-  const events = new EventsExtension({ emitBuffer: { maxEvents: 10_000, maxAgeMs: 600_000 } });
-  const seatOf = (seat: unknown) => conversation.has(Number(seat)) ? { conversation, id: Number(seat) } : undefined;
-  const byEvents = conversationByEvents({ events, name: "talk", seat: seatOf });
-  const joined = new Map<string, ReturnType<typeof joinOverRealtime>>();
-  const connections = new Set<{ end: (reason: "revoked") => Promise<void>; seat: number }>();
-  registry.registerSource({ id: "talk", title: "Talk", profiles: ["websocket"], interactions: [CONVERSATION], data: ["app"] }, {
-    authorize: ({ params }) => params.seat === undefined || seatOf(params.seat) !== undefined,
-    onConnect(connection) {
-      joined.set(connection.connectionId, joinOverRealtime(conversation, Number(connection.params.seat), connection));
-      connections.add({ end: (reason) => connection.end(reason), seat: Number(connection.params.seat) });
-    },
-    onApp: ({ connectionId }, payload) => void joined.get(connectionId)!.app(payload),
-    onBinary: ({ connectionId }, bytes) => joined.get(connectionId)!.binary(bytes),
-  });
-  const running = await startRealtimeMcpServer({
-    name: "test", port: 0, host: "127.0.0.1", registry,
-    createMcpServer() {
-      const server = new McpServer({ name: "test", version: "1" }, { extensions: [registry.createServerExtension(), events] });
-      byEvents.registerTool(server);
-      return server;
-    },
-  });
-  t.after(async () => { conversation.close(); await running.close(); });
-  const url = `http://127.0.0.1:${(running.httpServer.address() as AddressInfo).port}/mcp`;
-
-  async function join(name: string, kind: "agent" | "person" = "agent") {
-    const { id } = conversation.add({ name, kind, actsFor: "ada" });
-    const extension = new EventsClientExtension();
-    const { client } = await openHost(t, url, { extensions: [extension] });
-    const seat = String(id);
-    const open: OpenLink = way === "realtime"
-      ? overRealtime(client, (await listSources(client))[0]!, { seat }, WebSocket)
-      : overEvents(client, extension, byEventsReference({ _meta: byEvents.reference(seat) })!);
-    const heard = new Map<string, string>();
-    const cuts: Cut[] = [];
-    const stopped: Array<Cut & { unsent: string }> = [];
-    const sound: SoundFrame[] = [];
-    let end: string | undefined;
-    const member = await Member.join(open, {
-      onSaid: ({ from, turn, at, delta }) => {
-        const key = `${from}/${turn}`;
-        assert.equal(heard.get(key)?.length ?? 0, at, "Words arrive once and in order");
-        heard.set(key, (heard.get(key) ?? "") + delta);
-      },
-      onCut: (cut) => cuts.push(cut),
-      onStopped: (cut, unsent) => stopped.push({ ...cut, unsent }),
-      onSound: (frame) => sound.push(frame),
-      onEnd: (reason) => { end = reason; },
-    });
-    t.after(() => member.leave());
-    return { id, seat, member, heard, cuts, stopped, sound, ended: () => end };
-  }
-  const dropConnections = async () => { running.httpServer.closeAllConnections(); for (const socket of running.wss.clients) socket.terminate(); };
-  return { conversation, join, wasted, byEvents, connections, dropConnections };
-}
+import { until } from "@mcp-realtime/demo-state/testing";
+import { attributed, decodeSound, encodeSound } from "../src/index.js";
+import { Conversation } from "../src/server.js";
+import { start, ways } from "./harness.js";
 
 for (const way of ways) {
   test(`${way}: words arrive while they are said, and an interruption stops them`, async (t) => {

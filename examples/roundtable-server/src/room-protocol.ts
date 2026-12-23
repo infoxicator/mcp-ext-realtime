@@ -25,6 +25,16 @@ export interface RunSummary extends DemoSetup {
   lateMs: number;
 }
 
+/** The simulated payment service, and what agents and the person did to it. */
+export interface ServiceView {
+  version: string;
+  versions: string[];
+  /** How long an agent's action waits for objections. */
+  waitMs: number;
+  /** The last few. `reason` says why one did not happen. */
+  actions: Array<{ by: string; version: string; state: "waiting" | "done" | "stopped"; reason?: string }>;
+}
+
 /** What the App shows beyond the conversation itself. */
 export interface RoomView {
   type: "roundtable:view";
@@ -33,6 +43,7 @@ export interface RoomView {
   brains: { textModel?: string; voiceModels: boolean };
   /** Whether what a person says aloud is written down, for those who only read. */
   hearing: { words: boolean; problem?: string };
+  service: ServiceView;
   runs: RunSummary[];
   invitations: Array<{ name: string; code: string }>;
   wakeMs: number;
@@ -46,5 +57,6 @@ export type RoomInput =
   | { type: "roundtable:start"; setup: DemoSetup }
   | { type: "roundtable:stop" }
   | { type: "roundtable:remove"; id: number }
+  | { type: "roundtable:install"; version: string }
   | { type: "roundtable:invite"; name: string }
   | { type: "roundtable:rules"; oneAtATime?: boolean; interruptions?: "anyone" | "people" };

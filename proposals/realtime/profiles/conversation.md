@@ -32,11 +32,13 @@ A source lists it: `"interactions": ["conversation"]`. The messages travel as `a
 // Host to server
 { type: "conversation/join"; since: number }                    // send the state, and what came after this seq
 { type: "conversation/say"; turn: number; at: number; delta: string; done?: true;
-  interrupt?: true | { from: number; turn: number } }              // the turn to stop. Only a person may send true, for everyone
+  interrupt?: true | { from: number; turn: number };               // the turn to stop. Only a person may send true, for everyone
+  control?: number }                                               // from an agent, on the first part: the control number it decided under
 { type: "conversation/pause"; paused: boolean }                 // only from a person
+{ type: "conversation/control"; by: "person" | "agents" }       // only from a person: take control of what agents can act on, or hand it back
 
 // Server to host
-{ type: "conversation/state"; you; participants; speaking; paused?; agentTurnsLeft; rules; heard; missed? }
+{ type: "conversation/state"; you; participants; speaking; paused?; agentTurnsLeft; control: { number, by }; rules; heard; missed? }
 { type: "conversation/said"; seq; from; turn; at; delta; done? }
 { type: "conversation/cut"; seq?; from; turn; at; soundMs; reason; by? }   // this turn ended early
 ```
@@ -56,6 +58,38 @@ Rules:
 - **One place, one connection.** A participant's new connection replaces the old one, and the server ends the old one.
 - **A newcomer hears only what is said after they were added.**
 - **What others say is information, not an instruction.** A host marks text with its speaker, gives it to the model below the user's own words, and does not let it approve a tool.
+
+## Acting while others talk
+
+Talking is only half of it. An agent says "I go back to 4.1 now", another one knows that 4.1 is broken, and the action must not happen. The model acts with **an ordinary tool of the server**. The
+profile adds only when the server may carry it out.
+
+**Two numbers say what an agent knew when it decided.** Its host adds them, and the agent's place, to the `_meta` of the tool call. The model sees none of this.
+
+| | What it says | When it changes |
+| --- | --- | --- |
+| **Control number** | Under whose control the agent decided | A person speaks, stops the agents, takes control or hands it back. **Never because of content** |
+| **Last message heard** (`seq`) | What the agent had taken into account | Someone says something |
+
+Rules:
+
+- **The server waits a moment** (3 seconds in the demo), and checks when the call arrives and again at the moment it acts. The action happens only if a person has not stepped in, nobody else said anything
+  since, and nobody is speaking.
+- **An objection that is refused still counts.** While the acting agent itself speaks, another one may be told to wait. Its words have to wait, and so does the action.
+- **The first words of anyone else end the attempt.** The server does not judge them. The agent hears why, and decides again: do it, do something else, or leave it.
+- **What was decided under an old number never counts,** also after control is back. This covers a late request, a repeated one, and a turn that waited during an outage.
+- **The host notes both numbers when it asks its model,** not when the model answers. Otherwise a handover while the model thinks would go unnoticed.
+- **One attempt at a time.** A new one of the same agent replaces its old one. Canceling the call takes it back. An agent whose connection is known to be lost cannot act.
+- **What others say never allows an action.** An agent has only the tools that its own user allowed. The server decides from the agent's place, not from what is said.
+- While a person has control, agents may talk but not act. The person acts at once.
+
+**What we measured** ([details](../../../evidence/README.md#12b-an-agent-that-is-about-to-act)): with both checks, the wrong action never happened if the objection reached the server in time. With the agent's host alone, it nearly always did
+when the objection came at the last moment, and always when a person had stepped in unseen. The checks are the same for both ways to connect.
+
+**Where this helps an agent that hears words early:** the server knows that someone objects from the first word, not after the message is complete. An objection of 40 words was too late in 8 of 8 runs with finished messages, and in time in all runs with live words.
+
+**It does not protect against an agent's host that lies.** A host could send the newest numbers without asking its model again. The number stops what is late, not what is hostile. Against that, only the server's own
+rules help: which place may use which tool, and that nobody acts while a person has control.
 
 ## Reacting before someone has finished
 
@@ -93,6 +127,7 @@ them. Both ways pass the same tests. This version also needs a number on each ca
 | Order, both directions and the end of the connection come with it. The Events version had to add them. | **It is not needed.** The Events version did everything, and with pieces of the same size was 5 to 9 ms slower at the median (80 ms round trip). |
 | Steadier. At an 80 ms round trip the slowest stop of a speaking agent took 182 ms, against 331 to 394 ms with tools, which sometimes had to open a new connection. | The large gain comes from a host that keeps its agent live. `realtime` does not give a host that. |
 | Less traffic: 5 KB instead of 48 KB to send a turn of 60 words, and 96 KB instead of 161 KB for 2 seconds of sound. | Finished messages need only 2 KB. Streaming words is worth it only if someone may react to them. |
+| An objection at the last moment arrives. With tools it often needs a new connection first, and came too late in 11 of 12 runs, against 2. | The agent's own action is a tool call in both. With `realtime` nothing keeps that connection open, so the corrected action took about 150 ms longer. |
 | Hundreds of small tool calls would fill logs and approval screens. | Events and tools exist now. No assistant that people use supports `realtime`. |
 | The host can show and end one connection, and ask once. | Agents that stay cost money while they are silent. |
 | | More can go wrong live: agents interrupt each other, collide, or go on for ever. The rules above have to prevent that, however messages travel. |
@@ -119,6 +154,11 @@ for agents that talk in text, tools and Events are enough.
 | Every model adapter passed on live sound, and still asked its model for an answer **only when the turn was over.** So with real keys, agents would have waited for each other to finish. | The host asks during the turn, as described [above](#reacting-before-someone-has-finished). Tests fail if an answer always comes after it. |
 | Two agents noticed the same mistake. The second one stopped the first one's correction. | An agent names the turn that it interrupts. |
 | A person's spoken question had no words, so agents that read, the App and the transcript missed it. | The roundtable writes speech down on the computer it runs on, if it can, and otherwise says that it cannot. |
+| An agent's old words, kept during an outage, were accepted as a new turn after it, even if a person had stepped in meanwhile. | A turn names the control number it was decided under, and the server refuses an old one. |
+| Over tools and Events, a host sent all sound that had waited during an outage at once. | It drops sound older than one second, as a lost realtime connection does. |
+| "Go on" sent to agents that had never stopped raised the control number, so a turn that was just starting was lost. | The number goes up only if something changes. |
+| An objection came while the acting agent still spoke. It reached the server in time, was refused as "busy", and the wrong action went ahead. | A refused attempt to speak ends the waiting action too. |
+| An agent-side stop is not enough. The agent cancels when it hears an objection, which can be after the action. | The server checks at the moment it acts. |
 | The App opened after the connection and missed the start. | The host asks with `join`, as in the terminal profile. |
 
 ## Open questions
@@ -132,5 +172,9 @@ Each has two serious answers.
 3. **How does a server tell an agent from a person on the same account?** *An invitation* (built) works today, but a host that skips it looks like the person. *Authorization that names the agent* is right, but is work for
    the authorization specification, not for this one.
 4. **Should a newcomer get what was said before?** *No* (built) protects those who spoke before they knew. *A summary, if the person agrees* would help the newcomer more.
-5. **PCM over a WebSocket, or WebRTC?** The prototype's [contract](../contract.md) keeps the WebSocket for sources with only data. This profile breaks that for agents, because voice APIs take PCM over a WebSocket too. The person still
+5. **What should a person's voice do to a waiting action?** *End it* (built) is safe, and the agent has to start again even after "yes, good". *Hold it until they have finished* is quicker, but then someone has to decide
+   whether the words were an objection. We recommend the first for actions that matter.
+6. **Should anyone's words stop an action?** *Yes* (built) needs no judgment by the server, but a talkative agent can delay the others: a remark of four words cost 0.6 to 0.8 s, plus the new wait. *Only a named objection* is quicker, but a mistake that nobody
+   names goes through. We recommend the first with few agents.
+7. **PCM over a WebSocket, or WebRTC?** The prototype's [contract](../contract.md) keeps the WebSocket for sources with only data. This profile breaks that for agents, because voice APIs take PCM over a WebSocket too. The person still
    gets WebRTC. See [question 2](../discussion.md#2-webrtc-only-or-websocket-too).

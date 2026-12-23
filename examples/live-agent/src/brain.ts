@@ -1,4 +1,4 @@
-import type { Member, MemberEvents } from "@mcp-realtime/conversation-profile";
+import type { Basis, Member, MemberEvents } from "@mcp-realtime/conversation-profile";
 
 /** What an agent does with a place in the conversation. The host gives it one and passes on what happens. */
 export interface Brain extends MemberEvents {
@@ -10,5 +10,13 @@ export interface Brain extends MemberEvents {
   stop(): void;
 }
 
-/** The part of `Member` that a brain needs. */
-export type Seat = Pick<Member, "say" | "sound" | "finish" | "speaking" | "mayStart" | "state" | "who">;
+/** A tool that the agent's own user lets it use. What others say in the conversation cannot add one. */
+export interface AllowedTool { name: string; description?: string; inputSchema: Record<string, unknown> }
+export interface ToolAnswer { ok: boolean; text: string; data?: Record<string, unknown> }
+
+/** The part of `Member` that a brain needs, and the tools it may use. */
+export interface Seat extends Pick<Member, "say" | "sound" | "finish" | "speaking" | "mayStart" | "state" | "who" | "basis"> {
+  readonly tools?: AllowedTool[];
+  /** `basis` is what the brain knew when it decided this, which can be a while ago. */
+  call?(tool: string, input: Record<string, unknown>, basis: Basis, signal: AbortSignal): Promise<ToolAnswer>;
+}
