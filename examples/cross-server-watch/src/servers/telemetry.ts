@@ -76,7 +76,7 @@ async function build(config: TelemetryConfig): Promise<Built> {
       play(startAt, PER_BATCH * SAMPLE_MS, config.lengthMs, (index) => {
         const from = index * PER_BATCH * SAMPLE_MS;
         const values = Array.from({ length: PER_BATCH }, (_, i) => {
-          const at = from + i * SAMPLE_MS;
+          const at = (from + i * SAMPLE_MS) % (config.loopMs ?? Infinity);
           const strength = config.burst && at >= config.burst.from && at < config.burst.to ? config.burst.peak * (0.75 + 0.25 * noise()) : 0.6 + 0.5 * noise();
           return Math.round(strength * 100) / 100;
         });

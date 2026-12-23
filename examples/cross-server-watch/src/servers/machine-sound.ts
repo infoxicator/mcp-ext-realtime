@@ -4,14 +4,14 @@ import type { CameraConfig } from "../world.js";
 export const RATE = 48_000;
 
 /** The whole recording: a hum with noise that starts to knock, drops in pitch, or stays as it is. */
-export function machineSound({ sound, seed, lengthMs }: CameraConfig): Int16Array {
+export function machineSound({ sound, seed, lengthMs, loopMs }: CameraConfig): Int16Array {
   const noise = random(seed + 5);
-  const samples = new Int16Array(lengthMs / 1000 * RATE);
+  const samples = new Int16Array((loopMs ?? lengthMs) / 1000 * RATE);
   let turn = 0;
   let sinceKnock = 1;
   for (let i = 0; i < samples.length; i++) {
     const at = i / RATE * 1000;
-    const changed = at >= sound.at;
+    const changed = at >= sound.at && at < (sound.until ?? Infinity);
     turn += (changed && sound.change === "lower tone" ? 84 : 120) / RATE;
     sinceKnock += 1 / RATE;
     if (changed && sound.change === "knocking" && sinceKnock >= 1 / 8) sinceKnock = 0;

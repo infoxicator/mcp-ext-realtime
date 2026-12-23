@@ -1,10 +1,11 @@
 import {
   AGENT_INSTRUCTIONS, agentProviders, ASTRA_MODEL, GEMINI_LIVE_MODEL,
-  type AgentContent, type AgentMessage, type AgentProvider, type AgentToolCall, type AgentTurnResult,
+  type AgentContent, type AgentMessage, type AgentProvider, type AgentTool, type AgentToolCall, type AgentTurnResult,
 } from "./agent-protocol";
 import {
   AstraWebRTC, FrameSampler, GeminiLiveSocket, waitForRemoteVideo, type LiveCallState,
 } from "./live-model-transports";
+import type { HostTool } from "./followed";
 import type { ConnectedServer } from "./mcp-client";
 import { mockTurn } from "./mock-model";
 import {
@@ -44,6 +45,8 @@ export interface ModelBridgeCallbacks {
   /** The model gets the live state as it is now. */
   onStateUsed?: () => void;
   getServers: () => ConnectedServer[];
+  /** What the host itself offers the model, next to the servers' tools. */
+  hostTools?: () => HostTool[];
   callTool: (target: ModelTool, args: Record<string, unknown>) => Promise<CallToolResult>;
   /** Opens what a tool result refers to. Returns what the model should know about it. */
   onToolResult: (target: ModelTool, args: Record<string, unknown>, result: CallToolResult, signal: AbortSignal) => Promise<string | undefined>;
@@ -52,7 +55,7 @@ export interface ModelBridgeCallbacks {
 type AgentWork = { controller: AbortController; automatic: boolean };
 type ToolOutcome = ReturnType<typeof toolResultForModel> & { isError?: boolean };
 
-const MAX_STEPS = 10;
+const MAX_STEPS = 20;
 const AUTOMATIC_PROMPT = "The host started this turn because the live state changed. The user did not say anything new. "
   + "If the state calls for something the user asked for earlier, do it. Otherwise answer in one short sentence.";
 const AUTOMATIC_DELAY_MS = 500;
@@ -70,6 +73,7 @@ export class LiveModelBridge {
   private model = "";
   private enableMic = false;
   private serverKeyReady = false;
+  private scripted = false;
   private autoReact = false;
   private sharing = true;
   private live: LiveSource | null = null;
@@ -96,6 +100,8 @@ export class LiveModelBridge {
     autoReact: boolean;
     enableMic: boolean;
     serverKeyReady: boolean;
+    /** The host has a script that answers in place of the mock model. */
+    scripted?: boolean;
   }): void {
     const apiKey = options.apiKey.trim();
     const model = options.model.trim();
@@ -103,7 +109,7 @@ export class LiveModelBridge {
     const connectionChanged = providerChanged || this.apiKey !== apiKey || this.model !== model || this.enableMic !== options.enableMic;
     const readinessChanged = this.serverKeyReady !== options.serverKeyReady;
     Object.assign(this, { provider: options.provider, apiKey, model, enableMic: options.enableMic,
-      serverKeyReady: options.serverKeyReady, autoReact: options.autoReact });
+      serverKeyReady: options.serverKeyReady, autoReact: options.autoReact, scripted: options.scripted ?? false });
     if (!this.autoReact) this.cancelAutomaticTurn();
     if (connectionChanged && (providerChanged || !this.liveCall())) this.clearChat();
     else if (readinessChanged && !this.agentWork && !this.liveCall()) this.callbacks.onStatusChange(this.idleStatus());
@@ -409,15 +415,15 @@ export class LiveModelBridge {
 
   private async requestTurn(
     messages: AgentMessage[], context: AgentContent[], signal: AbortSignal,
-    tools = [...modelTools(this.callbacks.getServers()).values()].map(({ definition }) => definition),
+    tools = this.toolDefinitions(),
   ): Promise<AgentTurnResult> {
     const { provider } = modelModes[this.provider];
-    if (!provider) return mockTurn({ messages, tools, context });
-    const response = await fetch("/api/agent/turn", {
+    if (!provider && !this.scripted) return mockTurn({ messages, tools, context });
+    const response = await fetch(provider ? "/api/agent/turn" : "/api/scripted/turn", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        provider,
+        provider: provider ?? undefined,
         apiKey: this.apiKey || undefined,
         // A live model's name does not work for an agent turn.
         model: this.agentModel() || undefined,
@@ -430,6 +436,30 @@ export class LiveModelBridge {
     return data;
   }
 
+  private toolDefinitions(): AgentTool[] {
+    const own = this.callbacks.hostTools?.() ?? [];
+    return [...own.map(({ name, description, parameters }) => ({ name, description, parameters })), ...[...this.serverTools(own).values()].map(({ definition }) => definition)];
+  }
+
+  private serverTools(own = this.callbacks.hostTools?.() ?? []) {
+    return modelTools(this.callbacks.getServers(), own.map(({ name }) => name));
+  }
+
+  /** Shows the user exactly what the model gets from the host's history. */
+  private async executeHostTool(tool: HostTool, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolOutcome> {
+    this.append("action", `The model called ${[tool.name, args.source].filter(Boolean).join(" ")} on the host`);
+    try {
+      const { text, images, isError } = await tool.call(args, signal);
+      signal.throwIfAborted();
+      const pictures = images.map((data) => ({ type: "image" as const, mimeType: "image/jpeg", data }));
+      this.append("received", `The model received ${pictures.length ? `${pictures.length} pictures and ` : ""}${text.length} characters from ${tool.name}`, [{ type: "text", text }, ...pictures]);
+      return { text, images: pictures, isError };
+    } catch (error) {
+      signal.throwIfAborted();
+      return { text: errorText(error), images: [], isError: true };
+    }
+  }
+
   private agentModel(): string {
     return this.provider === "gemini-live-ws" || this.provider === "openai-astra-webrtc" ? "" : this.model;
   }
@@ -437,7 +467,9 @@ export class LiveModelBridge {
   /** Calls the server's tool, then lets the host open the source it may refer to. */
   private async executeTool(call: AgentToolCall, signal: AbortSignal): Promise<ToolOutcome> {
     signal.throwIfAborted();
-    const target = modelTools(this.callbacks.getServers()).get(call.name);
+    const own = this.callbacks.hostTools?.().find(({ name }) => name === call.name);
+    if (own) return this.executeHostTool(own, call.arguments, signal);
+    const target = this.serverTools().get(call.name);
     if (!target) return { text: `Unknown tool: ${call.name}`, images: [], isError: true };
     if (this.isPaused(target.server)) return { text: `Not called. ${this.pausedText()}`, images: [], isError: true };
     const before = this.live;
@@ -477,9 +509,10 @@ export class LiveModelBridge {
       model: this.model,
       enableMic: this.enableMic,
       instructions: AGENT_INSTRUCTIONS,
-      tools: () => [...modelTools(this.callbacks.getServers()).values()].map(({ definition }) => definition),
+      tools: () => this.toolDefinitions(),
       execute: async (call: AgentToolCall, signal: AbortSignal) => {
-        const { text, isError } = await this.executeTool(call, signal);
+        const { text: said, images, isError } = await this.executeTool(call, signal);
+        const text = images.length ? `${said}\n[${images.length} pictures, which this kind of model cannot get from a tool]` : said;
         const liveState = contextText(this.context({ textOnly: true }));
         return { [isError ? "error" : "result"]: text, ...(liveState && { live_state: liveState }) };
       },

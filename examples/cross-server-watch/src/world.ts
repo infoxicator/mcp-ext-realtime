@@ -22,12 +22,12 @@ export const HOST_KEEPS_MS = 30_000;
 
 /** `offsetMs` is how far the server's clock really is from the true time. `errorMs` is what the server says about it. */
 export interface ClockConfig { offsetMs: number; errorMs: number | null }
-interface Common { seed: number; lengthMs: number; clock: ClockConfig; keepMs: number }
+interface Common { seed: number; lengthMs: number; clock: ClockConfig; keepMs: number; /** What happens to the machine starts again after this time. */ loopMs?: number }
 export interface CameraConfig extends Common {
   /** Position of the lamp that the installer told the server about. The other light is not in its settings. */
   lamp: { x: number; y: number };
   light?: { from: number; to: number; which: "lamp" | "other" };
-  sound: { change: Sound; at: number };
+  sound: { change: Sound; at: number; until?: number };
 }
 export interface TelemetryConfig extends Common { burst?: { from: number; to: number; peak: number }; lateUpToMs: number }
 export interface MaintenanceConfig extends Common { workStartsAt?: number }

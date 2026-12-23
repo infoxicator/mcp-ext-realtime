@@ -9,7 +9,8 @@
     "test": "tsx --test --test-force-exit test/*.test.ts",
     "start": "tsx src/demo.ts",
     "compare": "tsx src/compare.ts",
-    "serve": "tsx src/serve.ts"
+    "serve": "tsx src/serve.ts",
+    "chat": "pnpm --filter @mcp-realtime/realtime-host build:ui && tsx src/chat.ts"
   },
   "dependencies": {
     "@mcp-realtime/ext-realtime": "workspace:*",

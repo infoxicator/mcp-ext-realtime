@@ -25,8 +25,21 @@ OPENAI_API_KEY=… pnpm cross-server --provider openai      # or anthropic, gemi
 | `--ask` | Decide yourself about each source and each report |
 | `--refuse press-camera`, `--stop press-camera` | Refuse a source, or stop it half way |
 | `pnpm cross-server:compare` | The comparison below, one of each incident. Add `--full` for all 96 |
-| `pnpm --filter @mcp-realtime/cross-server-watch serve` | Only the servers, for your own MCP client. Add `--every 180` to have the incident come again every three minutes |
+| `pnpm --filter @mcp-realtime/cross-server-watch serve` | Only the servers, for your own MCP client. Add `--every 60` to have the incident come again every minute |
+| `pnpm cross-server:chat` | The same in the browser host's chat, see below |
 | `pnpm test:cross-server` | The tests |
+
+### In the chat
+
+`pnpm cross-server:chat`, then open <http://localhost:8290>. The servers have no MCP App, and the chat needs none.
+
+1. Say *Follow the live sources of the press.* The host asks about each one. Or press **Follow** under **Feeds**.
+2. Wait until a light comes on in the picture, and a few seconds more. It comes every 40 seconds.
+3. Ask *Did the vibration start before the light, what changed in the sound, and what should we report?*
+
+Open a "The model received" line to see exactly what it got, with the pictures. Without a key, **Mock** is the script, and its answers say so. For a real model, choose a provider and set its key.
+
+The browser host now follows several sources at once ([followed.ts](../realtime-host/src/followed.ts)) and offers the model the same tools as the headless host, from [the same code](src/host/tools.ts). This is apart from the one source that a user has open. Three things differ from the headless host: it takes pictures only while the tab is visible, its sound times can be off by about 60 ms more, and, as before, the chat does not ask before a tool changes something.
 
 ## How it works
 

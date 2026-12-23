@@ -1,18 +1,21 @@
 /** A short, bounded memory of one source, on the host. Older data is deleted, and everything is when the user stops the source. */
 import { describeSound } from "../sound.js";
-import { vp8ToJpeg } from "../pictures.js";
 import { buckets, holes, iso, spreadOut } from "../timed.js";
 import { type ClockEstimate, type ClockMode } from "./clock.js";
 
-type Content =
-  | { kind: "picture"; jpeg: Buffer }
+type Content<Picture> =
+  | { kind: "picture"; jpeg: Picture }
   | { kind: "picture"; vp8: Buffer; keyframe: boolean }
   | { kind: "samples"; unit: string; intervalMs: number; values: number[] }
   | { kind: "sound"; rate: number; pcm: Int16Array }
   | { kind: "state"; text: string };
 /** `from` and `to` are the server's times when `timed`, and otherwise the host's time of arrival. */
-export type Item = Content & { from: number; to: number; arrived: number; timed: boolean };
-export type Kind = Content["kind"];
+export type Item<Picture = Buffer> = Content<Picture> & {
+  from: number; to: number; arrived: number; timed: boolean;
+  /** How far the host itself can be off with these times, on top of the clocks. */
+  offByMs?: number;
+};
+export type Kind = Content<unknown>["kind"];
 export type Status = "live" | "connection lost" | "stopped by the user" | "refused by the user";
 
 export interface View {
@@ -26,31 +29,35 @@ export interface View {
   /** For tests: show what there was at this time, so that views that are tried one after another see the same. */
   asOf?: number;
 }
-export interface Looked { data: Record<string, unknown>; images: Buffer[] }
+export interface Looked<Picture> { data: Record<string, unknown>; images: Picture[] }
+/** Decodes a run of encoded pictures, which starts with a complete one, and returns those at the given places. */
+export type Decode<Picture> = (run: Buffer[], places: number[]) => Promise<Picture[]>;
 
 const USUAL_STEP: Record<Kind, number> = { picture: 100, samples: 100, sound: 20, state: 500 };
 const SOUND_PART_MS = 250;
 
-export class SourceHistory {
+/** `Picture` is whatever the host shows its model: bytes in Node, base64 in a browser. */
+export class SourceHistory<Picture = Buffer> {
   status: Status = "live";
-  private items: Item[] = [];
-  private readonly listeners = new Set<(item: Item) => void>();
+  private items: Array<Item<Picture>> = [];
+  private readonly listeners = new Set<(item: Item<Picture>) => void>();
   /** Gets what is new before the model looks, for a source that does not send it by itself. */
   refresh?: () => Promise<void>;
 
   constructor(
     readonly name: string, readonly server: string, readonly title: string, readonly description: string,
     readonly clock: ClockEstimate, private readonly keepMs: number,
+    private readonly decode?: Decode<Picture>,
   ) {}
 
-  add(item: Item) {
+  add(item: Item<Picture>) {
     if (this.status === "stopped by the user" || this.status === "refused by the user") return;
     this.items.push(item);
     const oldest = Date.now() - this.keepMs;
     if (this.items[0]!.arrived < oldest - 1000) this.items = this.items.filter(({ arrived }) => arrived >= oldest);
     for (const listener of this.listeners) listener(item);
   }
-  onItem(listener: (item: Item) => void) { this.listeners.add(listener); }
+  onItem(listener: (item: Item<Picture>) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
 
   /** The user withdrew their consent, so what was kept goes too. */
   forget(status: "stopped by the user" | "refused by the user") {
@@ -61,7 +68,7 @@ export class SourceHistory {
   get kinds(): Kind[] { return [...new Set(this.items.map(({ kind }) => kind))]; }
 
   /** What the model may see between two host times. `max` limits how much, not how far. */
-  async look({ from, to, max }: { from?: number; to?: number; max?: number }, view: View = {}): Promise<Looked> {
+  async look({ from, to, max }: { from?: number; to?: number; max?: number }, view: View = {}): Promise<Looked<Picture>> {
     const lookedAt = Date.now();
     await this.refresh?.();
     const mode = view.clock ?? "measured";
@@ -70,7 +77,7 @@ export class SourceHistory {
     const placed = items.map((item) => {
       if (!item.timed || mode === "arrival") return { item, from: item.arrived - (item.to - item.from), to: item.arrived, plusMinusMs: mode === "arrival" ? 0 : null };
       const { at, plusMinusMs } = this.clock.toHost(item.from, mode);
-      return { item, from: at, to: at + item.to - item.from, plusMinusMs };
+      return { item, from: at, to: at + item.to - item.from, plusMinusMs: plusMinusMs === null ? null : plusMinusMs + (item.offByMs ?? 0) };
     }).filter(({ item, from }) => item.kind === items.at(-1)!.kind && from >= now - (view.keepMs ?? this.keepMs)).sort((a, b) => a.from - b.from);
     const base: Record<string, unknown> = { source: this.name, status: this.status, now: iso(now) };
     const first = placed[0];
@@ -98,7 +105,7 @@ export class SourceHistory {
 
     if (kind === "samples") {
       const samples = found.flatMap(({ item, from }) => item.kind === "samples" ? item.values.map((value, i) => ({ at: from + i * item.intervalMs, value })) : []);
-      const { unit, intervalMs } = first.item as Item & { kind: "samples" };
+      const { unit, intervalMs } = first.item as Item<Picture> & { kind: "samples" };
       const { width, rows } = buckets(samples, start, Math.min(end, last.to), Math.min(max ?? 40, 100), intervalMs);
       return { data: { ...data, unit, partMs: Math.round(width), columns: ["start", "peak", "mean"], parts: rows.map((row) => [iso(row.from), row.peak, row.mean]) }, images: [] };
     }
@@ -121,15 +128,15 @@ export class SourceHistory {
     return { data: { ...data, available: found.length, pictures: chosen.map(({ from }) => iso(from)) }, images: await this.jpegs(chosen.map(({ item }) => item)) };
   }
 
-  private async jpegs(chosen: Item[]): Promise<Buffer[]> {
+  private async jpegs(chosen: Array<Item<Picture>>): Promise<Picture[]> {
     const ready = chosen.map((item) => "jpeg" in item ? item.jpeg : undefined);
-    if (ready.every((jpeg) => jpeg)) return ready as Buffer[];
+    if (ready.every((jpeg) => jpeg)) return ready as Picture[];
     // Decode from the last complete picture before the first one wanted.
     const all = this.items.flatMap((item) => "vp8" in item ? [item] : []);
     const start = all.slice(0, all.indexOf(chosen[0] as typeof all[number]) + 1).findLastIndex(({ keyframe }) => keyframe);
     const run = all.slice(start, all.indexOf(chosen.at(-1) as typeof all[number]) + 1);
     const wanted = new Set(chosen);
-    return vp8ToJpeg(run.map(({ vp8 }) => vp8), run.flatMap((item, i) => wanted.has(item) ? [i] : []));
+    return this.decode!(run.map(({ vp8 }) => vp8), run.flatMap((item, i) => wanted.has(item) ? [i] : []));
   }
 }
 

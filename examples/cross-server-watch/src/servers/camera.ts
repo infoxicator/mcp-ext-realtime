@@ -34,6 +34,9 @@ async function build(config: CameraConfig): Promise<Built> {
     payloadSchema: z.object({ on: z.boolean(), capturedAt: z.string(), clockErrorMs: z.number().nullable() }),
   });
 
+  /** The clip and the sound can be shorter than the machine's life, and then start again. */
+  const frame = (index: number) => index % clip.jpeg.length;
+  const heard = (index: number) => { const at = index * FRAME % pcm.length; return pcm.subarray(at, at + FRAME); };
   const pictures = new Tape<Buffer>(clock, config.keepMs);
   const sound = new Tape<Int16Array>(clock, config.keepMs);
   const watchers = new Set<(index: number) => void>();
@@ -79,7 +82,7 @@ async function build(config: CameraConfig): Promise<Built> {
       const watch = (index: number) => {
         // A decoder can only start at a complete picture, and every tenth one is.
         if (!(started ||= index % 10 === 0)) return;
-        for (const packet of vp8Packets(clip.vp8[index]!, index * 90 * FRAME_MS)) {
+        for (const packet of vp8Packets(clip.vp8[frame(index)]!, index * 90 * FRAME_MS)) {
           packet.header.sequenceNumber = sequence = (sequence + 1) & 0xffff;
           track.writeRtp(packet);
         }
@@ -110,7 +113,7 @@ async function build(config: CameraConfig): Promise<Built> {
       const sender = new OpusSender();
       let sequence = FIRST_SEQUENCE;
       const listen = (index: number) => {
-        const packet = sender.packet(pcm.subarray(index * FRAME, (index + 1) * FRAME));
+        const packet = sender.packet(heard(index));
         packet.header.timestamp = index * FRAME;
         packet.header.sequenceNumber = sequence = (sequence + 1) & 0xffff;
         track.writeRtp(packet);
@@ -159,18 +162,19 @@ async function build(config: CameraConfig): Promise<Built> {
       startAt = at;
       play(at, FRAME_MS, config.lengthMs, (index) => {
         const capturedAt = clock.at(at + index * FRAME_MS);
-        pictures.add(capturedAt, capturedAt, clip.jpeg[index]!);
+        pictures.add(capturedAt, capturedAt, clip.jpeg[frame(index)]!);
         for (const watch of watchers) watch(index);
         registry.stateChanged("press-camera");
-        if (index > 0 && clip.lampOn[index] !== clip.lampOn[index - 1]) {
-          void lampChanged.emit({ data: { on: clip.lampOn[index]!, capturedAt: iso(capturedAt), clockErrorMs: clock.errorMs } });
+        const on = clip.lampOn[frame(index)]!;
+        if (index > 0 && on !== clip.lampOn[frame(index - 1)]) {
+          void lampChanged.emit({ data: { on, capturedAt: iso(capturedAt), clockErrorMs: clock.errorMs } });
         }
       });
       play(at, SOUND_MS, config.lengthMs, (index) => {
         const from = clock.at(at + index * SOUND_MS);
         // Heard only once the 20 ms are over.
         setTimeout(() => {
-          sound.add(from, from + SOUND_MS, downsample(pcm.subarray(index * FRAME, (index + 1) * FRAME), RATE / CLIP_RATE));
+          sound.add(from, from + SOUND_MS, downsample(heard(index), RATE / CLIP_RATE));
           for (const listen of listeners) listen(index);
           if (index % 10 === 0) registry.stateChanged("press-microphone");
         }, SOUND_MS);

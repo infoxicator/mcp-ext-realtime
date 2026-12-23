@@ -41,7 +41,7 @@ function draw(config: CameraConfig, at: number, noise: () => number): Buffer {
 export interface Clip { jpeg: Buffer[]; vp8: Buffer[]; /** What the server's own lamp detector sees in the pixels at the lamp's position. */ lampOn: boolean[] }
 
 export async function makeClip(config: CameraConfig): Promise<Clip> {
-  const count = Math.ceil(config.lengthMs / FRAME_MS);
+  const count = Math.ceil((config.loopMs ?? config.lengthMs) / FRAME_MS);
   const folder = await mkdtemp(join(tmpdir(), "cross-server-"));
   try {
     const encoder = spawn("ffmpeg", ["-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", `${WIDTH}x${HEIGHT}`, "-r", String(1000 / FRAME_MS), "-i", "pipe:0",

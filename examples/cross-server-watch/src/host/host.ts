@@ -13,11 +13,14 @@ import WebSocket from "ws";
 import { createPeer, FrameAssembler } from "../../../../evidence/src/realtime-adapter.js";
 import { downsample, OpusReceiver, RATE } from "../../../live-audio-server/src/audio.js";
 import { describeSound } from "../sound.js";
-import { iso, TIMED_DATA, TimedMessageSchema, type TimedMessage } from "../timed.js";
+import { vp8ToJpeg } from "../pictures.js";
+import { iso } from "../timed.js";
 import { ClockEstimate } from "./clock.js";
 import { SourceHistory, type View } from "./history.js";
 import { InOrder } from "./in-order.js";
 import { readPoll, type PollRecipe } from "./poll.js";
+import { Timing } from "./timing.js";
+import { historyTools, namedSources } from "./tools.js";
 
 const RETRY_MS = 500;
 const SOUND_RATE = 16_000;
@@ -80,11 +83,7 @@ export class Host {
 
   /** Every source the servers offer, by the name the model uses for it. */
   sources(): Map<string, { server: Server; source: RealtimeSource }> {
-    const found = new Map<string, { server: Server; source: RealtimeSource }>();
-    for (const server of this.servers.values()) {
-      for (const source of server.sources) found.set(found.has(source.id) ? `${server.name}/${source.id}` : source.id, { server, source });
-    }
-    return found;
+    return namedSources([...this.servers.values()].map((server) => ({ name: server.name, sources: server.sources, server })));
   }
 
   private async begin(name: string, way: string): Promise<{ server: Server; source: RealtimeSource; history: SourceHistory } | string> {
@@ -95,7 +94,7 @@ export class Host {
     if (current?.status === "live" || current?.status === "connection lost") return `"${name}" is already followed.`;
     const receives = source.media?.map(({ kind }) => kind).join(" and ") || "data";
     const agreed = await this.options.consent(`Follow "${source.title}" (${receives} from ${server.name}), ${way}, and let the model look back ${this.options.keepMs / 1000} seconds?`);
-    const history = new SourceHistory(name, server.name, source.title, source.description ?? "", server.clock, this.options.keepMs);
+    const history = new SourceHistory(name, server.name, source.title, source.description ?? "", server.clock, this.options.keepMs, vp8ToJpeg);
     this.histories.set(name, history);
     if (!agreed) {
       history.forget("refused by the user");
@@ -134,16 +133,8 @@ export class Host {
   }
 
   private async open(server: Server, source: RealtimeSource, history: SourceHistory): Promise<RealtimeConnection> {
-    const timed = source.interactions?.includes(TIMED_DATA) ?? false;
-    const maps = new Map<string, TimedMessage & { type: "timed/media" }>();
-    let waiting: Array<() => void> = [];
-    /** When this RTP timestamp was captured. Without the agreement, the host only knows when it arrived. */
-    const capturedAt = (kind: string, rtp: number) => {
-      const map = maps.get(kind);
-      return map && map.capturedAt + (rtp - map.rtp) / map.rate * 1000;
-    };
-    const whenMapped = (kind: string, work: () => void) => timed && !maps.has(kind) ? void (waiting.length < 200 && waiting.push(work)) : work();
-
+    const timing = new Timing(source);
+    const { timed } = timing;
     let peer: RTCPeerConnection | undefined;
     const connection = await connectSource(server.client, source, {
       WebSocket: WebSocket as never,
@@ -156,8 +147,8 @@ export class Host {
           const frames = new FrameAssembler(({ data, keyframe }) => {
             if (!(complete ||= keyframe)) return;
             const [rtp, arrived] = [rtpTime, Date.now()];
-            whenMapped("video", () => {
-              const at = capturedAt("video", rtp) ?? arrived;
+            timing.whenKnown("video", () => {
+              const at = timing.capturedAt("video", rtp) ?? arrived;
               history.add({ kind: "picture", vp8: data, keyframe, from: at, to: at, arrived, timed });
             });
           });
@@ -173,8 +164,8 @@ export class Host {
             const samples = opus.samples(packet);
             if (!samples) return;
             const arrived = Date.now();
-            whenMapped("audio", () => {
-              const from = capturedAt("audio", packet.header.timestamp) ?? arrived - 20;
+            timing.whenKnown("audio", () => {
+              const from = timing.capturedAt("audio", packet.header.timestamp) ?? arrived - 20;
               history.add({ kind: "sound", rate: SOUND_RATE, pcm: downsample(samples, RATE / SOUND_RATE), from, to: from + 20, arrived, timed });
             });
           });
@@ -192,29 +183,9 @@ export class Host {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
 
-    if (timed) {
-      const pings = new Map<number, number>();
-      let id = 0;
-      const ping = () => { pings.set(++id, Date.now()); connection.sendApp({ type: "timed/ping", id }); };
-      connection.onApp((payload) => {
-        const message = TimedMessageSchema.safeParse(payload).data;
-        if (message?.type === "timed/clock" && pings.has(message.id)) {
-          server.clock.exchange(pings.get(message.id)!, Date.now(), message.now, message.errorMs);
-          pings.delete(message.id);
-        } else if (message?.type === "timed/media") {
-          maps.set(message.kind, message);
-          const ready = waiting;
-          waiting = [];
-          for (const work of ready) work();
-        } else if (message?.type === "timed/samples") {
-          const { unit, intervalMs, values, start } = message;
-          history.add({ kind: "samples", unit, intervalMs, values, from: start, to: start + values.length * intervalMs, arrived: Date.now(), timed: true });
-        }
-      });
-      ping();
-      const timer = setInterval(ping, 1000);
-      connection.onStateChange(() => clearInterval(timer));
-    }
+    timing.listen(connection, server.clock, ({ unit, intervalMs, values, start }) => {
+      history.add({ kind: "samples", unit, intervalMs, values, from: start, to: start + values.length * intervalMs, arrived: Date.now(), timed: true });
+    });
     return connection;
   }
 
@@ -334,49 +305,20 @@ export class Host {
   /** The host's own tools for its history, and then every tool of every server. */
   tools({ view, history = true, only }: { view?: View; history?: boolean; only?: (server: string, tool: Tool) => boolean } = {}): HostTool[] {
     const text = (value: unknown): ToolAnswer => ({ text: typeof value === "string" ? value : JSON.stringify(value), images: [] });
-    const name = { source: { type: "string", description: "Its name in live_sources" } };
-    const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required });
     const offeredAt = Date.now();
     const own: HostTool[] = [{
       name: "wait", from: "host", readOnly: true, description: "Wait before you look again, for up to 5 seconds. Returns the Events that came since you were started, if the host listens for any.",
-      parameters: object({ seconds: { type: "number" } }, ["seconds"]),
+      parameters: { type: "object", properties: { seconds: { type: "number" } }, required: ["seconds"] },
       call: async ({ seconds }) => {
         await new Promise((resolve) => setTimeout(resolve, Math.min(5, Number(seconds) || 0) * 1000));
         const events = this.events.filter(({ receivedAt }) => receivedAt >= offeredAt);
         return text([`It is now ${iso(Date.now())}.`, ...events.map(({ receivedAt, ...event }) => JSON.stringify({ ...event, receivedAt: iso(receivedAt) }))].join("\n"));
       },
     }];
-    if (history) own.push({
-      name: "live_sources", from: "host", readOnly: true, parameters: object({}),
-      description: "The live sources that the connected servers offer, and which of them the host follows. They come from separate servers that do not know each other.",
-      call: async () => text([...this.sources()].map(([key, { server, source }]) => ({
-        name: key, server: server.name, title: source.title, description: source.description, status: this.histories.get(key)?.status ?? "not followed",
-        ...(this.histories.get(key)?.kinds.length && { gives: this.histories.get(key)!.kinds }),
-      }))),
-    }, {
-      name: "follow_source", from: "host", readOnly: true, parameters: object(name, ["source"]),
-      description: "Ask the host to follow a live source, so that you can look back at it later. The user decides.",
-      call: async ({ source }) => text(await this.follow(String(source))),
-    }, {
-      name: "stop_source", from: "host", readOnly: true, parameters: object(name, ["source"]),
-      description: "Stop following one source and delete what the host kept of it.",
-      call: async ({ source }) => text(await this.stop(String(source))),
-    }, {
-      name: "look_back", from: "host", readOnly: true,
-      description: `What a followed source sent, for up to the last ${(view?.keepMs ?? this.options.keepMs) / 1000} seconds. All sources are on one clock, the host's: plusMinusMs says how far each time can be off, `
-        + "and missing lists the times for which nothing arrived. Pictures and measurements are spread over the time you ask for, so ask again for a shorter time to see more detail.",
-      parameters: object({
-        ...name, from: { type: "string", description: "ISO 8601. Default: as far back as possible" }, to: { type: "string", description: "ISO 8601. Default: now" },
-        max: { type: "number", description: "At most this many pictures (up to 20) or parts (up to 100)" },
-      }, ["source"]),
-      call: async ({ source, from, to, max }) => {
-        const found = this.histories.get(String(source));
-        if (!found) return { ...text(`"${String(source)}" is not followed.`), isError: true };
-        const time = (value: unknown) => typeof value === "string" ? Date.parse(value) : undefined;
-        const { data, images } = await found.look({ from: time(from), to: time(to), ...(typeof max === "number" && { max }) }, view);
-        return { text: JSON.stringify(data), images };
-      },
-    });
+    if (history) own.push(...historyTools({
+      keepMs: this.options.keepMs, view, history: (source) => this.histories.get(source), follow: (source) => this.follow(source), stop: (source) => this.stop(source),
+      sources: () => [...this.sources()].map(([key, { server, source }]) => [key, { server: server.name, source }]),
+    }).map((tool) => ({ ...tool, from: "host", readOnly: true })));
     const uses = [...this.servers.values()].flatMap(({ tools }) => tools.map((tool) => tool.name));
     return [...own, ...[...this.servers.values()].flatMap((server) => server.tools.filter((tool) => !this.blocked.has(tool.name) && (only?.(server.name, tool) ?? true)).map((tool): HostTool => ({
       name: uses.filter((used) => used === tool.name).length > 1 || own.some((mine) => mine.name === tool.name) ? `${server.name}__${tool.name}` : tool.name,

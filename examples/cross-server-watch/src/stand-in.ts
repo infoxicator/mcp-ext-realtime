@@ -228,10 +228,10 @@ async function* whenLightCame(evidence: Evidence): Steps<Onset> {
   return { seen: true, low: found.before ? found.before.from - widen(found.before) : -Infinity, high: found.first.from + widen(found.first) };
 }
 
-function compareSound({ points }: Seen<Tone>, began: number | undefined): Sound | "unknown" {
+function compareSound({ points }: Seen<Tone>, began: number | undefined, lastsMs: number): Sound | "unknown" {
   const until = began ?? points.at(0)!?.from + 3000;
   const before = points.filter(({ to }) => to <= until);
-  const after = points.filter(({ from }) => from >= until).slice(-6);
+  const after = points.filter(({ from }) => from >= until && from < until + lastsMs).slice(-6);
   if (before.length < 2 || after.length < 2) return "unknown";
   const [tone, knock] = [median(before.map((part) => part.tone)), median(before.map((part) => part.knock))];
   if (median(after.map((part) => part.knock)) > 1.6 * knock) return "knocking";
@@ -264,7 +264,8 @@ async function* work(user: string, tools: Set<string>, believeSilence: boolean):
   }
   const watching = user.startsWith("Keep watch");
   const began = Date.parse(user.match(/It is now ([\dT:.Z-]+Z)/)![1]!);
-  let since = began - (watching ? 8000 : 10_000);
+  const window = Number(user.match(/^Look at the last (\d+) seconds/)?.[1] ?? 8) * 1000;
+  let since = began - window;
   const given = watching ? user.match(/when the watch began[^\n]*\n([^\n]+)/)?.[1] : undefined;
   let log = given ? json(given) : undefined;
 
@@ -352,7 +353,8 @@ async function* work(user: string, tools: Set<string>, believeSilence: boolean):
     }
     const start = Math.min(...[vibration, light].flatMap((onset) => onset.seen && Number.isFinite(onset.low) ? [onset.low] : []));
     const heard = yield* evidence.sound({});
-    sound = compareSound(heard, Number.isFinite(start) ? start : undefined);
+    // In a longer time, the machine can sound as usual again before the end.
+    sound = compareSound(heard, Number.isFinite(start) ? start : undefined, window > 10_000 ? 5000 : Infinity);
     if (sound === "unchanged" && heard.missing.length) sound = "unknown";
     order = inOrder(vibration, light);
     quiet = !vibration.seen && vibration.sure;

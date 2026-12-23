@@ -9,10 +9,10 @@ import type { McpUiResourceCsp } from "@modelcontextprotocol/ext-apps";
 import cors from "cors";
 import express from "express";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { runAgentTurn } from "./agent-providers";
-import { AGENT_INSTRUCTIONS, agentProviders, agentTurnRequestSchema, ASTRA_MODEL, toolSchema } from "./src/agent-protocol";
+import { AGENT_INSTRUCTIONS, agentProviders, agentTurnRequestSchema, ASTRA_MODEL, toolSchema, type AgentTurnRequest, type AgentTurnResult } from "./src/agent-protocol";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -25,6 +25,10 @@ const DIRECTORY = join(__dirname, "dist");
 const SERVERS: string[] = process.env.SERVERS
   ? JSON.parse(process.env.SERVERS)
   : DEFAULT_DEMO_SERVERS.map((s) => s.url);
+
+/** A module with a `next` function that takes the place of the mock model, to try an example without a key. It must say that it is not a model. */
+const scripted: { next: (request: AgentTurnRequest) => Promise<AgentTurnResult> } | undefined = process.env.SCRIPTED_MODEL
+  ? await import(pathToFileURL(process.env.SCRIPTED_MODEL).href) : undefined;
 
 // ============ Host Server (port 8080) ============
 const hostApp = express();
@@ -57,6 +61,7 @@ hostApp.get("/api/providers", (_req, res) => {
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
     anthropicConfigured: Boolean(process.env.ANTHROPIC_API_KEY),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    scripted: Boolean(scripted),
   });
 });
 
@@ -81,6 +86,19 @@ hostApp.post("/api/agent/turn", async (req, res) => {
       ? ` (${err.message})`
       : "";
     res.status(502).json({ error: `${provider.label} agent request failed${detail}.` });
+  }
+});
+
+hostApp.post("/api/scripted/turn", async (req, res) => {
+  const parsed = agentTurnRequestSchema.partial({ provider: true }).safeParse(req.body);
+  if (!scripted || !parsed.success) {
+    res.status(400).json({ error: scripted ? "Invalid turn." : "SCRIPTED_MODEL is not set." });
+    return;
+  }
+  try {
+    res.json(await scripted.next(parsed.data as AgentTurnRequest));
+  } catch (error) {
+    res.status(500).json({ error: `The script failed: ${error instanceof Error ? error.message : String(error)}` });
   }
 });
 

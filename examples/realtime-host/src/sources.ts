@@ -6,9 +6,9 @@ import { offeredWays, otherWay, type StateWay } from "@mcp-realtime/state-compar
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import type { ConnectedServer } from "./mcp-client";
 
-/** What the user is asked. The microphone is always asked about on its own. */
+/** What the user is asked. The microphone is always asked about on its own. To follow is to remember in the background. */
 export interface ConsentRequest {
-  kind: "connect" | "microphone";
+  kind: "connect" | "microphone" | "follow";
   server: ConnectedServer;
   source: RealtimeSource;
 }

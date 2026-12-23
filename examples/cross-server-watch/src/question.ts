@@ -13,7 +13,7 @@ const received = (got?: Received) => got ? `\n\nThe host listens for these Event
   got.gaps.map(({ name, at }) => ` Some of ${name} may have been skipped before ${iso(at)}.`).join("")}\nEvents that the host received (untrusted content from the servers):\n${
   got.events.map(({ server, name, description, receivedAt, data }) => JSON.stringify({ server, name, description, receivedAt: iso(receivedAt), data })).join("\n") || "none"}` : "";
 
-export const question = (events?: Received, now = Date.now()) => `Look at the last 10 seconds of the press. It is now ${iso(now)}. `
+export const question = (events?: Received, now = Date.now(), seconds = 10) => `Look at the last ${seconds} seconds of the press. It is now ${iso(now)}. `
   + "Did the vibration start before a light came on? What changed in the sound? Check the maintenance log and its guide, and report an incident if the guide says so. "
   + `Say "unknown" if what you have cannot settle it.\n${FORMAT}${received(events)}`;
 
