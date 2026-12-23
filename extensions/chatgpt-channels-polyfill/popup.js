@@ -166,6 +166,9 @@ function render() {
   } else if (pageState?.connectionState === "error") {
     badgeClass = "error";
     badgeText = pageState.error || "WebRTC connection error";
+  } else if (pageState?.attached && pageState.connectionState === "closed") {
+    badgeClass = "error";
+    badgeText = "The source ended or cannot be reached. Disconnect, and attach it again";
   } else if (pageState?.attached && pageState.videoOffer === "refused") {
     badgeClass = "error";
     badgeText = "This Voice session takes no video. Add pictures to your messages instead";
@@ -221,7 +224,7 @@ function render() {
   const optionsList =
     webrtcChannels.length > 0
       ? webrtcChannels
-      : [{ id: settings.selectedChannelId ?? "", title: settings.selectedChannelId ? "" : "First video source" }];
+      : [{ id: settings.selectedChannelId ?? "", title: settings.selectedChannelId ? "" : "First live source" }];
 
   const existingKeys = Array.from(els.channelSelect.options)
     .map((o) => o.value)

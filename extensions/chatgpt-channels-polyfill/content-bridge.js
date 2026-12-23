@@ -202,17 +202,23 @@
       const { discovery } = await callBackground({ type: "MCP_DISCOVER_CHANNELS", serverUrl });
       discoveredServerInfo = discovery.serverInfo;
       discoveredChannels = discovery.channels ?? [];
-      const videoIds = discoveredChannels
-        .filter((ch) => ch.profiles?.includes("webrtc") && ch.media?.some(({ kind }) => kind === "video"))
-        .map(({ id }) => id);
-      const channelId = [options.channelId, settings.selectedChannelId].find((id) => videoIds.includes(id)) ?? videoIds[0];
-      if (!channelId) throw new Error("This server has no live video source.");
+      const hasVideo = (ch) => Boolean(ch.media?.some(({ kind }) => kind === "video"));
+      const usable = discoveredChannels.filter((ch) =>
+        ch.profiles?.includes("webrtc") && (hasVideo(ch) || ch.data?.includes("observations")));
+      const channel = [options.channelId, settings.selectedChannelId]
+        .map((id) => usable.find((ch) => ch.id === id)).find(Boolean) ?? usable[0];
+      if (!channel) throw new Error("This server has no live source with video or data over WebRTC.");
+      const channelId = channel.id;
       await updateSettings({ serverUrl, selectedChannelId: channelId });
 
       // 2. Create WebRTC offer in MAIN world (same browsing context as ChatGPT)
       const offerResult = await callPageHook("PREPARE_WEBRTC_OFFER", {
         serverUrl,
         channelId,
+        title: channel.title,
+        video: hasVideo(channel),
+        data: Boolean(channel.data?.includes("observations")),
+        iceServers: channel.iceServers,
         dataChannelLabel: "mcp-realtime",
       });
 
@@ -936,6 +942,9 @@
     if (pageState.connectionState === "error") {
       return { cls: "error", label: pageState.error || "WebRTC connection error", short: "Error" };
     }
+    if (pageState.attached && pageState.connectionState === "closed") {
+      return { cls: "error", label: "The source ended or cannot be reached. Disconnect, and attach it again", short: "Lost" };
+    }
     if (pageState.attached && pageState.videoOffer === "refused") {
       return {
         cls: "error",
@@ -1007,7 +1016,7 @@
     const channelList =
       webrtcChannels.length > 0
         ? webrtcChannels
-        : [{ id: settings.selectedChannelId ?? "", title: settings.selectedChannelId ? "" : "First video source" }];
+        : [{ id: settings.selectedChannelId ?? "", title: settings.selectedChannelId ? "" : "First live source" }];
 
     const currentOptionsKey = Array.from(hudEls.selectChannel.options)
       .map((o) => o.value)

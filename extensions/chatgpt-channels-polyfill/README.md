@@ -1,6 +1,6 @@
 # MCP Channels Polyfill for ChatGPT (`io.modelcontextprotocol/realtime`)
 
-A **Chrome extension (Manifest V3)** that shows a live MCP video source to **ChatGPT Voice on chatgpt.com**. ChatGPT only offers its camera button in the phone app. The extension opens the source over MCP `realtime` and puts its video where the camera would go.
+A **Chrome extension (Manifest V3)** that shows a live MCP video source to **ChatGPT Voice on chatgpt.com**. ChatGPT only offers its camera button in the phone app. The extension opens the source over MCP `realtime` and puts its video where the camera would go. It also shows [sources that only have data](#sources-with-data-and-no-video).
 
 ![MCP Channels Polyfill Chrome extension popup](../../docs/screenshots/chatgpt-polyfill-popup.png)
 
@@ -66,6 +66,16 @@ These runs loaded `page-hook.js` into the page directly. The packaged extension 
 4. Start **Voice** in a normal chat (Temporary Chat has none) and ask *"What do you see in my video?"* The panel shows the frames sent and whether ChatGPT receives them. You can also attach during a call.
 
 Any MCP server with a `realtime` WebRTC video source works: change the URL. For the security camera, run `pnpm --filter @mcp-realtime/security-cam-server start` and use `http://localhost:3101/mcp`.
+
+### Sources with data
+
+ChatGPT Voice on the web takes sound and video, and no text. So for a WebRTC source that has `observations`, the extension draws the latest observation into the video that it sends. With a video, the text goes below and beside it, and the video is as large as the text allows. Without one, the text fills the picture. It works best with short lines such as `Tyres: soft, 41% worn`. A label in capitals stands out. If the source ends, the picture turns red and says that the data is old.
+
+Tested in Chromium with a stand-in for chatgpt.com, through its H.264 encoder at 1280×720. Not yet tested with ChatGPT itself, so check that it reads the numbers correctly before you rely on them. The picture is sent at least 10 times a second, because Chrome's hardware encoder on a Mac stalled at 2.
+
+An MCP App can ask for a connection to its own source by sending `realtime/request-open` to the page, with `serverUrl`, `channelId` and `params`. With `relay: false`, it gets no copy of the video.
+
+[MCP Grand Prix](https://github.com/infoxicator/mcp-events-grand-prix) uses all of this: you drive in ChatGPT, and Voice is your race engineer.
 
 ### Without Voice
 
