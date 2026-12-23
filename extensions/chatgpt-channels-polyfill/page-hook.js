@@ -69,6 +69,8 @@
   let mcpRemoteStream = null;
   let mcpRemoteVideoTrack = null;
   let decoderVideoEl = null;
+  /** For a source with data and no video. */
+  let dataPicture = null;
 
   // Popup preview pump (only active while popup is open)
   let popupPreviewEnabled = false;
@@ -97,6 +99,11 @@
     messagesIn: 0,
     messagesOut: 0,
     lastMessageAt: null,
+    /** Whether ChatGPT's server takes video in the current Voice session: none | accepted | refused. */
+    videoOffer: "none",
+    videoFramesSent: 0,
+    /** Whether ChatGPT's server reports that it receives the video. */
+    videoReceived: false,
   };
 
   // =========================================================================
@@ -331,11 +338,14 @@
       return;
     }
 
-    const restoreTrack = isTrackLive(record.originalTrack)
-      ? record.originalTrack
-      : isTrackLive(lastRealWebcamTrack)
-        ? lastRealWebcamTrack
-        : null;
+    // A sender that ChatGPT never gave a track must not get the webcam.
+    const restoreTrack = !record.originalTrack
+      ? null
+      : isTrackLive(record.originalTrack)
+        ? record.originalTrack
+        : isTrackLive(lastRealWebcamTrack)
+          ? lastRealWebcamTrack
+          : null;
 
     const prevInjected = record.injectedTrack;
     record.active = false;
@@ -490,6 +500,33 @@
     return transceiver;
   };
 
+  // On the web, ChatGPT Voice negotiates video but never sends any: its sender has no track. The swap
+  // fills it. This reports what became of it, from the connection and not from what the hook intended.
+  async function followVideo() {
+    let videoOffer = "none";
+    let framesSent = 0;
+    let received = false;
+    for (const pc of state.attached ? trackedPcs : []) {
+      const transceivers = pc.connectionState === "connected" ? pc.getTransceivers() : [];
+      if (!transceivers.some(({ sender }) => sender.track?.kind === "audio")) continue;
+      const video = transceivers.find(({ sender }) => trackedVideoSenders.has(sender));
+      if (!video?.currentDirection?.startsWith("send")) {
+        videoOffer = "refused";
+        continue;
+      }
+      videoOffer = "accepted";
+      for (const report of (await video.sender.getStats()).values()) {
+        if (report.type === "outbound-rtp") framesSent = Math.max(framesSent, report.framesSent ?? 0);
+        if (report.type === "remote-inbound-rtp") received = true;
+      }
+      break;
+    }
+    if (videoOffer === state.videoOffer && framesSent === state.videoFramesSent && received === state.videoReceived) return;
+    Object.assign(state, { videoOffer, videoFramesSent: framesSent, videoReceived: received });
+    emitStateSoon();
+  }
+  setInterval(() => void followVideo().catch(() => {}), 1000);
+
   NativeRTCPeerConnection.prototype.removeTrack = function patchedRemoveTrack(sender) {
     if (!internalPcs.has(this) && trackedVideoSenders.has(sender)) {
       const record = trackedVideoSenders.get(sender);
@@ -518,9 +555,12 @@
 
       const record = trackedVideoSenders.get(this);
 
+      // ChatGPT has no camera on the web, so clearing its empty sender is not a request to stop the feed
+      if (newTrack === null && record?.active && !record.originalTrack) return Promise.resolve();
+
       // App explicitly muting/stopping its video sender
       if (newTrack === null && record) {
-        record.pausedByApp = true;
+        record.pausedByApp = Boolean(record.originalTrack);
         record.active = false;
         safeStopInjectedClone(record.injectedTrack);
         record.injectedTrack = null;
@@ -739,6 +779,281 @@
   }
 
   // =========================================================================
+  // 6b. Pictures for the chat, when ChatGPT does not accept video
+  // =========================================================================
+
+  const SHEET_SIDE = 3;
+  const PICTURE = { width: 640, height: 360 };
+  /** One picture a second, for the last nine seconds. */
+  let recent = [];
+
+  function drawCurrent() {
+    if (!state.attached || !decoderVideoEl || decoderVideoEl.readyState < 2 || !decoderVideoEl.videoWidth) return null;
+    const canvas = Object.assign(document.createElement("canvas"), PICTURE);
+    canvas.getContext("2d", { alpha: false }).drawImage(decoderVideoEl, 0, 0, PICTURE.width, PICTURE.height);
+    return { canvas, at: new Date() };
+  }
+
+  setInterval(() => {
+    if (!state.attached) recent = [];
+    const picture = drawCurrent();
+    if (picture) recent = [...recent, picture].slice(-SHEET_SIDE * SHEET_SIDE);
+  }, 1000);
+
+  /** The current picture, or the last seconds as a grid, so that the model also sees movement. */
+  async function pictureFile(sheet) {
+    const pictures = sheet && recent.length > 1 ? recent : [drawCurrent()];
+    if (!pictures[0]) throw new Error("There is no video yet.");
+    const columns = pictures.length > 1 ? SHEET_SIDE : 1;
+    const canvas = document.createElement("canvas");
+    canvas.width = PICTURE.width * columns;
+    canvas.height = PICTURE.height * Math.ceil(pictures.length / columns);
+    const context = canvas.getContext("2d", { alpha: false });
+    context.font = "600 20px system-ui, sans-serif";
+    pictures.forEach((picture, index) => {
+      const x = (index % columns) * PICTURE.width;
+      const y = Math.floor(index / columns) * PICTURE.height;
+      context.drawImage(picture.canvas, x, y);
+      const label = `${pictures.length > 1 ? `${index + 1}/${pictures.length}  ` : ""}${picture.at.toISOString().slice(11, 19)} UTC`;
+      context.fillStyle = "rgba(0, 0, 0, 0.65)";
+      context.fillRect(x, y, context.measureText(label).width + 16, 30);
+      context.fillStyle = "#fff";
+      context.fillText(label, x + 8, y + 22);
+    });
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    return new File([blob], `live-${pictures.length > 1 ? "last-seconds" : "now"}.jpg`, { type: "image/jpeg" });
+  }
+
+  const findComposer = () => document.querySelector("#prompt-textarea, form [contenteditable='true'], form textarea");
+
+  /** Adds a picture to the message the user is writing, as if they had pasted it. They still send it. */
+  async function attachPicture(sheet) {
+    const composer = findComposer();
+    if (!composer) throw new Error("Could not find ChatGPT's message box.");
+    const files = new DataTransfer();
+    files.items.add(await pictureFile(sheet));
+    const paste = new ClipboardEvent("paste", { clipboardData: files, bubbles: true, cancelable: true });
+    if (!composer.dispatchEvent(paste)) return { via: "paste" };
+    const input = [...document.querySelectorAll("input[type='file']")].find(({ accept }) => !accept || /image/.test(accept));
+    if (!input) throw new Error("ChatGPT did not take the picture.");
+    input.files = files.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return { via: "file input" };
+  }
+
+  // With this on, each message carries what the feed showed when the user started to write it.
+  let attachWhileTyping = false;
+  let attachedToDraft = false;
+  document.addEventListener("input", (event) => {
+    const composer = findComposer();
+    if (!composer || !(event.target instanceof Node) || !composer.contains(event.target)) return;
+    const empty = !(composer.value ?? composer.textContent).trim();
+    if (empty) attachedToDraft = false;
+    else if (attachWhileTyping && state.attached && !attachedToDraft) {
+      attachedToDraft = true;
+      attachPicture(true).catch((error) => {
+        attachedToDraft = false;
+        console.warn("[MCP Channels]", error);
+      });
+    }
+  }, true);
+  // Sending empties the message box without an input event.
+  setInterval(() => {
+    const composer = attachedToDraft && findComposer();
+    if (composer && !(composer.value ?? composer.textContent).trim()) attachedToDraft = false;
+  }, 500);
+
+  // =========================================================================
+  // 6c. A picture of a source's data, because ChatGPT Voice takes video and no text
+  // =========================================================================
+
+  const DATA_PICTURE = { width: 1280, height: 720, margin: 32 };
+  /**
+   * Also when nothing changes. At 2 frames a second, Chrome's hardware H.264 encoder on a Mac sent one
+   * frame and then none, so the model would read old numbers. From 8 a second, it sends all of them.
+   */
+  const DATA_PICTURE_FPS = 10;
+  const VIDEO_PICTURE_FPS = 15;
+  /** The widths for a video next to the text, 16:9. The first that leaves room for readable text wins. */
+  const VIDEO_WIDTHS = [1088, 960, 832, 704];
+  const READABLE = 24;
+  const dataFont = (size, bold) => `${bold ? 700 : 500} ${size}px ui-sans-serif, system-ui, Arial, sans-serif`;
+
+  /** Breaks the text into rows of words that fill the areas in turn, or gives nothing if it does not fit. */
+  function layOutText(context, text, areas, size) {
+    context.font = dataFont(size, true);
+    const lineHeight = size * 1.24;
+    const words = [];
+    let area = 0;
+    let y = 0;
+    const nextRow = () => {
+      while (area < areas.length && y + lineHeight > areas[area].height) {
+        area += 1;
+        y = 0;
+      }
+      if (area >= areas.length) return null;
+      const row = { x: areas[area].x, y: areas[area].y + y, width: areas[area].width };
+      y += lineHeight;
+      return row;
+    };
+    for (const [index, line] of text.split("\n").entries()) {
+      // "Label: value". A label in capitals marks what matters most.
+      const label = index > 0 ? line.match(/^[^:]{1,24}:/)?.[0] ?? "" : "";
+      const strong = index === 0 || Boolean(label) && label === label.toUpperCase();
+      const labelWords = label.split(/\s+/).filter(Boolean).length;
+      let row = nextRow();
+      if (!row) return null;
+      let x = 0;
+      for (const [at, word] of line.split(/\s+/).filter(Boolean).entries()) {
+        const wordWidth = context.measureText(word).width;
+        if (x > 0 && x + wordWidth > row.width) {
+          row = nextRow();
+          if (!row) return null;
+          x = size;
+        }
+        words.push({ word, x: row.x + x, y: row.y, color: strong ? "#ffd84a" : at < labelWords ? "#8fb8ff" : "#ffffff" });
+        x += wordWidth + size * 0.28;
+      }
+    }
+    return { words, size };
+  }
+
+  /** Fits the text in the largest type, beside and below the video if there is one. */
+  function layOutPicture(context, text, withVideo) {
+    const { width, height, margin } = DATA_PICTURE;
+    if (!withVideo) {
+      const areas = [{ x: margin, y: margin, width: width - 2 * margin, height: height - 2 * margin }];
+      for (let size = 48; size > 8; size -= 2) {
+        const layout = layOutText(context, text, areas, size);
+        if (layout) return layout;
+      }
+      return { words: [], size: 8 };
+    }
+    const gap = 16;
+    const pictures = VIDEO_WIDTHS.map((videoWidth) => {
+      const video = { x: 0, y: 0, width: videoWidth, height: videoWidth * 9 / 16 };
+      const beside = { x: videoWidth + gap, y: gap, width: width - videoWidth - 2 * gap, height: height - 2 * gap };
+      // A narrow column would break every line, so that text goes below the video only.
+      const besideFits = beside.width >= 280;
+      const below = {
+        x: gap,
+        y: video.height + gap / 2,
+        width: (besideFits ? videoWidth : width) - 2 * gap,
+        height: height - video.height - gap,
+      };
+      return { video, areas: besideFits ? [beside, below] : [below] };
+    });
+    for (const { video, areas } of pictures) {
+      for (let size = 32; size >= READABLE; size -= 2) {
+        const layout = layOutText(context, text, areas, size);
+        if (layout) return { ...layout, video };
+      }
+    }
+    const { video, areas } = pictures.at(-1);
+    for (let size = READABLE - 2; size > 8; size -= 2) {
+      const layout = layOutText(context, text, areas, size);
+      if (layout) return { ...layout, video };
+    }
+    return { words: [], size: 8, video };
+  }
+
+  function createDataPicture(title, withVideo) {
+    const canvas = new OffscreenCanvas(DATA_PICTURE.width, DATA_PICTURE.height);
+    const context = canvas.getContext("2d", { alpha: false });
+    const fps = withVideo ? VIDEO_PICTURE_FPS : DATA_PICTURE_FPS;
+    // Unlike a canvas's own stream, it keeps going while the tab is behind another window.
+    const track = new MediaStreamTrackGenerator({ kind: "video" });
+    track.contentHint = withVideo ? "detail" : "text";
+    const writer = track.writable.getWriter();
+    let text = `${title}\nStatus: Waiting for data`;
+    let lost = false;
+    let layout;
+    let videoReader = null;
+    let videoFrame = null;
+
+    function drawText() {
+      context.fillStyle = lost ? "#5b0f14" : "#0b0f17";
+      context.fillRect(0, 0, DATA_PICTURE.width, DATA_PICTURE.height);
+      const shown = lost ? `CONNECTION LOST\nStatus: The data below is old. Do not use it.\n${text}` : text;
+      layout = layOutPicture(context, shown, withVideo && !lost);
+      context.textBaseline = "top";
+      context.font = dataFont(layout.size, true);
+      for (const { word, x, y, color } of layout.words) {
+        context.fillStyle = color;
+        context.fillText(word, x, y);
+      }
+      drawVideo();
+    }
+
+    function drawVideo() {
+      if (!layout.video) return;
+      const { x, y, width, height } = layout.video;
+      if (!videoFrame) {
+        context.fillStyle = "#000000";
+        context.fillRect(x, y, width, height);
+        return;
+      }
+      const scale = Math.min(width / videoFrame.displayWidth, height / videoFrame.displayHeight);
+      const w = videoFrame.displayWidth * scale;
+      const h = videoFrame.displayHeight * scale;
+      context.drawImage(videoFrame, x + (width - w) / 2, y + (height - h) / 2, w, h);
+    }
+
+    let sentAt = performance.now();
+    function send() {
+      const now = performance.now();
+      drawVideo();
+      // A hidden tab's timers run once a second, so make up for the frames in between.
+      const count = Math.min(fps, Math.max(1, Math.round((now - sentAt) / 1000 * fps)));
+      for (let index = 1; index <= count; index++) {
+        const frame = new VideoFrame(canvas, { timestamp: Math.round((sentAt + (now - sentAt) * index / count) * 1000) });
+        writer.write(frame).catch(() => frame.close());
+      }
+      sentAt = now;
+    }
+    const timer = setInterval(send, 1000 / fps);
+    drawText();
+    return {
+      track,
+      /** An observation is the source's complete state, so it replaces the last one. */
+      show(content) {
+        const next = (Array.isArray(content) ? content : []).flatMap((item) => item?.type === "text" ? [item.text] : []).join("\n");
+        if (!next || next === text) return;
+        text = next;
+        drawText();
+      },
+      async showVideo(sourceTrack) {
+        void videoReader?.cancel().catch(() => {});
+        const reader = new MediaStreamTrackProcessor({ track: sourceTrack, maxBufferSize: 1 }).readable.getReader();
+        videoReader = reader;
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) return;
+            if (videoReader !== reader) return value.close();
+            videoFrame?.close();
+            videoFrame = value;
+          }
+        } catch (err) {
+          console.warn("[MCP Channels] Could not read the source's video:", err);
+        }
+      },
+      setLost(value) {
+        if (lost === value) return;
+        lost = value;
+        drawText();
+      },
+      stop() {
+        clearInterval(timer);
+        void videoReader?.cancel().catch(() => {});
+        videoReader = null;
+        videoFrame?.close();
+        videoFrame = null;
+      },
+    };
+  }
+
+  // =========================================================================
   // 7. MCP App Iframe Relay (SEP-1865 Iframes Rendered in ChatGPT)
   // =========================================================================
 
@@ -917,6 +1232,9 @@
 
     dc.onclose = () => {
       state.dataChannelState = "closed";
+      // A connection ends with its data channel. The peer itself may notice only seconds later.
+      if (dc === mcpDc && state.connectionState === "open") state.connectionState = "closed";
+      dataPicture?.setLost(true);
       emitStateSoon();
     };
 
@@ -930,9 +1248,14 @@
         state.messagesIn += 1;
         state.lastMessageAt = Date.now();
         const message = typeof ev.data === "string" ? JSON.parse(ev.data) : null;
+        if (message?.kind === "observation") dataPicture?.show(message.content);
+        if (message?.kind === "ended") {
+          state.connectionState = "closed";
+          dataPicture?.setLost(true);
+        }
         if (message?.kind !== "app") return emitStateSoon();
         const { payload } = message;
-        if (payload && typeof payload === "object" && payload.type === "scene:state") {
+        if (payload && typeof payload === "object" && /:state$/.test(payload.type)) {
           state.sceneState = payload;
         }
         emitStateSoon();
@@ -1031,6 +1354,8 @@
       mcpRemoteVideoTrack = null;
     }
     mcpRemoteStream = null;
+    dataPicture?.stop();
+    dataPicture = null;
 
     cleanupDecoderVideo();
     emitStateNow();
@@ -1041,6 +1366,9 @@
   async function prepareWebRTCOffer({
     serverUrl,
     channelId,
+    title = "Live data",
+    video = true,
+    data = !video,
     dataChannelLabel = "mcp-realtime",
     iceServers,
     iceGatherTimeoutMs = 1500,
@@ -1065,9 +1393,17 @@
     internalPcs.add(pc);
     mcpPc = pc;
 
-    const transceiver = pc.addTransceiver("video", { direction: "recvonly" });
-    if (transceiver?.sender) internalSenders.add(transceiver.sender);
-    preferVp8OnTransceiver(transceiver);
+    if (video) {
+      const transceiver = pc.addTransceiver("video", { direction: "recvonly" });
+      if (transceiver?.sender) internalSenders.add(transceiver.sender);
+      preferVp8OnTransceiver(transceiver);
+    }
+    if (data) {
+      dataPicture = createDataPicture(title, video);
+      mcpRemoteVideoTrack = dataPicture.track;
+      mcpRemoteStream = new MediaStream([dataPicture.track]);
+      ensureDecoderVideo(mcpRemoteStream);
+    }
 
     const dc = pc.createDataChannel(dataChannelLabel, { ordered: true });
     bindMcpDataChannel(dc);
@@ -1084,6 +1420,11 @@
         ev.track.kind === "video" ? ev.track : stream.getVideoTracks()[0] ?? null;
 
       if (!videoTrack) return;
+      if (dataPicture) {
+        // The picture with the data in it is what ChatGPT gets.
+        void dataPicture.showVideo(videoTrack);
+        return;
+      }
 
       mcpRemoteStream = stream;
       mcpRemoteVideoTrack = videoTrack;
@@ -1107,6 +1448,7 @@
         case "connected":
           state.connectionState = "open";
           state.error = null;
+          dataPicture?.setLost(false);
           emitStateNow();
           if (state.sessionId) {
             postToAppIframes({
@@ -1123,6 +1465,7 @@
         case "failed":
           state.connectionState = "error";
           state.error = "WebRTC ICE/DTLS connection failed";
+          dataPicture?.setLost(true);
           emitStateNow();
           if (state.sessionId) {
             postToAppIframes({
@@ -1137,6 +1480,7 @@
         case "closed":
           if (state.connectionState !== "idle") {
             state.connectionState = "closed";
+            dataPicture?.setLost(true);
             emitStateNow();
           }
           break;
@@ -1241,6 +1585,15 @@
             break;
           }
 
+          case "ATTACH_PICTURE":
+            replyOk(await attachPicture(Boolean(payload.sheet)));
+            break;
+
+          case "SET_ATTACH_WHILE_TYPING":
+            attachWhileTyping = Boolean(payload.enabled);
+            replyOk({ enabled: attachWhileTyping });
+            break;
+
           case "ATTACH_HUD_VIDEO": {
             bindHudVideoElement();
             replyOk({ attached: Boolean(mcpRemoteStream && state.attached) });
@@ -1274,7 +1627,7 @@
           attachIframe(event.source);
           postToBridge("IFRAME_SIGNAL", {
             signal: "realtime/ready",
-            channelId: data.channelId ?? "security-cam-feed",
+            channelId: data.channelId ?? null,
             params: data.params ?? null,
           });
         } else if (data.type === "realtime/app") {
@@ -1282,10 +1635,11 @@
             sendMcpDataChannelPayload(data.payload);
           }
         } else if (data.type === "realtime/request-open") {
-          attachIframe(event.source);
+          // An app that shows the source itself needs no copy of it.
+          if (data.relay !== false) attachIframe(event.source);
           postToBridge("IFRAME_SIGNAL", {
             signal: "realtime/request-open",
-            channelId: data.channelId ?? "security-cam-feed",
+            channelId: data.channelId ?? null,
             serverUrl: data.serverUrl ?? null,
             params: data.params ?? null,
           });
@@ -1293,23 +1647,15 @@
         return;
       }
 
-      // Detect connect_camera_feed structured tool results / widget postMessages
-      const structured =
-        data.structuredContent ??
-        data.params?.structuredContent ??
-        data.result?.structuredContent ??
-        null;
-      const toolName = data.toolName ?? data.name ?? data.params?.name ?? null;
-
-      if (
-        toolName === "connect_camera_feed" ||
-        (structured && structured.sourceId === "security-cam-feed")
-      ) {
+      // A tool result that refers to a realtime source
+      const meta = data._meta ?? data.params?._meta ?? data.result?._meta;
+      const reference = meta?.["io.modelcontextprotocol/realtime"];
+      if (typeof reference?.sourceId === "string") {
         attachIframe(event.source);
         postToBridge("IFRAME_SIGNAL", {
-          signal: "connect_camera_feed",
-          channelId: structured?.channelId ?? "security-cam-feed",
-          params: structured?.params ?? (data.params?.arguments ?? null),
+          signal: "tool-result",
+          channelId: reference.sourceId,
+          params: reference.params ?? null,
         });
       }
     }

@@ -18,6 +18,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "start": "tsx examples/run-all.ts",
     "dev": "tsx examples/run-all.ts",
+    "chatgpt:iss": "tsx examples/chatgpt-iss.ts",
     "host": "pnpm --filter @mcp-realtime/realtime-host dev",
     "cli": "pnpm --filter @mcp-realtime/headless-cli start --",
     "agent": "pnpm --filter @mcp-realtime/live-agent start --",

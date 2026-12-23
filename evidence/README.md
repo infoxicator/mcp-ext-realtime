@@ -13,6 +13,10 @@ A later task, [10](#10-an-unfamiliar-terminal), adds ordered data: a terminal. T
 limit its scope to audio and video, which [went too far](../proposals/realtime/decisions.md#why-we-widened-the-scope-again). The
 [next experiments](../proposals/realtime/proposal.md#what-to-try-next) should measure outcomes.
 
+> **Later note, 23 December 2026.** The numbers below are unchanged, but two conclusions were worded too strongly. Tools with Events are said to "perform the same" as realtime for a terminal: that is
+> true of the delay for a key, and not of traffic, requests, recovery or flow control, which [the table](#10-an-unfamiliar-terminal) shows. The cost of staying connected was not measured. And a host is said to be unable to stop
+> an App's own connection: it can close the App and restrict where it connects, but has no agreed way to manage one stream. See [decisions.md](../proposals/realtime/decisions.md#what-the-second-review-changed).
+
 ## At a glance
 
 | Task | What we found | What it suggests | Confidence |
@@ -609,7 +613,7 @@ independent review found this. With real keys, agents would have waited for each
 | Silence, a person who speaks first, stop and go on, two agents that object at once, late answers, the limit | The same tests | Pass |
 | A question asked only aloud, a correction, a person who interrupts aloud, and an answer to that | `pnpm evidence:agents-aloud --answers stand-in`. Real speech, recognition, server and hosts. **Fixed answers in the place of a model** | One agent stopped another in the middle. The person's voice stopped an agent after 0.2 s. [Transcript](results/agents-aloud-stand-in.md) |
 | The same with a real model | One try with Qwen3 8B on the author's laptop | **Not passed.** It answered a new question in its own words, but after 19.6 s. No agent corrected another, and the follow-up got no answer. The laptop was too slow to run three agents |
-| The same with voice models of OpenAI, xAI and Meta | – | **Not tried.** It needs keys |
+| The same with voice models of OpenAI, xAI and Meta | Four short runs with real accounts, with a typed question | They spoke and interrupted each other. **Too few runs to judge** how well. See "What it does not show" below |
 
 **What depends on the model.** The three kinds need different things, and most assistants today are the first:
 

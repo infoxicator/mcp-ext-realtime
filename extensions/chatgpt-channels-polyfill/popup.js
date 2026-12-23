@@ -24,7 +24,10 @@ const els = {
   serverMeta: $("server-meta"),
   btnDiscover: $("btn-discover"),
   channelSelect: $("channel-select"),
-  cameraSelect: $("camera-select"),
+  cameraControls: $("camera-controls"),
+  btnPicture: $("btn-picture"),
+  btnSheet: $("btn-sheet"),
+  toggleTyping: $("toggle-typing"),
   btnAttach: $("btn-attach"),
   btnDisconnect: $("btn-disconnect"),
   livePanel: $("live-panel"),
@@ -50,9 +53,9 @@ let localBusy = false;
 
 let bridgeState = {
   settings: {
-    serverUrl: "http://localhost:3101/mcp",
-    selectedChannelId: "security-cam-feed",
-    cameraId: "front-driveway",
+    serverUrl: "http://localhost:3114/mcp",
+    selectedChannelId: null,
+    attachWhileTyping: false,
     hudVisible: true,
     autoAttachOnIframeSignal: false,
   },
@@ -155,23 +158,32 @@ function render() {
 
   // Hook status badge
   let badgeClass = "";
-  let badgeText = "Waiting for ChatGPT Voice+Video session";
+  let badgeText = "Attach a feed, and then start Voice";
 
   if (!isChatgptTab) {
     badgeClass = "";
-    badgeText = "Open chatgpt.com to hook ChatGPT Live Voice+Video";
+    badgeText = "Open chatgpt.com to attach a feed";
   } else if (pageState?.connectionState === "error") {
     badgeClass = "error";
     badgeText = pageState.error || "WebRTC connection error";
+  } else if (pageState?.attached && pageState.connectionState === "closed") {
+    badgeClass = "error";
+    badgeText = "The source ended or cannot be reached. Disconnect, and attach it again";
+  } else if (pageState?.attached && pageState.videoOffer === "refused") {
+    badgeClass = "error";
+    badgeText = "This Voice session takes no video. Add pictures to your messages instead";
+  } else if (pageState?.attached && pageState.videoOffer === "accepted") {
+    badgeClass = pageState.videoReceived ? "active" : "waiting";
+    badgeText = `Sending live video to ChatGPT: ${pageState.videoFramesSent} frames${pageState.videoReceived ? ", and it receives them" : ""}`;
   } else if (hook.activeSwappedSenderCount > 0) {
     badgeClass = "active";
-    badgeText = `Hooked into ChatGPT RTCRtpSender (active ×${hook.activeSwappedSenderCount})`;
+    badgeText = "Connecting the video to ChatGPT";
   } else if (pageState?.attached) {
     badgeClass = "waiting";
-    badgeText = "Waiting for ChatGPT Voice+Video session (auto-swaps on start)";
+    badgeText = "Attached. Now start Voice in ChatGPT, or add a picture to a message";
   } else if (hook.trackedVideoSenderCount > 0) {
     badgeClass = "";
-    badgeText = `ChatGPT video sender detected (${hook.trackedVideoSenderCount}) — ready to attach`;
+    badgeText = "Voice is on. Attach a feed to show it";
   }
 
   els.statusDot.className = `dot ${badgeClass}`;
@@ -212,7 +224,7 @@ function render() {
   const optionsList =
     webrtcChannels.length > 0
       ? webrtcChannels
-      : [{ id: settings.selectedChannelId || "security-cam-feed", title: "Security camera feed" }];
+      : [{ id: settings.selectedChannelId ?? "", title: settings.selectedChannelId ? "" : "First live source" }];
 
   const existingKeys = Array.from(els.channelSelect.options)
     .map((o) => o.value)
@@ -223,19 +235,18 @@ function render() {
     for (const ch of optionsList) {
       const opt = document.createElement("option");
       opt.value = ch.id;
-      opt.textContent = ch.title && ch.title !== ch.id ? `${ch.id} — ${ch.title}` : ch.id;
+      opt.textContent = ch.title || ch.id;
       els.channelSelect.appendChild(opt);
     }
   }
   els.channelSelect.value = settings.selectedChannelId || optionsList[0].id;
-  els.cameraSelect.value = settings.cameraId || "front-driveway";
 
   // Buttons
   els.btnDiscover.disabled = busy;
   els.btnDiscover.textContent = bridgeState.busyAction === "discovering" ? "Discovering…" : "Discover";
   els.btnAttach.disabled = busy || !isChatgptTab;
   els.btnAttach.textContent =
-    bridgeState.busyAction === "attaching" ? "Connecting WebRTC…" : "Attach to ChatGPT Live Video";
+    bridgeState.busyAction === "attaching" ? "Connecting WebRTC…" : "Attach to ChatGPT";
   els.btnAttach.classList.toggle("hidden", Boolean(pageState?.attached));
   els.btnDisconnect.classList.toggle("hidden", !pageState?.attached);
   els.btnDisconnect.disabled = busy;
@@ -253,8 +264,9 @@ function render() {
 
     const scene = pageState.sceneState;
     els.previewBadge.textContent = scene
-      ? `LIVE · ${scene.source.toUpperCase()} · ${pageState.videoWidth || 640}×${pageState.videoHeight || 360}`
-      : `LIVE · ${pageState.connectionState}`;
+      ? `${(scene.footage ?? scene.source ?? "").toUpperCase()} · ${pageState.videoWidth || 640}×${pageState.videoHeight || 360}`
+      : pageState.connectionState;
+    els.cameraControls.classList.toggle("hidden", !scene?.ptz);
 
     if (scene?.anomaly) {
       els.anomalyBanner.classList.remove("hidden");
@@ -264,7 +276,7 @@ function render() {
     }
 
     els.hudCamera.textContent = scene?.cameraName ?? pageState.channelId ?? "—";
-    els.hudPtz.textContent = scene
+    els.hudPtz.textContent = scene?.ptz
       ? `${scene.ptz.pan}° / ${scene.ptz.tilt}° / ${scene.ptz.zoom}×`
       : "—";
     els.hudSpotlight.textContent = scene?.spotlight ? "On" : "Off";
@@ -273,6 +285,7 @@ function render() {
     els.btnSpotlight.classList.toggle("btn-accent", Boolean(scene?.spotlight));
   }
 
+  els.toggleTyping.checked = Boolean(settings.attachWhileTyping);
   els.toggleHud.checked = Boolean(settings.hudVisible);
   els.toggleAutoIframe.checked = Boolean(settings.autoAttachOnIframeSignal);
 }
@@ -314,7 +327,7 @@ async function handleAttach(override = {}) {
       options: {
         serverUrl: url,
         channelId: override.channelId ?? els.channelSelect.value,
-        cameraId: override.cameraId ?? els.cameraSelect.value,
+        params: override.params,
       },
     });
     bridgeState = res.state;
@@ -377,7 +390,7 @@ els.btnSignalAttach.addEventListener("click", () => {
   void handleAttach({
     serverUrl: sig?.serverUrl || els.serverUrl.value,
     channelId: sig?.channelId || els.channelSelect.value,
-    cameraId: sig?.params?.cameraId || els.cameraSelect.value,
+    params: sig?.params || undefined,
   });
 });
 
@@ -387,8 +400,19 @@ els.serverUrl.addEventListener("change", () => {
 els.channelSelect.addEventListener("change", () => {
   void updateSetting({ selectedChannelId: els.channelSelect.value });
 });
-els.cameraSelect.addEventListener("change", () => {
-  void updateSetting({ cameraId: els.cameraSelect.value });
+for (const [button, sheet] of [[els.btnPicture, false], [els.btnSheet, true]]) {
+  button.addEventListener("click", async () => {
+    localError = null;
+    try {
+      await sendTab({ type: "TAB_ATTACH_PICTURE", sheet });
+    } catch (err) {
+      localError = err instanceof Error ? err.message : String(err);
+    }
+    render();
+  });
+}
+els.toggleTyping.addEventListener("change", () => {
+  void updateSetting({ attachWhileTyping: els.toggleTyping.checked });
 });
 els.toggleHud.addEventListener("change", () => {
   void updateSetting({ hudVisible: els.toggleHud.checked });

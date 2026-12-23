@@ -13,6 +13,10 @@
       "types": "./dist/server.d.ts",
       "default": "./dist/server.js"
     },
+    "./direct-client": {
+      "types": "./dist/direct-client.d.ts",
+      "default": "./dist/direct-client.js"
+    },
     "./view": {
       "types": "./dist/view.d.ts",
       "default": "./dist/view.js"

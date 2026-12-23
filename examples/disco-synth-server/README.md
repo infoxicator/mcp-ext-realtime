@@ -1,42 +1,87 @@
-# Disco Studio
+# Disco Studio (`disco-synth-server`)
 
-A shared four-bar groove on port 3109. The server owns the musical clock. Each App makes the sound itself with Web Audio, so only
-notes and settings travel, not audio.
+> **Port:** `3109` · **Transport:** WebSocket (`/realtime/ws`) · **Source ID:** `disco-synth-studio` · **State Resource:** `disco://studio/state` · **MCP App:** `ui://disco-synth/mcp-app.html`
 
-Run it with `pnpm build:ext && pnpm disco`, and its tests with `pnpm test:disco` and `pnpm smoke:disco`.
+A shared four-bar disco groove and live 3D studio where the **server owns the musical clock**. Each connected MCP App synthesizes audio locally with **Web Audio** inside its `connect-src 'none'` sandbox, so only musical state, beat pulses, and queued bar-boundary transitions travel over the wire — never raw audio.
+
+![Disco Studio running in the MCP Realtime Host Playground](../../docs/screenshots/disco-synth-server.png)
+
+## How It Works
+
+```mermaid
+flowchart LR
+  Clock["Server Musical Clock\n(4-bar progression + transition queue)"] <--> Server["disco-synth-server (:3109)"]
+  Server <-->|"WebSocket /realtime/ws (beat sync + patches)"| Host["MCP Realtime Host"]
+  Host <-->|"postMessage"| App["Sandboxed Web Audio Synth & 3D Visuals\n(connect-src 'none')"]
+  Model["Model / Agent"] -->|"disco_get_state / disco_apply_patch"| Server
+```
+
+### Tools
 
 | Tool | What it does |
 | --- | --- |
-| `open_disco_studio` | Opens the App and returns the groove |
-| `disco_get_state` | Returns the groove, exact values and the bar and beat playing now |
-| `disco_apply_patch` | Changes tempo, chords, stems, melody, effects, visuals or a whole preset |
+| `open_disco_studio` | Opens the App (`ui://disco-synth/mcp-app.html`) and returns the current groove + realtime reference |
+| `disco_get_state` | Returns the groove, exact parameter values, and the bar & beat playing now |
+| `disco_apply_patch` | Changes tempo, chords, stems, melody, effects, visuals, or a whole preset atomically |
 
-Changes start on a beat or a bar, so the result says either that the change was applied, or that it is queued and from which bar.
-A change takes the groove revision the model last saw. It is refused if someone else changed the same setting after that.
+### Musical Clock & State Model
 
-**The state** lists the tempo, chords, stems, effects, what is queued, and the changes of the last five minutes with who made them.
-It leaves out the bar and beat playing now, which would change it all the time and say nothing new. The resource
-`disco://studio/state` and the observations on the `disco-synth-studio` source carry the same text. Everyone who can reach the
-server shares one groove.
+- While playing, chord and preset changes are queued for the **next bar**, play/pause applies immediately, and other changes start at the **next beat**. Tool results say whether a change was applied immediately or queued (and from which bar).
+- A change takes the groove `revision` the model last saw and is refused if someone else changed the same setting after that.
+- **The state** lists the tempo, chords, stems, effects, what is queued, and the changes of the last five minutes with who made them. It intentionally leaves out the bar and beat playing now (which would churn state constantly and add nothing new). The resource `disco://studio/state` and the observations on `disco-synth-studio` carry the exact same text. Everyone who can reach the server shares one groove.
 
-## Existing MCP features or realtime?
+## How to Run
+
+### Standalone
+
+```bash
+pnpm build:ext && pnpm disco
+```
+
+Or run with every demo using `pnpm start`. Open **http://localhost:8080** → **Feeds** → **Disco Studio**, and press **Start Audio**.
+
+### Try a Multi-Change Prompt
+
+Ask a model for several musical changes in one prompt (or in zero-key Mock mode, type `disco_apply_patch {"bars":["Dm7","Dm7","Fmaj7","G7"],"bpm":124}`):
+
+> *"Switch to phaser organ, add tambourine, and play D minor 7 for two bars, then F major 7, then G7."*
+
+It applies the whole patch cleanly via `disco_apply_patch`. Both `disco_get_state` and `disco_apply_patch` also work without opening a realtime source:
+
+```bash
+pnpm cli --url http://localhost:3109/mcp --call disco_get_state
+```
+
+## Show the Comparison
+
+1. Press **Start Audio**, then choose two presets a few seconds apart (with **Compare** open in the Host Playground or `--compare` in the CLI). Each preset produces one update when it is queued and another when it starts.
+2. Mute and unmute stems as fast as you can. Both subscribed resources and observations coalesce to **at most two updates a second**, and end with the exact same mixer state.
+3. Ask the model: *"Switch to phaser organ, add tambourine, and play D minor 7 for two bars, then F major 7, then G7."*
+
+## How to Test
+
+```bash
+# Unit and integration tests
+pnpm test:disco
+
+# Full WebSocket smoke test on port 13109 (run `pnpm build:demos` first)
+pnpm smoke:disco
+```
+
+## Existing MCP Features or Realtime?
 
 | Part | What it gives this demo |
 | --- | --- |
-| Only tools | A model can read and change the groove, and learns when a change will be heard. |
-| Resource subscription | The host hears when a queued change starts and when someone else changes the groove. No App needed. |
-| Events | Not used. "The user pressed Play" could be one, but the latest groove is what matters. |
-| App | The controls, the sound and the visuals. Alone, it could play a groove that it reads from time to time, but not in time with other listeners. |
-| Realtime connection | Carries the clock on every beat, so that all listeners play together, and the state as observations. |
+| **Only tools** | A model can read and change the groove, and learns when a change will be heard. |
+| **Resource subscription** | The host hears when a queued change starts and when someone else changes the groove. No App needed. |
+| **Events** | Not used. *"The user pressed Play"* could be one, but the latest groove is what matters. |
+| **App** | The controls, the sound, and the visuals. Alone, it could play a groove that it reads from time to time, but not in time with other listeners. |
+| **Realtime connection** | Carries the clock on every beat, so that all listeners play together, and the state as observations. |
 
-**For realtime here:** a beat at 160 BPM lasts 375 ms. The App needs the clock on time, and tool calls or subscriptions at two updates
-a second cannot give it. Observations share the connection that the App already uses.
+### For realtime here (Pros)
+- A beat at 160 BPM lasts **375 ms**. The App needs the clock on time, and tool calls or subscriptions at two updates a second cannot give it.
+- Observations share the connection that the App already uses.
 
-**Against:** the clock is for the App, not the model. The model changes the groove a few times a minute, and a tool call or a
-subscription is quick enough for that. One person listening alone needs no server clock.
-
-## Show the comparison
-
-1. Press **Start Audio**, then choose two presets a few seconds apart. Each one is an update when it is queued and another when it starts.
-2. Mute and unmute stems as fast as you can. Both ways send at most two updates a second, and end with the same mixer.
-3. Ask the model: "Switch to phaser organ, add tambourine, and play D minor 7 for two bars, then F major 7, then G7."
+### Against (Cons)
+- The clock is for the App, not the model. The model changes the groove a few times a minute, and a tool call or a subscription is quick enough for that.
+- One person listening alone needs no server clock.
