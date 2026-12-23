@@ -97,6 +97,11 @@
     messagesIn: 0,
     messagesOut: 0,
     lastMessageAt: null,
+    /** Whether ChatGPT's server takes video in the current Voice session: none | accepted | refused. */
+    videoOffer: "none",
+    videoFramesSent: 0,
+    /** Whether ChatGPT's server reports that it receives the video. */
+    videoReceived: false,
   };
 
   // =========================================================================
@@ -331,11 +336,14 @@
       return;
     }
 
-    const restoreTrack = isTrackLive(record.originalTrack)
-      ? record.originalTrack
-      : isTrackLive(lastRealWebcamTrack)
-        ? lastRealWebcamTrack
-        : null;
+    // A sender that ChatGPT never gave a track must not get the webcam.
+    const restoreTrack = !record.originalTrack
+      ? null
+      : isTrackLive(record.originalTrack)
+        ? record.originalTrack
+        : isTrackLive(lastRealWebcamTrack)
+          ? lastRealWebcamTrack
+          : null;
 
     const prevInjected = record.injectedTrack;
     record.active = false;
@@ -490,6 +498,33 @@
     return transceiver;
   };
 
+  // On the web, ChatGPT Voice negotiates video but never sends any: its sender has no track. The swap
+  // fills it. This reports what became of it, from the connection and not from what the hook intended.
+  async function followVideo() {
+    let videoOffer = "none";
+    let framesSent = 0;
+    let received = false;
+    for (const pc of state.attached ? trackedPcs : []) {
+      const transceivers = pc.connectionState === "connected" ? pc.getTransceivers() : [];
+      if (!transceivers.some(({ sender }) => sender.track?.kind === "audio")) continue;
+      const video = transceivers.find(({ sender }) => trackedVideoSenders.has(sender));
+      if (!video?.currentDirection?.startsWith("send")) {
+        videoOffer = "refused";
+        continue;
+      }
+      videoOffer = "accepted";
+      for (const report of (await video.sender.getStats()).values()) {
+        if (report.type === "outbound-rtp") framesSent = Math.max(framesSent, report.framesSent ?? 0);
+        if (report.type === "remote-inbound-rtp") received = true;
+      }
+      break;
+    }
+    if (videoOffer === state.videoOffer && framesSent === state.videoFramesSent && received === state.videoReceived) return;
+    Object.assign(state, { videoOffer, videoFramesSent: framesSent, videoReceived: received });
+    emitStateSoon();
+  }
+  setInterval(() => void followVideo().catch(() => {}), 1000);
+
   NativeRTCPeerConnection.prototype.removeTrack = function patchedRemoveTrack(sender) {
     if (!internalPcs.has(this) && trackedVideoSenders.has(sender)) {
       const record = trackedVideoSenders.get(sender);
@@ -518,9 +553,12 @@
 
       const record = trackedVideoSenders.get(this);
 
+      // ChatGPT has no camera on the web, so clearing its empty sender is not a request to stop the feed
+      if (newTrack === null && record?.active && !record.originalTrack) return Promise.resolve();
+
       // App explicitly muting/stopping its video sender
       if (newTrack === null && record) {
-        record.pausedByApp = true;
+        record.pausedByApp = Boolean(record.originalTrack);
         record.active = false;
         safeStopInjectedClone(record.injectedTrack);
         record.injectedTrack = null;
@@ -739,6 +777,91 @@
   }
 
   // =========================================================================
+  // 6b. Pictures for the chat, when ChatGPT does not accept video
+  // =========================================================================
+
+  const SHEET_SIDE = 3;
+  const PICTURE = { width: 640, height: 360 };
+  /** One picture a second, for the last nine seconds. */
+  let recent = [];
+
+  function drawCurrent() {
+    if (!state.attached || !decoderVideoEl || decoderVideoEl.readyState < 2 || !decoderVideoEl.videoWidth) return null;
+    const canvas = Object.assign(document.createElement("canvas"), PICTURE);
+    canvas.getContext("2d", { alpha: false }).drawImage(decoderVideoEl, 0, 0, PICTURE.width, PICTURE.height);
+    return { canvas, at: new Date() };
+  }
+
+  setInterval(() => {
+    if (!state.attached) recent = [];
+    const picture = drawCurrent();
+    if (picture) recent = [...recent, picture].slice(-SHEET_SIDE * SHEET_SIDE);
+  }, 1000);
+
+  /** The current picture, or the last seconds as a grid, so that the model also sees movement. */
+  async function pictureFile(sheet) {
+    const pictures = sheet && recent.length > 1 ? recent : [drawCurrent()];
+    if (!pictures[0]) throw new Error("There is no video yet.");
+    const columns = pictures.length > 1 ? SHEET_SIDE : 1;
+    const canvas = document.createElement("canvas");
+    canvas.width = PICTURE.width * columns;
+    canvas.height = PICTURE.height * Math.ceil(pictures.length / columns);
+    const context = canvas.getContext("2d", { alpha: false });
+    context.font = "600 20px system-ui, sans-serif";
+    pictures.forEach((picture, index) => {
+      const x = (index % columns) * PICTURE.width;
+      const y = Math.floor(index / columns) * PICTURE.height;
+      context.drawImage(picture.canvas, x, y);
+      const label = `${pictures.length > 1 ? `${index + 1}/${pictures.length}  ` : ""}${picture.at.toISOString().slice(11, 19)} UTC`;
+      context.fillStyle = "rgba(0, 0, 0, 0.65)";
+      context.fillRect(x, y, context.measureText(label).width + 16, 30);
+      context.fillStyle = "#fff";
+      context.fillText(label, x + 8, y + 22);
+    });
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    return new File([blob], `live-${pictures.length > 1 ? "last-seconds" : "now"}.jpg`, { type: "image/jpeg" });
+  }
+
+  const findComposer = () => document.querySelector("#prompt-textarea, form [contenteditable='true'], form textarea");
+
+  /** Adds a picture to the message the user is writing, as if they had pasted it. They still send it. */
+  async function attachPicture(sheet) {
+    const composer = findComposer();
+    if (!composer) throw new Error("Could not find ChatGPT's message box.");
+    const files = new DataTransfer();
+    files.items.add(await pictureFile(sheet));
+    const paste = new ClipboardEvent("paste", { clipboardData: files, bubbles: true, cancelable: true });
+    if (!composer.dispatchEvent(paste)) return { via: "paste" };
+    const input = [...document.querySelectorAll("input[type='file']")].find(({ accept }) => !accept || /image/.test(accept));
+    if (!input) throw new Error("ChatGPT did not take the picture.");
+    input.files = files.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return { via: "file input" };
+  }
+
+  // With this on, each message carries what the feed showed when the user started to write it.
+  let attachWhileTyping = false;
+  let attachedToDraft = false;
+  document.addEventListener("input", (event) => {
+    const composer = findComposer();
+    if (!composer || !(event.target instanceof Node) || !composer.contains(event.target)) return;
+    const empty = !(composer.value ?? composer.textContent).trim();
+    if (empty) attachedToDraft = false;
+    else if (attachWhileTyping && state.attached && !attachedToDraft) {
+      attachedToDraft = true;
+      attachPicture(true).catch((error) => {
+        attachedToDraft = false;
+        console.warn("[MCP Channels]", error);
+      });
+    }
+  }, true);
+  // Sending empties the message box without an input event.
+  setInterval(() => {
+    const composer = attachedToDraft && findComposer();
+    if (composer && !(composer.value ?? composer.textContent).trim()) attachedToDraft = false;
+  }, 500);
+
+  // =========================================================================
   // 7. MCP App Iframe Relay (SEP-1865 Iframes Rendered in ChatGPT)
   // =========================================================================
 
@@ -932,7 +1055,7 @@
         const message = typeof ev.data === "string" ? JSON.parse(ev.data) : null;
         if (message?.kind !== "app") return emitStateSoon();
         const { payload } = message;
-        if (payload && typeof payload === "object" && payload.type === "scene:state") {
+        if (payload && typeof payload === "object" && /:state$/.test(payload.type)) {
           state.sceneState = payload;
         }
         emitStateSoon();
@@ -1241,6 +1364,15 @@
             break;
           }
 
+          case "ATTACH_PICTURE":
+            replyOk(await attachPicture(Boolean(payload.sheet)));
+            break;
+
+          case "SET_ATTACH_WHILE_TYPING":
+            attachWhileTyping = Boolean(payload.enabled);
+            replyOk({ enabled: attachWhileTyping });
+            break;
+
           case "ATTACH_HUD_VIDEO": {
             bindHudVideoElement();
             replyOk({ attached: Boolean(mcpRemoteStream && state.attached) });
@@ -1274,7 +1406,7 @@
           attachIframe(event.source);
           postToBridge("IFRAME_SIGNAL", {
             signal: "realtime/ready",
-            channelId: data.channelId ?? "security-cam-feed",
+            channelId: data.channelId ?? null,
             params: data.params ?? null,
           });
         } else if (data.type === "realtime/app") {
@@ -1285,7 +1417,7 @@
           attachIframe(event.source);
           postToBridge("IFRAME_SIGNAL", {
             signal: "realtime/request-open",
-            channelId: data.channelId ?? "security-cam-feed",
+            channelId: data.channelId ?? null,
             serverUrl: data.serverUrl ?? null,
             params: data.params ?? null,
           });
@@ -1293,23 +1425,15 @@
         return;
       }
 
-      // Detect connect_camera_feed structured tool results / widget postMessages
-      const structured =
-        data.structuredContent ??
-        data.params?.structuredContent ??
-        data.result?.structuredContent ??
-        null;
-      const toolName = data.toolName ?? data.name ?? data.params?.name ?? null;
-
-      if (
-        toolName === "connect_camera_feed" ||
-        (structured && structured.sourceId === "security-cam-feed")
-      ) {
+      // A tool result that refers to a realtime source
+      const meta = data._meta ?? data.params?._meta ?? data.result?._meta;
+      const reference = meta?.["io.modelcontextprotocol/realtime"];
+      if (typeof reference?.sourceId === "string") {
         attachIframe(event.source);
         postToBridge("IFRAME_SIGNAL", {
-          signal: "connect_camera_feed",
-          channelId: structured?.channelId ?? "security-cam-feed",
-          params: structured?.params ?? (data.params?.arguments ?? null),
+          signal: "tool-result",
+          channelId: reference.sourceId,
+          params: reference.params ?? null,
         });
       }
     }

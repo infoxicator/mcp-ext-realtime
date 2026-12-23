@@ -16,9 +16,9 @@
   const HUD_VIDEO_ID = "mcp-channels-hud-video";
 
   const DEFAULT_SETTINGS = {
-    serverUrl: "http://localhost:3101/mcp",
-    selectedChannelId: "security-cam-feed",
-    cameraId: "front-driveway",
+    serverUrl: "http://localhost:3114/mcp",
+    selectedChannelId: null,
+    attachWhileTyping: false,
     hudVisible: true,
     autoAttachOnIframeSignal: false,
   };
@@ -130,11 +130,17 @@
     } catch {
       // Fall back to defaults
     }
+    applyAttachWhileTyping();
     renderHud();
+  }
+
+  function applyAttachWhileTyping() {
+    void callPageHook("SET_ATTACH_WHILE_TYPING", { enabled: settings.attachWhileTyping }).catch(() => {});
   }
 
   async function updateSettings(patch) {
     settings = { ...settings, ...patch };
+    if ("attachWhileTyping" in patch) applyAttachWhileTyping();
     try {
       await callBackground({ type: "MCP_SAVE_SETTINGS", patch });
     } catch {
@@ -184,9 +190,7 @@
 
   async function attachToChatGPT(options = {}) {
     const serverUrl = (options.serverUrl ?? settings.serverUrl).trim();
-    const channelId = (options.channelId ?? settings.selectedChannelId ?? "security-cam-feed").trim();
-    const cameraId = options.cameraId ?? settings.cameraId ?? "front-driveway";
-    const params = options.params ?? (channelId === "security-cam-feed" ? { cameraId } : {});
+    const params = options.params ?? {};
 
     busyAction = "attaching";
     lastActionError = null;
@@ -194,21 +198,16 @@
     renderHud();
 
     try {
-      await updateSettings({ serverUrl, selectedChannelId: channelId, cameraId });
-
-      // 1. Discover channels first if not yet discovered for this server
-      if (discoveredChannels.length === 0) {
-        try {
-          const discRes = await callBackground({
-            type: "MCP_DISCOVER_CHANNELS",
-            serverUrl,
-          });
-          discoveredServerInfo = discRes.discovery.serverInfo;
-          discoveredChannels = discRes.discovery.channels ?? [];
-        } catch {
-          // Proceed directly to realtime/open even if discover fails (e.g. custom server)
-        }
-      }
+      // 1. The server may have changed since the last time, so list its sources again
+      const { discovery } = await callBackground({ type: "MCP_DISCOVER_CHANNELS", serverUrl });
+      discoveredServerInfo = discovery.serverInfo;
+      discoveredChannels = discovery.channels ?? [];
+      const videoIds = discoveredChannels
+        .filter((ch) => ch.profiles?.includes("webrtc") && ch.media?.some(({ kind }) => kind === "video"))
+        .map(({ id }) => id);
+      const channelId = [options.channelId, settings.selectedChannelId].find((id) => videoIds.includes(id)) ?? videoIds[0];
+      if (!channelId) throw new Error("This server has no live video source.");
+      await updateSettings({ serverUrl, selectedChannelId: channelId });
 
       // 2. Create WebRTC offer in MAIN world (same browsing context as ChatGPT)
       const offerResult = await callPageHook("PREPARE_WEBRTC_OFFER", {
@@ -281,6 +280,18 @@
   async function sendChannelCommand(command) {
     const res = await callPageHook("SEND_CHANNEL_COMMAND", { command });
     return res;
+  }
+
+  async function attachPicture(sheet) {
+    lastActionError = null;
+    try {
+      return await callPageHook("ATTACH_PICTURE", { sheet });
+    } catch (err) {
+      lastActionError = err instanceof Error ? err.message : String(err);
+      throw err;
+    } finally {
+      renderHud();
+    }
   }
 
   function getFullBridgeState() {
@@ -385,6 +396,11 @@
 
         case "TAB_SEND_COMMAND": {
           const result = await sendChannelCommand(message.command);
+          return { ok: true, result };
+        }
+
+        case "TAB_ATTACH_PICTURE": {
+          const result = await attachPicture(Boolean(message.sheet));
           return { ok: true, result };
         }
 
@@ -603,6 +619,8 @@
       border-color: rgba(245, 158, 11, 0.5);
       color: #fde68a;
     }
+    .check { display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-size: 11px; }
+    .check input { width: auto; }
     .preview-box {
       position: relative;
       width: 100%;
@@ -714,7 +732,7 @@
 
         <div id="hook-badge" class="badge">
           <span id="badge-dot" class="dot"></span>
-          <span id="badge-text">Waiting for ChatGPT Voice+Video session</span>
+          <span id="badge-text">Not attached</span>
         </div>
 
         <div id="signal-banner" class="signal-banner hidden">
@@ -727,29 +745,20 @@
         <div class="col">
           <label for="input-url">MCP Server URL</label>
           <div class="row">
-            <input id="input-url" type="url" placeholder="http://localhost:3101/mcp" />
+            <input id="input-url" type="url" placeholder="http://localhost:3114/mcp" />
             <button id="btn-discover" class="btn">Discover</button>
           </div>
         </div>
 
         <div class="row">
           <div class="col" style="flex:1">
-            <label for="select-channel">WebRTC Channel</label>
-            <select id="select-channel">
-              <option value="security-cam-feed">security-cam-feed</option>
-            </select>
-          </div>
-          <div class="col" style="width:128px">
-            <label for="select-camera">Camera</label>
-            <select id="select-camera">
-              <option value="front-driveway">Front Driveway</option>
-              <option value="back-patio">Back Patio</option>
-            </select>
+            <label for="select-channel">Live source</label>
+            <select id="select-channel"></select>
           </div>
         </div>
 
         <div class="row">
-          <button id="btn-attach" class="btn btn-primary">Attach to ChatGPT Live Video</button>
+          <button id="btn-attach" class="btn btn-primary">Attach to ChatGPT</button>
           <button id="btn-disconnect" class="btn btn-danger hidden">Disconnect &amp; Restore</button>
         </div>
 
@@ -761,6 +770,13 @@
             <div id="anomaly-tag" class="anomaly-tag hidden"></div>
           </div>
 
+          <div class="row">
+            <button id="btn-picture" class="btn" style="flex:1" title="Adds the current picture to your message">Add picture</button>
+            <button id="btn-sheet" class="btn" style="flex:1" title="Adds the last nine seconds to your message, as a grid">Add last 9 s</button>
+          </div>
+          <label class="check"><input id="check-typing" type="checkbox" /> Add the last 9 s when I start a message</label>
+
+          <div id="camera-controls" class="col" style="gap:8px">
           <div class="telemetry">
             <div><span>Camera</span><strong id="tel-cam">—</strong></div>
             <div><span>PTZ</span><strong id="tel-ptz">0° / 0° / 1×</strong></div>
@@ -791,6 +807,7 @@
               <button class="btn" data-event="clear">Clear</button>
             </div>
           </div>
+          </div>
         </div>
       </div>
     `;
@@ -816,7 +833,10 @@
       inputUrl: q("input-url"),
       btnDiscover: q("btn-discover"),
       selectChannel: q("select-channel"),
-      selectCamera: q("select-camera"),
+      btnPicture: q("btn-picture"),
+      btnSheet: q("btn-sheet"),
+      checkTyping: q("check-typing"),
+      cameraControls: q("camera-controls"),
       btnAttach: q("btn-attach"),
       btnDisconnect: q("btn-disconnect"),
       liveSection: q("live-section"),
@@ -854,8 +874,10 @@
       void updateSettings({ selectedChannelId: hudEls.selectChannel.value });
     });
 
-    hudEls.selectCamera.addEventListener("change", () => {
-      void updateSettings({ cameraId: hudEls.selectCamera.value });
+    hudEls.btnPicture.addEventListener("click", () => void attachPicture(false).catch(() => {}));
+    hudEls.btnSheet.addEventListener("click", () => void attachPicture(true).catch(() => {}));
+    hudEls.checkTyping.addEventListener("change", () => {
+      void updateSettings({ attachWhileTyping: hudEls.checkTyping.checked });
     });
 
     hudEls.btnDiscover.addEventListener("click", () => {
@@ -866,7 +888,6 @@
       void attachToChatGPT({
         serverUrl: hudEls.inputUrl.value,
         channelId: hudEls.selectChannel.value,
-        cameraId: hudEls.selectCamera.value,
       }).catch(() => {});
     });
 
@@ -879,7 +900,7 @@
       void attachToChatGPT({
         serverUrl: sig?.serverUrl || hudEls.inputUrl.value,
         channelId: sig?.channelId || hudEls.selectChannel.value,
-        cameraId: sig?.params?.cameraId || hudEls.selectCamera.value,
+        params: sig?.params || undefined,
       }).catch(() => {});
     });
 
@@ -915,30 +936,44 @@
     if (pageState.connectionState === "error") {
       return { cls: "error", label: pageState.error || "WebRTC connection error", short: "Error" };
     }
+    if (pageState.attached && pageState.videoOffer === "refused") {
+      return {
+        cls: "error",
+        label: "This Voice session takes no video. Add pictures to your messages instead",
+        short: "Pictures only",
+      };
+    }
+    if (pageState.attached && pageState.videoOffer === "accepted") {
+      return {
+        cls: pageState.videoReceived ? "active" : "waiting",
+        label: `Sending live video to ChatGPT: ${pageState.videoFramesSent} frames${pageState.videoReceived ? ", and it receives them" : ""}`,
+        short: "Video on",
+      };
+    }
     if (hook.activeSwappedSenderCount > 0) {
       return {
         cls: "active",
-        label: `Hooked into ChatGPT RTCRtpSender (active ×${hook.activeSwappedSenderCount})`,
+        label: "Connecting the video to ChatGPT",
         short: "Active",
       };
     }
     if (pageState.attached) {
       return {
         cls: "waiting",
-        label: "Waiting for ChatGPT Voice+Video session",
-        short: "Waiting for Video",
+        label: "Attached. Now start Voice in ChatGPT, or add a picture to a message",
+        short: "Attached",
       };
     }
     if (hook.trackedVideoSenderCount > 0) {
       return {
         cls: "",
-        label: `ChatGPT video sender detected (${hook.trackedVideoSenderCount}) — ready`,
+        label: "Voice is on. Attach a feed to show it",
         short: "ChatGPT Ready",
       };
     }
     return {
       cls: "",
-      label: "Waiting for ChatGPT Voice+Video session",
+      label: "Attach a feed, and then start Voice",
       short: "Idle",
     };
   }
@@ -972,7 +1007,7 @@
     const channelList =
       webrtcChannels.length > 0
         ? webrtcChannels
-        : [{ id: settings.selectedChannelId || "security-cam-feed", title: "security-cam-feed" }];
+        : [{ id: settings.selectedChannelId ?? "", title: settings.selectedChannelId ? "" : "First video source" }];
 
     const currentOptionsKey = Array.from(hudEls.selectChannel.options)
       .map((o) => o.value)
@@ -983,12 +1018,12 @@
       for (const ch of channelList) {
         const opt = document.createElement("option");
         opt.value = ch.id;
-        opt.textContent = ch.title && ch.title !== ch.id ? `${ch.id} — ${ch.title}` : ch.id;
+        opt.textContent = ch.title || ch.id;
         hudEls.selectChannel.appendChild(opt);
       }
     }
     hudEls.selectChannel.value = settings.selectedChannelId || channelList[0].id;
-    hudEls.selectCamera.value = settings.cameraId || "front-driveway";
+    hudEls.checkTyping.checked = settings.attachWhileTyping;
 
     // Iframe signal banner
     if (pendingIframeSignal && !pageState.attached) {
@@ -1013,7 +1048,7 @@
     hudEls.btnDiscover.textContent = busyAction === "discovering" ? "…" : "Discover";
     hudEls.btnAttach.disabled = isBusy;
     hudEls.btnAttach.textContent =
-      busyAction === "attaching" ? "Connecting…" : "Attach to ChatGPT Live Video";
+      busyAction === "attaching" ? "Connecting…" : "Attach to ChatGPT";
     hudEls.btnAttach.classList.toggle("hidden", pageState.attached);
     hudEls.btnDisconnect.classList.toggle("hidden", !pageState.attached);
     hudEls.btnDisconnect.disabled = isBusy;
@@ -1024,8 +1059,9 @@
       hudEls.previewOverlay.classList.toggle("hidden", Boolean(pageState.videoReady));
       const scene = pageState.sceneState;
       hudEls.previewTag.textContent = scene
-        ? `LIVE · ${scene.source.toUpperCase()}`
-        : `LIVE · ${pageState.connectionState}`;
+        ? (scene.footage ?? scene.source ?? "").toUpperCase()
+        : pageState.connectionState;
+      hudEls.cameraControls.classList.toggle("hidden", !scene?.ptz);
 
       if (scene?.anomaly) {
         hudEls.anomalyTag.classList.remove("hidden");
@@ -1035,7 +1071,7 @@
       }
 
       hudEls.telCam.textContent = scene?.cameraName ?? pageState.channelId ?? "—";
-      hudEls.telPtz.textContent = scene
+      hudEls.telPtz.textContent = scene?.ptz
         ? `${scene.ptz.pan}° / ${scene.ptz.tilt}° / ${scene.ptz.zoom}×`
         : "—";
       hudEls.telSpot.textContent = scene?.spotlight ? "On" : "Off";
