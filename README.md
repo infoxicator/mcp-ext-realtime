@@ -49,6 +49,7 @@ The extension is described in [proposals/realtime/proposal.md](proposals/realtim
 
 - [Questions for the working group](proposals/realtime/discussion.md): the open choices, with the case for and against each.
 - [Evidence](evidence/README.md): each task done with today's MCP features and with realtime, measured on good and poor networks.
+- [Three servers, one question](examples/cross-server-watch/README.md): a host with no UI combines a camera, a sensor and a maintenance log, compared with today's MCP features.
 - [Decisions](proposals/realtime/decisions.md) and [prototype changes](proposals/realtime/prototype-changes.md): what was removed or changed, and why.
 
 ### What a model gets from the data servers
