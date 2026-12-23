@@ -87,6 +87,14 @@ pnpm start
 
 Open **[http://localhost:8080](http://localhost:8080)** in your browser. `pnpm start` launches the dual-origin Host Playground (`:8080` host + `:8081` sandbox) and all 12 demo servers (`:3101`–`:3111` and `:3113`).
 
+### Or Use ChatGPT as the Host
+
+```bash
+pnpm chatgpt
+```
+
+This runs the same 12 demos for **chatgpt.com**, with the [Chrome extension](extensions/chatgpt-channels-polyfill/README.md#use-every-demo-in-chatgpt). It opens a public tunnel with a secret address, because ChatGPT calls the tools from its own servers.
+
 ### Optional Live Model Keys
 
 Set environment variables before `pnpm start` or enter keys directly in the Host **Settings** popover:
@@ -106,7 +114,8 @@ Set environment variables before `pnpm start` or enter keys directly in the Host
 | --- | --- | --- | --- |
 | **[Realtime Host Playground](examples/realtime-host/README.md)** | `8080` / `8081` | Dual-origin web host with Chat, side-by-side Compare, MCP Client Inspector, `connect-src 'none'` sandbox, Pause & Mic consent | [README](examples/realtime-host/README.md) |
 | **[Headless CLI](examples/headless-cli/README.md)** | — | Generic CLI host with zero server-specific code: discovery, WebSocket/WebRTC, `--state-only`, `--compare`, and native TTY `terminal` profile | [README](examples/headless-cli/README.md) |
-| **[ChatGPT Live Polyfill](extensions/chatgpt-channels-polyfill/README.md)** | Chrome Ext | Manifest V3 extension that shows a live MCP video source to ChatGPT Voice on the web, which has no camera button, via `RTCRtpSender.replaceTrack`. `pnpm chatgpt:iss` runs the ISS demo | [README](extensions/chatgpt-channels-polyfill/README.md) |
+| **[ChatGPT Live Polyfill](extensions/chatgpt-channels-polyfill/README.md)** | Chrome Ext | Runs the demos in chatgpt.com instead of the test host: connects their Apps to the live source, and gives the live state to the model and the video to ChatGPT Voice | [README](extensions/chatgpt-channels-polyfill/README.md) |
+| **[ChatGPT Gateway](examples/chatgpt-gateway/README.md)** | `3120` / `3121` | `pnpm chatgpt`: all 12 demos behind one MCP address, for ChatGPT and the extension | [README](examples/chatgpt-gateway/README.md) |
 
 ### Demo MCP Servers
 
@@ -299,7 +308,7 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 | **Live Documents** | `pnpm test:live-doc` | Yjs CRDT convergence, Agent cursor presence, CSP test, CLI on `:13110` |
 | **Live Car Diagnosis** | `pnpm test:car` | ELM327 replies over TCP, reading commands only, driver and agent loop, Events, hidden fault stays hidden |
 | **Live Audio** | `pnpm --filter @mcp-realtime/live-audio-server test` | Opus motor synth, WAV clip fallback, bidirectional mic detection |
-| **ChatGPT Polyfill Extension** | `node extensions/chatgpt-channels-polyfill/verify.mjs` | Manifest V3 schema, SSE/JSON-RPC parser, live E2E WebRTC round-trip on `:13111` |
+| **ChatGPT Extension & Gateway** | `pnpm test:chatgpt` | Every demo through the packaged extension in Chromium, with a stand-in for chatgpt.com; the panel's controls; the gateway's key, shell and Origin rules |
 | **Evidence Benchmarks** | `pnpm evidence` (`:discovery`, `:terminal`, `:terminal-control`, `:network`, `:live-model`) | Reproduces the measurements in [`evidence/README.md`](evidence/README.md) |
 
 ---
@@ -317,6 +326,7 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 │   └── testing/                 # Headless test host helpers for media server tests
 ├── examples/
 │   ├── run-all.ts               # One-command dev runner for realtime-host + all 12 demo servers
+│   ├── chatgpt-gateway/         # (:3120) All demos behind one MCP address, for ChatGPT
 │   ├── realtime-host/           # Dual-origin Host Playground (:8080 host + :8081 connect-src 'none' sandbox)
 │   ├── headless-cli/            # Generic CLI host without a UI
 │   ├── security-cam-server/     # (:3101, WebRTC) Dual-aimed camera with visual-only anomalies
@@ -332,7 +342,7 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 │   ├── live-audio-server/       # (:3111, WebRTC) Bidirectional Opus motor synth & microphone detector
 │   └── car-telemetry-server/    # (:3113, WebSocket + Events) Diagnosis of a real or simulated car while someone drives it
 ├── extensions/
-│   └── chatgpt-channels-polyfill/ # Manifest V3 Chrome extension attaching MCP WebRTC cameras to ChatGPT Live
+│   └── chatgpt-channels-polyfill/ # Manifest V3 Chrome extension that adds `realtime` to chatgpt.com
 ├── proposals/realtime/          # Draft proposal, contract, working-group questions, decisions & terminal profile
 ├── evidence/                    # Benchmarks comparing realtime against tools, subscriptions, Events & Apps
 ├── deploy/                      # Docker Compose, Fly.io & Cloudflare Containers deployment configs

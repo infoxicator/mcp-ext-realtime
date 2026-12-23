@@ -1,0 +1,23 @@
+{
+  "name": "@mcp-realtime/chatgpt-gateway",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Every demo behind one MCP address, so that ChatGPT needs one connector and the Chrome extension needs one URL.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "tsx main.ts",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@mcp-realtime/ext-realtime": "workspace:*",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/server": "^2.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.3"
+  }
+}

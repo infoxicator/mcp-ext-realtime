@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "MCP Channels Polyfill for ChatGPT Live",
   "short_name": "MCP Channels",
-  "version": "0.1.0",
-  "description": "Polyfills io.modelcontextprotocol/realtime on chatgpt.com so ChatGPT Live Voice+Video can see remote MCP WebRTC video feeds.",
+  "version": "0.2.0",
+  "description": "Polyfills io.modelcontextprotocol/realtime on chatgpt.com: live MCP sources for MCP Apps in the chat, for the model, and for Voice.",
   "permissions": [
     "storage",
     "tabs"
@@ -48,6 +48,18 @@
     },
     {
       "matches": [
+        "https://*.oaiusercontent.com/*"
+      ],
+      "js": [
+        "app-frame-hook.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
         "https://chatgpt.com/*"
       ],
       "js": [
@@ -56,5 +68,6 @@
       "run_at": "document_idle",
       "world": "ISOLATED"
     }
-  ]
+  ],
+  "minimum_chrome_version": "119"
 }

@@ -17,10 +17,12 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "start": "tsx examples/run-all.ts",
     "dev": "tsx examples/run-all.ts",
+    "chatgpt": "tsx examples/chatgpt-gateway/main.ts",
     "chatgpt:iss": "tsx examples/chatgpt-iss.ts",
     "host": "pnpm --filter @mcp-realtime/realtime-host dev",
     "cli": "pnpm --filter @mcp-realtime/headless-cli start --",
     "disco": "pnpm --filter @mcp-realtime/disco-synth-server dev",
+    "test:chatgpt": "pnpm --filter @mcp-realtime/chatgpt-gateway test && node extensions/chatgpt-channels-polyfill/verify.mjs && node extensions/chatgpt-channels-polyfill/e2e.mjs",
     "test:ext": "pnpm --filter @mcp-realtime/ext-realtime test",
     "test:terminal": "pnpm --filter @mcp-realtime/terminal-profile test",
     "test:compare": "pnpm --filter @mcp-realtime/state-compare test",
@@ -41,6 +43,7 @@
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
+    "playwright-core": "1.65.2",
     "tsx": "^4.20.3",
     "typescript": "^5.9.3"
   }
