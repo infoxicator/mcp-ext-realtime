@@ -21,7 +21,7 @@ This repository is the working prototype and empirical benchmark suite for the *
 
 ```mermaid
 flowchart LR
-  subgraph Servers["Stateless MCP Servers (:3101–:3112)"]
+  subgraph Servers["Stateless MCP Servers (:3101–:3113)"]
     HTTP["/mcp (Stateless HTTP 2026-07-28)\ntools, resources, events, realtime/*"]
     Stream["WebRTC (VP8/Opus + DataChannel)\nor WebSocket (/realtime/ws)"]
   end
@@ -85,7 +85,15 @@ pnpm build:ext && pnpm build:host && pnpm build:cli && pnpm build:demos
 pnpm start
 ```
 
-Open **[http://localhost:8080](http://localhost:8080)** in your browser. `pnpm start` launches the dual-origin Host Playground (`:8080` host + `:8081` sandbox) and all 12 demo servers (`:3101`–`:3112`).
+Open **[http://localhost:8080](http://localhost:8080)** in your browser. `pnpm start` launches the dual-origin Host Playground (`:8080` host + `:8081` sandbox) and all 13 demo servers (`:3101`–`:3113`).
+
+### Or Use ChatGPT as the Host
+
+```bash
+pnpm chatgpt
+```
+
+This runs 12 of these demos, all except the agent roundtable, for **chatgpt.com**, with the [Chrome extension](extensions/chatgpt-channels-polyfill/README.md#use-every-demo-in-chatgpt). It opens a public tunnel with a secret address, because ChatGPT calls the tools from its own servers.
 
 ### Optional Live Model Keys
 
@@ -107,7 +115,8 @@ Set environment variables before `pnpm start` or enter keys directly in the Host
 | **[Realtime Host Playground](examples/realtime-host/README.md)** | `8080` / `8081` | Dual-origin web host with Chat, a Compare panel beside it, MCP Client Inspector, `connect-src 'none'` sandbox, Pause & Mic consent | [README](examples/realtime-host/README.md) |
 | **[Headless CLI](examples/headless-cli/README.md)** | — | Generic CLI host with zero server-specific code: discovery, WebSocket/WebRTC, `--state-only`, `--compare`, and native TTY `terminal` profile | [README](examples/headless-cli/README.md) |
 | **[Live Agent](examples/live-agent/README.md)** | — | Host that keeps your own agent in a live conversation on any server that offers the conversation profile | [README](examples/live-agent/README.md) |
-| **[ChatGPT Live Polyfill](extensions/chatgpt-channels-polyfill/README.md)** | Chrome Ext | Manifest V3 extension that shows a live MCP video source to ChatGPT Voice on the web, which has no camera button, via `RTCRtpSender.replaceTrack`. `pnpm chatgpt:iss` runs the ISS demo | [README](extensions/chatgpt-channels-polyfill/README.md) |
+| **[ChatGPT Live Polyfill](extensions/chatgpt-channels-polyfill/README.md)** | Chrome Ext | Runs the demos in chatgpt.com instead of the test host: connects their Apps to the live source, and gives the live state to the model and the video to ChatGPT Voice | [README](extensions/chatgpt-channels-polyfill/README.md) |
+| **[ChatGPT Gateway](examples/chatgpt-gateway/README.md)** | `3120` / `3121` | `pnpm chatgpt`: 12 of the demos, all except the roundtable, behind one MCP address, for ChatGPT and the extension | [README](examples/chatgpt-gateway/README.md) |
 
 ### Demo MCP Servers
 
@@ -118,6 +127,7 @@ Set environment variables before `pnpm start` or enter keys directly in the Host
 | **[Live Audio](examples/live-audio-server/README.md)** | `3111` | WebRTC (Opus, no App) | `motor-sound`, `microphone-input` | `live-audio://motor`, `live-audio://microphone` | **Mixed** (missing mic convention; chunked tools / WS match speed) | [README](examples/live-audio-server/README.md) |
 | **[Agent Roundtable](examples/roundtable-server/README.md)** | `3112` | WebSocket + WebRTC + Events | `roundtable` | `roundtable://conversation` | **Mixed** (agents interrupt each other live; tools + Events do the same with more traffic) | [README](examples/roundtable-server/README.md) |
 | **[Live Ops](examples/live-ops-server/README.md)** | `3103` | WebSocket + Events | `ops-pty` (`terminal`), `ops-telemetry`, `ops-process` | `live-ops://<view>/state` | **Comparison showcase** (PTY + 20 Hz charts vs. Events + subscriptions) | [README](examples/live-ops-server/README.md) |
+| **[Live Car Diagnosis](examples/car-telemetry-server/README.md)** | `3113` | WebSocket + Events | `car-telemetry` | `car-telemetry://drive/state` | **Strong for a live agent, mixed for the transport** (the agent corrects the driver mid-test; fast turns matter more than how the data arrives) | [README](examples/car-telemetry-server/README.md) |
 | **[Collaborative Whiteboard](examples/collab-canvas-server/README.md)** | `3102` | WebSocket | `collab-canvas` | `collab-canvas://board/state` | **App-driven** (high-frequency drags/pointers; model works via tools + sub) | [README](examples/collab-canvas-server/README.md) |
 | **[Live tldraw Canvas](examples/tldraw-mcp-server/README.md)** | `3107` | WebSocket | `tldraw-live-canvas` | `tldraw://canvas/state` | **App-driven** (offline `<Tldraw />` ink & cursors; zero host tldraw code) | [README](examples/tldraw-mcp-server/README.md) |
 | **[Disco Studio](examples/disco-synth-server/README.md)** | `3109` | WebSocket | `disco-synth-studio` | `disco://studio/state` | **App-driven** (server musical clock + local Web Audio; model uses tools) | [README](examples/disco-synth-server/README.md) |
@@ -133,6 +143,13 @@ Set environment variables before `pnpm start` or enter keys directly in the Host
 Every screenshot below was captured directly from the live running playground (`connect-src 'none'` sandboxed Apps, live WebRTC VP8/Opus streams, and live WebSocket relays). Click any title for full architecture, run/test commands, and pros/cons.
 
 <table>
+  <tr>
+    <td colspan="2">
+      <strong><a href="examples/car-telemetry-server/README.md">Live Car Diagnosis (:3113 · WebSocket)</a></strong><br/>
+      Drive a car with a hidden fault, or your own over OBD-II, while an agent coaches you and finds what is wrong.<br/><br/>
+      <a href="examples/car-telemetry-server/README.md"><img src="docs/screenshots/car-telemetry-server.png" alt="Live Car Diagnosis"/></a>
+    </td>
+  </tr>
   <tr>
     <td width="50%">
       <strong><a href="examples/browser-kvm-server/README.md">Shared Remote Browser (:3108 · WebRTC)</a></strong><br/>
@@ -223,7 +240,7 @@ say that a host which keeps its agent live matters more than the connection.
 
 - **Tool namespacing:** The model receives each connected server's MCP tools; if two servers share a tool name, both become `<server>__<tool>`.
 - **Consent-gated handoff:** When a tool result carries `_meta["io.modelcontextprotocol/realtime"]`, the host asks your permission before opening the live source. You can also open any source directly under **Feeds** (one source is open at a time).
-- **Untrusted live state:** The model receives the source's latest state on its next turn, marked as untrusted, and you see exactly what it received. Automatically starting a model turn on state changes is opt-in and off by default.
+- **Untrusted live state:** The model receives the source's latest state on its next turn, marked as untrusted, and you see exactly what it received. Automatically starting a model turn on state changes is opt-in and off by default. You choose how often, and what you type, or say in a call, interrupts an automatic turn.
 - **Subscribed resource vs. observations:** **Live state for the model** in Settings picks between `Subscribed resource` and `Observations on the connection` (falling back when a source offers only one). **State only** under Feeds subscribes to the resource without opening a realtime connection.
 - **Pause privacy switch:** **Pause** in the LiveBar above the stage stops *everything* sent to the model from the open source — video, audio, live state, and that server's tool results — while keeping your view live. Use it before typing something private; resuming catches the model up to the current state.
 - **Microphone consent:** Your microphone is only sent to a `host-to-server` audio source after separate explicit consent. The LiveBar always shows what is being received/sent and lets you stop it in one click.
@@ -301,8 +318,9 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 | **Live tldraw Canvas** | `pnpm --filter @mcp-realtime/tldraw-mcp-server test` | Native record diffs, batch actions, Agent pointer, revision conflicts |
 | **Disco Studio** | `pnpm test:disco` and `pnpm smoke:disco` | Clock quantization, patches, revision conflicts (+ live WS smoke on `:13109`) |
 | **Live Documents** | `pnpm test:live-doc` | Yjs CRDT convergence, Agent cursor presence, CSP test, CLI on `:13110` |
+| **Live Car Diagnosis** | `pnpm test:car` | ELM327 replies over TCP, reading commands only, driver and agent loop, Events, hidden fault stays hidden |
 | **Live Audio** | `pnpm --filter @mcp-realtime/live-audio-server test` | Opus motor synth, WAV clip fallback, bidirectional mic detection |
-| **ChatGPT Polyfill Extension** | `node extensions/chatgpt-channels-polyfill/verify.mjs` | Manifest V3 schema, SSE/JSON-RPC parser, live E2E WebRTC round-trip on `:13111` |
+| **ChatGPT Extension & Gateway** | `pnpm test:chatgpt` | Every demo through the packaged extension in Chromium, with a stand-in for chatgpt.com; the panel's controls; the gateway's key, shell and Origin rules |
 | **Evidence Benchmarks** | `pnpm evidence` (`:discovery`, `:terminal`, `:terminal-control`, `:agents`, `:agents-actions`, `:network`, `:live-model`) | Reproduces the measurements in [`evidence/README.md`](evidence/README.md) |
 
 ---
@@ -320,7 +338,8 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 │   ├── video-feed/              # Shared WebRTC video, tools, observations & UI for the 3 public video servers
 │   └── testing/                 # Headless test host helpers for media server tests
 ├── examples/
-│   ├── run-all.ts               # One-command dev runner for realtime-host + all 12 demo servers
+│   ├── run-all.ts               # One-command dev runner for realtime-host + all 13 demo servers
+│   ├── chatgpt-gateway/         # (:3120) 12 of the demos behind one MCP address, for ChatGPT
 │   ├── realtime-host/           # Dual-origin Host Playground (:8080 host + :8081 connect-src 'none' sandbox)
 │   ├── headless-cli/            # Generic CLI host without a UI
 │   ├── live-agent/              # Host that keeps an agent in a live conversation on any server
@@ -335,9 +354,10 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 │   ├── disco-synth-server/      # (:3109, WebSocket) Server-clocked 3D disco synth & Web Audio jam studio
 │   ├── live-doc-server/         # (:3110, WebSocket) Yjs CRDT document & code co-editor
 │   ├── live-audio-server/       # (:3111, WebRTC) Bidirectional Opus motor synth & microphone detector
-│   └── roundtable-server/       # (:3112, WebSocket + WebRTC + Events) Agents from different hosts talk to each other and a person
+│   ├── roundtable-server/       # (:3112, WebSocket + WebRTC + Events) Agents from different hosts talk to each other and a person
+│   └── car-telemetry-server/    # (:3113, WebSocket + Events) Diagnosis of a real or simulated car while someone drives it
 ├── extensions/
-│   └── chatgpt-channels-polyfill/ # Manifest V3 Chrome extension attaching MCP WebRTC cameras to ChatGPT Live
+│   └── chatgpt-channels-polyfill/ # Manifest V3 Chrome extension that adds `realtime` to chatgpt.com
 ├── proposals/realtime/          # Draft proposal, contract, working-group questions, decisions, terminal & conversation profiles
 ├── evidence/                    # Benchmarks comparing realtime against tools, subscriptions, Events & Apps
 ├── deploy/                      # Docker Compose, Fly.io & Cloudflare Containers deployment configs
@@ -347,3 +367,7 @@ Build first with `pnpm build`, then run any combination of package, host, demo, 
 ```
 
 To deploy the stateless WebRTC servers remotely on **Docker/VPS**, **Fly.io**, or **Cloudflare Workers + Containers** (including TURN/STUN configuration), see [`deploy/README.md`](deploy/README.md).
+
+## License
+
+[MIT](LICENSE). The recorded footage in the Tokyo Traffic and Watering Hole demos is not covered: each clip keeps its own Creative Commons license, which its App shows and [`tokyo-traffic-server`](examples/tokyo-traffic-server/src/archives.ts) and [`watering-hole-server`](examples/watering-hole-server/src/archives.ts) list.

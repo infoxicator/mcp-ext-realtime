@@ -39,6 +39,7 @@ import {
   type WireLogEntry,
 } from "./mcp-client";
 import {
+  AUTOMATIC_INTERVAL_MS,
   LiveModelBridge,
   modelModes,
   type LiveCallState,
@@ -162,6 +163,7 @@ export function App() {
   const mode = modelModes[provider];
   const serverKeyReady = mode.provider ? envProviders[`${mode.provider}Configured`] : false;
   const [autoReact, setAutoReact] = useState(false);
+  const [autoIntervalMs, setAutoIntervalMs] = useState(AUTOMATIC_INTERVAL_MS);
   const [modelStatus, setModelStatus] = useState("Ready");
   const [modelFeed, setModelFeed] = useState<ModelFeedEntry[]>([]);
   const [promptInput, setPromptInput] = useState("");
@@ -247,9 +249,9 @@ export function App() {
   useEffect(() => {
     modelBridgeRef.current?.configure({
       provider, apiKey: modelApiKey, model: provider === "mock-astra" ? "" : model,
-      autoReact, enableMic: provider === "openai-astra-webrtc" && enableMic, serverKeyReady,
+      autoReact, autoIntervalMs, enableMic: provider === "openai-astra-webrtc" && enableMic, serverKeyReady,
     });
-  }, [provider, modelApiKey, model, autoReact, enableMic, serverKeyReady]);
+  }, [provider, modelApiKey, model, autoReact, autoIntervalMs, enableMic, serverKeyReady]);
 
   useEffect(() => {
     modelBridgeRef.current?.activateLive();
@@ -616,6 +618,7 @@ export function App() {
       apiKey: astraKey,
       model: astraSettings?.model ?? "",
       autoReact,
+      autoIntervalMs,
       enableMic,
       serverKeyReady: envProviders.openaiConfigured,
     });
@@ -744,6 +747,7 @@ export function App() {
                   missingCallKey={openPopover === "call-key" && provider === "openai-astra-webrtc" && !astraKey}
                   enableMic={enableMic}
                   autoReact={autoReact}
+                  autoIntervalMs={autoIntervalMs}
                   stateWay={stateWay}
                   onStateWayChange={setStateWay}
                   onProviderChange={setProvider}
@@ -752,6 +756,7 @@ export function App() {
                   onActivateLive={() => modelBridgeRef.current?.activateLive()}
                   onEnableMicChange={setEnableMic}
                   onAutoReactChange={setAutoReact}
+                  onAutoIntervalChange={setAutoIntervalMs}
                   onClearChat={handleNewChat}
                 />
               </Popover>

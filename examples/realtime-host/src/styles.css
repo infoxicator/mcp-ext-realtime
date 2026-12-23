@@ -487,7 +487,7 @@ pre {
 .composer-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .model-anchor { min-width: 0; }
 .model-trigger {
-  max-width: 220px;
+  max-width: min(220px, 100%);
   padding-inline: 8px;
   border-color: var(--border);
   background: var(--raised);
@@ -495,6 +495,7 @@ pre {
 }
 .model-trigger:not(:disabled):hover { background: var(--hover); }
 .model-trigger-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -536,7 +537,7 @@ pre {
   border-color: rgba(164, 180, 255, 0.35);
 }
 .model-key-cta { width: 100%; }
-.call-controls { display: flex; align-items: center; gap: 4px; }
+.call-controls { flex: none; display: flex; align-items: center; gap: 4px; }
 .call-button {
   min-height: 32px;
   padding-inline: 11px;

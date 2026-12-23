@@ -20,8 +20,8 @@
       </header>
 
       <section id="not-chatgpt-banner" class="notice hidden">
-        Open <strong>https://chatgpt.com</strong> in the active tab to attach a live MCP camera
-        stream to ChatGPT. You can still test <strong>Discover</strong> below.
+        Open <strong>https://chatgpt.com</strong> in the active tab to attach a live MCP
+        source to ChatGPT. You can still test <strong>Discover</strong> below.
       </section>
 
       <section id="hook-badge" class="hook-badge">
@@ -30,8 +30,8 @@
       </section>
 
       <section id="iframe-signal" class="signal-box hidden">
-        <span id="iframe-signal-text">MCP App iframe requested channel</span>
-        <button id="btn-signal-attach" class="btn btn-primary btn-xs">Attach Now</button>
+        <span id="iframe-signal-text">An App in the chat asks for a live source</span>
+        <button id="btn-signal-attach" class="btn btn-primary btn-xs">Connect</button>
       </section>
 
       <section id="error-banner" class="error-box hidden"></section>
@@ -43,13 +43,13 @@
             <input
               id="server-url"
               type="url"
-              placeholder="http://localhost:3114/mcp"
+              placeholder="http://localhost:3120/mcp"
               autocomplete="off"
             />
             <button id="btn-discover" class="btn">Discover</button>
           </div>
           <p id="server-meta" class="hint">
-            Default: <code>http://localhost:3114/mcp</code> (the ISS feed)
+            Default: <code>http://localhost:3120/mcp</code> (all demos, with <code>pnpm chatgpt</code>)
           </p>
         </div>
 
@@ -60,24 +60,24 @@
 
         <div class="row actions">
           <button id="btn-attach" class="btn btn-primary">Attach to ChatGPT</button>
-          <button id="btn-disconnect" class="btn btn-danger hidden">
-            Disconnect
-          </button>
+          <button id="btn-disconnect" class="btn btn-danger hidden">Disconnect</button>
+          <button id="btn-pause" class="btn hidden">Pause</button>
         </div>
       </section>
 
       <section id="live-panel" class="card hidden">
         <div class="preview-wrap">
-          <img id="preview-img" alt="Remote MCP camera live preview" />
+          <img id="preview-img" alt="What ChatGPT Voice sees" />
           <div id="preview-placeholder" class="preview-placeholder">
-            Waiting for the live picture…
+            Waiting for a picture…
           </div>
           <span id="preview-badge" class="preview-badge">LIVE</span>
           <div id="anomaly-banner" class="anomaly-banner hidden"></div>
         </div>
 
         <div class="row">
-          <button id="btn-picture" class="btn btn-sm">Add picture to message</button>
+          <button id="btn-state" class="btn btn-sm">Add live state</button>
+          <button id="btn-picture" class="btn btn-sm">Add picture</button>
           <button id="btn-sheet" class="btn btn-sm">Add last 9 s</button>
         </div>
 
@@ -139,7 +139,7 @@
       <footer class="footer">
         <label class="toggle">
           <input id="toggle-typing" type="checkbox" />
-          <span>Add the last 9 s when I start a message</span>
+          <span>Add what the source shows when I start a message</span>
         </label>
         <label class="toggle">
           <input id="toggle-hud" type="checkbox" checked />
@@ -147,7 +147,7 @@
         </label>
         <label class="toggle">
           <input id="toggle-auto-iframe" type="checkbox" />
-          <span>Auto-attach on MCP App iframe signal</span>
+          <span>Connect Apps in the chat without asking</span>
         </label>
       </footer>
     </main>

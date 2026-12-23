@@ -1,0 +1,42 @@
+{
+  "name": "@mcp-realtime/car-telemetry-server",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Demo 12 (WebSocket): an agent diagnoses a car while someone drives it, from a real OBD-II adapter or a simulated car.",
+  "scripts": {
+    "build:ui": "NODE_ENV=production INPUT=mcp-app.html vite build",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build": "pnpm run build:ui && pnpm run build:server",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "start": "tsx main.ts",
+    "dev": "concurrently \"INPUT=mcp-app.html vite build --watch\" \"tsx --watch main.ts\"",
+    "mechanic": "tsx mechanic-cli.ts",
+    "compare": "tsx compare.ts"
+  },
+  "dependencies": {
+    "@mcp-realtime/demo-state": "workspace:*",
+    "@mcp-realtime/ext-realtime": "workspace:*",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "lucide-react": "^0.511.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@mcp-realtime/state-compare": "workspace:*",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "@types/ws": "^8.18.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.2.1",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.3",
+    "vite": "^6.0.0",
+    "vite-plugin-singlefile": "^2.3.0",
+    "ws": "^8.18.3"
+  }
+}

@@ -1,5 +1,5 @@
 import type { StateWay } from "@mcp-realtime/state-compare";
-import { modelModes, type ModelProviderKind } from "./model-bridge";
+import { AUTOMATIC_INTERVAL_MS, modelModes, type ModelProviderKind } from "./model-bridge";
 
 export const modelLabels = {
   "openai-agent": { full: "OpenAI Agent", short: "OpenAI", vision: "Frames + live state", group: "agents" },
@@ -35,6 +35,7 @@ interface ModelSettingsProps {
   missingCallKey: boolean;
   enableMic: boolean;
   autoReact: boolean;
+  autoIntervalMs: number;
   stateWay: StateWay;
   onStateWayChange: (way: StateWay) => void;
   onProviderChange: (provider: ModelProviderKind) => void;
@@ -43,13 +44,14 @@ interface ModelSettingsProps {
   onActivateLive: () => void;
   onEnableMicChange: (enable: boolean) => void;
   onAutoReactChange: (enable: boolean) => void;
+  onAutoIntervalChange: (intervalMs: number) => void;
   onClearChat: () => void;
 }
 
 export function ModelSettings({
   provider, apiKey, apiKeyLabel, model, serverKeyReady, callLocked, missingCallKey,
-  enableMic, autoReact, stateWay, onStateWayChange, onProviderChange, onKeyChange, onModelChange, onActivateLive,
-  onEnableMicChange, onAutoReactChange, onClearChat,
+  enableMic, autoReact, autoIntervalMs, stateWay, onStateWayChange, onProviderChange, onKeyChange, onModelChange, onActivateLive,
+  onEnableMicChange, onAutoReactChange, onAutoIntervalChange, onClearChat,
 }: ModelSettingsProps) {
   const isAstra = provider === "openai-astra-webrtc";
   const isGeminiLive = provider === "gemini-live-ws";
@@ -128,6 +130,17 @@ export function ModelSettings({
           <input type="checkbox" checked={autoReact} onChange={(event) => onAutoReactChange(event.target.checked)} />
           Let live changes start a turn
         </label>
+        {autoReact && !isGeminiLive && (
+          <label className="settings-field">
+            <span>How often</span>
+            <select value={autoIntervalMs} aria-describedby="settings-often-hint" onChange={(event) => onAutoIntervalChange(Number(event.target.value))}>
+              <option value={AUTOMATIC_INTERVAL_MS}>At most every 10 seconds</option>
+              <option value={3_000}>At most every 3 seconds</option>
+              <option value={0}>One after another, while it changes</option>
+            </select>
+            <span id="settings-often-hint" className="muted">Each turn is a request to the model. What you type{isAstra && " or say"} interrupts it.</span>
+          </label>
+        )}
         <button type="button" className="button quiet clear-chat" onClick={onClearChat}>Clear Chat</button>
       </div>
     </>

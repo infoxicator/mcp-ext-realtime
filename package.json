@@ -2,6 +2,7 @@
   "name": "mcp-realtime-channels-poc",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Proof-of-concept for Host-Owned MCP Realtime Connections (WebSocket + WebRTC) paired with MCP Apps (SEP-1865) and remote multimodal model feeds.",
   "engines": {
@@ -18,6 +19,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "start": "tsx examples/run-all.ts",
     "dev": "tsx examples/run-all.ts",
+    "chatgpt": "tsx examples/chatgpt-gateway/main.ts",
     "chatgpt:iss": "tsx examples/chatgpt-iss.ts",
     "host": "pnpm --filter @mcp-realtime/realtime-host dev",
     "cli": "pnpm --filter @mcp-realtime/headless-cli start --",
@@ -25,6 +27,7 @@
     "roundtable": "pnpm --filter @mcp-realtime/roundtable-server dev",
     "roundtable:headless": "pnpm --filter @mcp-realtime/roundtable-server headless",
     "disco": "pnpm --filter @mcp-realtime/disco-synth-server dev",
+    "test:chatgpt": "pnpm --filter @mcp-realtime/chatgpt-gateway test && node extensions/chatgpt-channels-polyfill/verify.mjs && node extensions/chatgpt-channels-polyfill/e2e.mjs",
     "test:ext": "pnpm --filter @mcp-realtime/ext-realtime test",
     "test:terminal": "pnpm --filter @mcp-realtime/terminal-profile test",
     "test:compare": "pnpm --filter @mcp-realtime/state-compare test",
@@ -36,6 +39,8 @@
     "test:disco": "pnpm --filter @mcp-realtime/disco-synth-server test",
     "smoke:disco": "pnpm --filter @mcp-realtime/disco-synth-server smoke",
     "live-doc": "pnpm --filter @mcp-realtime/live-doc-server dev",
+    "car": "pnpm --filter @mcp-realtime/car-telemetry-server dev",
+    "test:car": "pnpm --filter @mcp-realtime/car-telemetry-server test",
     "test:live-doc": "pnpm --filter @mcp-realtime/live-doc-server test",
     "evidence": "pnpm --filter @mcp-realtime/evidence start",
     "evidence:discovery": "pnpm --filter @mcp-realtime/evidence discovery",
@@ -49,6 +54,7 @@
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
+    "playwright-core": "1.65.2",
     "tsx": "^4.20.3",
     "typescript": "^5.9.3"
   }

@@ -96,6 +96,21 @@ export function liveContext(
 export const contextText = (context: AgentContent[]) =>
   context.map((block) => block.type === "text" ? block.text : "[image, not sent to this model]").join("\n");
 
+/**
+ * The state for a voice model, which takes only a little text at a time. Where it is too long, it ends after a whole
+ * paragraph, or else after a whole line, so that half a table does not pass for the latest state.
+ */
+export function briefContext(live: LiveSource, maxLength: number): AgentContent[] {
+  const state = (live.model?.state.observation?.content ?? []).map((block) => block.type === "text" ? block.text : "[image, not sent to this model]").join("\n");
+  const framed = (text: string) => liveContext(live, undefined, [{ type: "text", text }]);
+  const room = maxLength - contextText(framed("")).length;
+  if (!state || state.length <= room) return state ? framed(state) : liveContext(live);
+  const note = "\n[The rest is left out here.]";
+  const fits = state.slice(0, Math.max(0, room - note.length));
+  const end = [fits.lastIndexOf("\n\n"), fits.lastIndexOf("\n")].find((index) => index > 0) ?? fits.length;
+  return framed(fits.slice(0, end) + note);
+}
+
 /** Waits for a state other than `before`, but not for long: it may not change. */
 export function nextObservation(
   live: LiveState, before: Observation | undefined, timeoutMs: number, signal: AbortSignal,

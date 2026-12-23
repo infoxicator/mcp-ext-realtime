@@ -11,7 +11,7 @@ export const MCP_PROTOCOL_VERSION = "2025-11-25";
 
 export const CLIENT_INFO = {
   name: "chatgpt-channels-polyfill",
-  version: "0.1.0",
+  version: "0.2.0",
 };
 
 export const CLIENT_CAPABILITIES = {
@@ -291,16 +291,17 @@ export async function discoverMcpChannels(serverUrl, options = {}) {
 }
 
 /**
- * Open a WebRTC channel via stateless MCP `realtime/open`.
+ * Open a source via stateless MCP `realtime/open`: with an SDP offer for `webrtc`, and without one for `websocket`.
  *
  * @param {string} serverUrl
- * @param {{ channelId: string, offerSdp: string, params?: Record<string, unknown> }} openParams
+ * @param {{ channelId: string, offerSdp?: string, params?: Record<string, unknown> }} openParams
  * @param {{ timeoutMs?: number, fetchImpl?: typeof fetch }} [options]
  */
-export async function openMcpWebRTCChannel(serverUrl, openParams, options = {}) {
+export async function openMcpChannel(serverUrl, openParams, options = {}) {
   const init = await initializeMcpSession(serverUrl, options);
+  const profile = openParams.offerSdp ? "webrtc" : "websocket";
 
-  const openRes = await postMcpJsonRpc(
+  const { result } = await postMcpJsonRpc(
     serverUrl,
     {
       jsonrpc: "2.0",
@@ -308,9 +309,9 @@ export async function openMcpWebRTCChannel(serverUrl, openParams, options = {}) 
       method: "realtime/open",
       params: {
         sourceId: openParams.channelId,
-        profile: "webrtc",
+        profile,
         params: openParams.params ?? {},
-        offer: openParams.offerSdp,
+        ...(openParams.offerSdp && { offer: openParams.offerSdp }),
       },
     },
     {
@@ -320,11 +321,10 @@ export async function openMcpWebRTCChannel(serverUrl, openParams, options = {}) 
     },
   );
 
-  const result = openRes.result;
-  if (!result || result.profile !== "webrtc" || typeof result.answer !== "string") {
-    throw new Error("MCP server did not return a valid WebRTC realtime/open response with an answer.");
+  const complete = profile === "webrtc" ? result?.answer : result?.url && result?.ticket;
+  if (result?.profile !== profile || typeof complete !== "string") {
+    throw new Error(`The MCP server did not return a valid ${profile} answer to realtime/open.`);
   }
-
   return result;
 }
 
