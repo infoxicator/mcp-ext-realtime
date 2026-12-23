@@ -1232,6 +1232,8 @@
 
     dc.onclose = () => {
       state.dataChannelState = "closed";
+      // A connection ends with its data channel. The peer itself may notice only seconds later.
+      if (dc === mcpDc && state.connectionState === "open") state.connectionState = "closed";
       dataPicture?.setLost(true);
       emitStateSoon();
     };

@@ -73,7 +73,7 @@ ChatGPT Voice on the web takes sound and video, and no text. So for a WebRTC sou
 
 Tested in Chromium with a stand-in for chatgpt.com, through its H.264 encoder at 1280×720. Not yet tested with ChatGPT itself, so check that it reads the numbers correctly before you rely on them. The picture is sent at least 10 times a second, because Chrome's hardware encoder on a Mac stalled at 2.
 
-An MCP App can ask for a connection to its own source by sending `realtime/request-open` to the page, with `serverUrl`, `channelId` and `params`. With `relay: false`, it gets no copy of the video.
+An MCP App can ask for a connection to its own source by sending `realtime/request-open` to the page, with `serverUrl`, `channelId` and `params`. With `relay: false`, it gets no copy of the video. After you attach it once, the extension stays with that source: when the app opens something new, the connection moves there.
 
 [MCP Grand Prix](https://github.com/infoxicator/mcp-events-grand-prix) uses all of this: you drive in ChatGPT, and Voice is your race engineer.
 

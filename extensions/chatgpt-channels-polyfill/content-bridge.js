@@ -53,6 +53,8 @@
   };
   let latestPreviewFrame = null;
   let pendingIframeSignal = null;
+  const followedParams = new Set();
+  let follow = null;
   let busyAction = null;
   let lastActionError = null;
   let hudExpanded = false;
@@ -191,6 +193,7 @@
   async function attachToChatGPT(options = {}) {
     const serverUrl = (options.serverUrl ?? settings.serverUrl).trim();
     const params = options.params ?? {};
+    if (options.params) followedParams.add(JSON.stringify(options.params));
 
     busyAction = "attaching";
     lastActionError = null;
@@ -255,6 +258,40 @@
       busyAction = null;
       renderHud();
     }
+  }
+
+  /**
+   * The user already chose this source, so stay with the app that shows it. The connection moves to a race or
+   * document that the app has just opened. An older app that is still on the page may ask again, and gets the
+   * connection only if the present one is gone.
+   */
+  function followApp(signal) {
+    if (signal.serverUrl !== settings.serverUrl || signal.channelId !== settings.selectedChannelId) return;
+    const params = JSON.stringify(signal.params ?? null);
+    const isNew = !followedParams.has(params);
+    followedParams.add(params);
+    if (!isNew && follow && follow.params !== params) return;
+    clearTimeout(follow?.timer);
+    follow = { params, force: isNew || Boolean(follow?.force) };
+    const deadline = Date.now() + 8000;
+    const attempt = () => {
+      // An app that shows its source again may ask before this page knows that the old connection is gone.
+      const mayEnd = !follow.force && pageState.connectionState === "open" && Date.now() < deadline;
+      if (busyAction || (pageState.attached && mayEnd)) {
+        follow.timer = setTimeout(attempt, 300);
+        return;
+      }
+      const { force } = follow;
+      follow = null;
+      if (!pageState.attached || (!force && pageState.connectionState === "open")) return;
+      void attachToChatGPT({
+        serverUrl: signal.serverUrl,
+        channelId: signal.channelId,
+        params: signal.params || undefined,
+      }).catch(() => {});
+    };
+    // The app ends its old connection at about the same time as it asks for a new one.
+    follow.timer = setTimeout(attempt, 700);
   }
 
   async function disconnectFromChatGPT() {
@@ -350,6 +387,7 @@
 
     if (data.type === "IFRAME_SIGNAL") {
       const sig = data.payload;
+      if (pageState.attached && sig.serverUrl) followApp(sig);
       if (!pageState.attached) {
         pendingIframeSignal = {
           ...sig,
