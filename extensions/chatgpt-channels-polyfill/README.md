@@ -50,12 +50,14 @@ These runs loaded `page-hook.js` into the page directly. The packaged extension,
 
 | | In a text chat | In Voice |
 | --- | --- | --- |
-| Live state | With your next message, through the App | As a card, sent as video, if the source has no video |
+| Live state | With your next message, through the App | As a picture of the text, beside the video if there is one |
 | Video | A picture every 3 seconds, if ChatGPT's Apps accept pictures | The video itself |
 | Sound | No | Five seconds, when you choose it |
 | The App | No | When you choose **Show the App to Voice**. Chrome asks to share the tab, and only the App's part on the screen is sent |
 
 Live state is marked as untrusted, and any App can get it only after you chose **Connect** for it. One source is open at a time.
+
+Voice takes sound and video, but no text, so the extension draws the state into the video. Short lines such as `Tyres: soft, 41% worn` work best, and a label in capitals stands out. If the source ends, the picture turns red and says that the data is old. Check that Voice reads the numbers correctly before you rely on them. The picture is sent at least 10 times a second, because Chrome's hardware encoder on a Mac stalled at 2.
 
 ### The panel
 
@@ -68,6 +70,12 @@ Live state is marked as untrusted, and any App can get it only after you chose *
 ### Without a connector
 
 `pnpm chatgpt --local` opens no tunnel. ChatGPT then has no tools and shows no Apps, but you can attach any source from the panel and use it with Voice or in a message. `pnpm chatgpt:iss` does the same for the ISS camera only, on `http://localhost:3114/mcp`. Any other MCP server with `realtime` works too: change the URL.
+
+### Apps with their own server
+
+An MCP App can ask for a source on its own server by sending `realtime/request-open` to the page, with `serverUrl`, `channelId` and `params`. The panel shows that address and asks you. With `relay: false`, the App gets nothing from the extension, because it shows the source by itself. After you choose **Connect** once, the connection follows the App when it opens something new on the same source.
+
+[MCP Grand Prix](https://github.com/infoxicator/mcp-events-grand-prix) uses this: you drive in ChatGPT, and Voice is your race engineer.
 
 ---
 

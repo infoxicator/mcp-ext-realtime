@@ -168,6 +168,9 @@ function render() {
   } else if (pageState?.connectionState === "error") {
     badgeClass = "error";
     badgeText = pageState.error || "Connection error";
+  } else if (pageState?.attached && pageState.connectionState === "closed") {
+    badgeClass = "error";
+    badgeText = "The source ended or cannot be reached. Disconnect, and attach it again";
   } else if (pageState?.attached && pageState.paused) {
     badgeClass = "waiting";
     badgeText = "Paused. ChatGPT gets nothing from here, but it can still use the demo's tools";

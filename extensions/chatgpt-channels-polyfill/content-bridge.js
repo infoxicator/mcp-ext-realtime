@@ -60,6 +60,9 @@
   let latestPreviewFrame = null;
   /** Apps in the chat that asked for a source and do not have it: Map<frameId, signal>. */
   const waitingApps = new Map();
+  /** What the App that the user chose has asked for, when it has its own server. */
+  const followedParams = new Set();
+  let follow = null;
   /** The one the user is asked about. */
   let pendingIframeSignal = null;
   let signalTimer = null;
@@ -258,6 +261,7 @@
 
   async function attachToChatGPT(options = {}) {
     const serverUrl = (options.serverUrl ?? settings.serverUrl).trim();
+    if (options.params) followedParams.add(JSON.stringify(options.params));
 
     busyAction = "attaching";
     lastActionError = null;
@@ -299,7 +303,42 @@
     }
   }
 
+  /**
+   * The user already chose this source, so stay with the app that shows it. The connection moves to a race or
+   * document that the app has just opened. An older app that is still on the page may ask again, and gets the
+   * connection only if the present one is gone.
+   */
+  function followApp(signal) {
+    const params = JSON.stringify(signal.params ?? null);
+    const isNew = !followedParams.has(params);
+    followedParams.add(params);
+    if (!isNew && follow && follow.params !== params) return;
+    clearTimeout(follow?.timer);
+    follow = { params, force: isNew || Boolean(follow?.force) };
+    const deadline = Date.now() + 8000;
+    const attempt = () => {
+      // An app that shows its source again may ask before this page knows that the old connection is gone.
+      const mayEnd = !follow.force && pageState.connectionState === "open" && Date.now() < deadline;
+      if (busyAction || (pageState.attached && mayEnd)) {
+        follow.timer = setTimeout(attempt, 300);
+        return;
+      }
+      const { force } = follow;
+      follow = null;
+      if (!pageState.attached || (!force && pageState.connectionState === "open")) return;
+      void attachToChatGPT({
+        serverUrl: signal.serverUrl,
+        channelId: signal.channelId,
+        params: signal.params || undefined,
+      }).catch(() => {});
+    };
+    // The app ends its old connection at about the same time as it asks for a new one.
+    follow.timer = setTimeout(attempt, 700);
+  }
+
   async function disconnectFromChatGPT() {
+    clearTimeout(follow?.timer);
+    follow = null;
     busyAction = "disconnecting";
     lastActionError = null;
     renderHud();
@@ -320,7 +359,7 @@
     const signal = pendingIframeSignal;
     if (!signal) return;
     if (!signal.isOpen || !pageState.attached) {
-      return attachToChatGPT({ channelId: signal.channelId, params: signal.params ?? undefined, frameId: signal.frameId, microphone });
+      return attachToChatGPT({ serverUrl: signal.serverUrl ?? undefined, channelId: signal.channelId, params: signal.params ?? undefined, frameId: signal.frameId, microphone });
     }
     pendingIframeSignal = null;
     waitingApps.delete(signal.frameId);
@@ -344,16 +383,20 @@
 
   /** Several Apps can ask at once, when a chat is opened again. The user is asked about the last. */
   function onAppSignal(signal) {
+    if (signal.serverUrl && pageState.attached && signal.serverUrl === settings.serverUrl && signal.channelId === settings.selectedChannelId) {
+      return followApp(signal);
+    }
     waitingApps.set(signal.frameId, signal);
     clearTimeout(signalTimer);
     // Its tool result usually follows, and says which source it wants.
     signalTimer = setTimeout(async () => {
       if (!waitingApps.has(signal.frameId)) return;
-      const source = signal.channelId && await findSource(settings.serverUrl, [signal.channelId]).catch((err) => {
+      // An App's own server gets no request before the user agrees to it.
+      const source = signal.channelId && !signal.serverUrl && await findSource(settings.serverUrl, [signal.channelId]).catch((err) => {
         lastActionError = err instanceof Error ? err.message : String(err);
       });
-      pendingIframeSignal = { ...signal, title: source?.title ?? signal.channelId, microphone: takesMicrophone(source), missing: Boolean(signal.channelId && !source) };
-      if (settings.autoAttachOnIframeSignal && source && !busyAction) return void acceptSignal().catch(() => {});
+      pendingIframeSignal = { ...signal, title: source?.title ?? signal.channelId, microphone: takesMicrophone(source), missing: Boolean(signal.channelId && !signal.serverUrl && !source) };
+      if (settings.autoAttachOnIframeSignal && (source || signal.serverUrl) && !busyAction) return void acceptSignal().catch(() => {});
       hudExpanded = true;
       renderHud();
       broadcastToExtension("MCP_TAB_STATE_PUSH", getFullBridgeState());
@@ -1069,6 +1112,9 @@
     if (pageState.connectionState === "error") {
       return { cls: "error", label: pageState.error || "Connection error", short: "Error" };
     }
+    if (pageState.attached && pageState.connectionState === "closed") {
+      return { cls: "error", label: "The source ended or cannot be reached. Disconnect, and attach it again", short: "Lost" };
+    }
     if (pageState.attached && pageState.paused) {
       return { cls: "waiting", label: "Paused. ChatGPT gets nothing from here, but it can still use the demo's tools", short: "Paused" };
     }
@@ -1165,7 +1211,7 @@
       hudEls.signalText.textContent = signal.missing
         ? `An App in this chat asks for “${signal.title}”, but ${settings.serverUrl} does not have it. Check the MCP server URL.`
         : signal.channelId
-          ? `An App in this chat asks for “${signal.title}”.${pageState.attached && !signal.isOpen ? " It replaces the open source." : ""}`
+          ? `An App in this chat asks for “${signal.title}”${signal.serverUrl ? ` from ${signal.serverUrl}` : ""}.${pageState.attached && !signal.isOpen ? " It replaces the open source." : ""}`
           : "An App in this chat waits for a live source. Connect it to the source chosen below?";
       hudEls.btnSignalAttach.classList.toggle("hidden", signal.missing);
       hudEls.btnSignalMicrophone.classList.toggle("hidden", !signal.microphone || signal.missing);
@@ -1201,7 +1247,7 @@
     if (pageState.attached) {
       hudEls.previewOverlay.classList.toggle("hidden", Boolean(pageState.videoReady));
       const scene = pageState.sceneState;
-      hudEls.previewTag.textContent = { state: "WHAT VOICE SEES", app: "THE APP" }[pageState.voiceView]
+      hudEls.previewTag.textContent = { state: "WHAT VOICE SEES", app: "THE APP", lost: "LOST" }[pageState.voiceView]
         ?? ((scene?.footage ?? scene?.source ?? "").toUpperCase() || pageState.connectionState);
       hudEls.modelStatus.textContent = !pageState.appCount
         ? "In text chats, ChatGPT sees this only if you add it to a message, or if its App is in the chat."

@@ -79,7 +79,7 @@
   let remoteStream = null;
   /** The server's video, for the App and the model. */
   let remoteVideoEl = null;
-  /** What Voice gets as video: the server's video, a card with the state, or the App on the screen. */
+  /** What Voice gets as video: the server's video with its data, only the data, the App on the screen, or that the source is lost. */
   let feedTrack = null;
   let feedStream = null;
   let decoderVideoEl = null;
@@ -772,67 +772,222 @@
   }
 
   // =========================================================================
-  // 7. Video for Voice: the source's own, a card with its state, or the App on the screen
+  // 7. Video for Voice, which takes no text: the source's own with its data, or the App on the screen
   // =========================================================================
 
-  const CARD = { width: 1280, height: 720, margin: 40, top: 110 };
-  let card = null;
+  const DATA_PICTURE = { width: 1280, height: 720, margin: 32 };
+  /**
+   * Also when nothing changes. At 2 frames a second, Chrome's hardware H.264 encoder on a Mac sent one
+   * frame and then none, so the model would read old numbers. From 8 a second, it sends all of them.
+   */
+  const DATA_PICTURE_FPS = 10;
+  const VIDEO_PICTURE_FPS = 15;
+  /** The widths for a video next to the text, 16:9. The first that leaves room for readable text wins. */
+  const VIDEO_WIDTHS = [1088, 960, 832, 704];
+  const READABLE = 24;
+  /** Smaller text does not survive the video encoder, so the rest is left out. */
+  const SMALLEST = 16;
+  const MAX_PICTURE_TEXT = 6_000;
+  const SANS = "ui-sans-serif, system-ui, Arial, sans-serif";
+  /** For text alone, so that a terminal's screen and tables keep their columns. */
+  const MONO = "ui-monospace, Menlo, Consolas, monospace";
+  const dataFont = (size, family) => `700 ${size}px ${family}`;
 
-  function wrap(context, text, width) {
-    return text.split("\n").flatMap((line) => {
-      const lines = [];
-      let rest = line;
-      while (rest && context.measureText(rest).width > width) {
-        let end = Math.max(1, Math.floor((rest.length * width) / context.measureText(rest).width));
-        while (end > 1 && context.measureText(rest.slice(0, end)).width > width) end--;
-        const space = rest.lastIndexOf(" ", end);
-        if (space > end / 2) end = space + 1;
-        lines.push(rest.slice(0, end));
-        rest = rest.slice(end);
+  /** Breaks the text into rows of words that fill the areas in turn. If it does not fit, gives nothing, or with `cut` what fits. */
+  function layOutText(context, text, areas, size, family, cut = false) {
+    context.font = dataFont(size, family);
+    const space = family === MONO ? context.measureText(" ").width : size * 0.28;
+    const lineHeight = size * 1.24;
+    const words = [];
+    let area = 0;
+    let y = 0;
+    const nextRow = () => {
+      while (area < areas.length && y + lineHeight > areas[area].height) {
+        area += 1;
+        y = 0;
       }
-      return [...lines, rest];
-    });
+      if (area >= areas.length) return null;
+      const row = { x: areas[area].x, y: areas[area].y + y, width: areas[area].width };
+      y += lineHeight;
+      return row;
+    };
+    for (const [index, line] of text.split("\n").entries()) {
+      // "Label: value". A label in capitals marks what matters most.
+      const label = index > 0 ? line.match(/^[^:]{1,24}:/)?.[0] ?? "" : "";
+      const strong = index === 0 || Boolean(label) && label === label.toUpperCase();
+      const labelWords = label.split(/\s+/).filter(Boolean).length;
+      let row = nextRow();
+      if (!row) return cut ? { words, size, family, isCut: true } : null;
+      let x = 0;
+      for (const [at, [, gap, word]] of [...line.matchAll(/(\s*)(\S+)/g)].entries()) {
+        if (family === MONO) x += gap.length * space;
+        const wordWidth = context.measureText(word).width;
+        if (x > 0 && x + wordWidth > row.width) {
+          row = nextRow();
+          if (!row) return cut ? { words, size, family, isCut: true } : null;
+          x = size;
+        }
+        words.push({ word, x: row.x + x, y: row.y, color: strong ? "#ffd84a" : at < labelWords ? "#8fb8ff" : "#ffffff" });
+        x += wordWidth + (family === MONO ? 0 : space);
+      }
+    }
+    return { words, size, family };
   }
 
-  function drawCard() {
-    const { context } = card;
-    const { width, height, margin, top } = CARD;
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, width, height);
-    context.fillStyle = "#111";
-    context.font = "600 34px system-ui, sans-serif";
-    context.fillText(state.title ?? "", margin, 58, width - 330);
-    context.font = "26px system-ui, sans-serif";
-    context.textAlign = "right";
-    // It also changes the picture every second, and a canvas sends only changes.
-    context.fillText(`${new Date().toISOString().slice(11, 19)} UTC`, width - margin, 58);
-    context.textAlign = "left";
-    context.fillRect(margin, 76, width - 2 * margin, 2);
-
-    const text = state.observation ?? "Waiting for the live state…";
-    for (let size = 32; size >= 16; size -= 2) {
-      context.font = `${size}px ui-monospace, Menlo, Consolas, monospace`;
-      const lines = wrap(context, text, width - 2 * margin);
-      const room = Math.floor((height - top - 20) / (size * 1.35));
-      if (lines.length > room && size > 16) continue;
-      const shown = lines.length > room ? [...lines.slice(0, room - 1), "… and more. The demo's tools give the rest."] : lines;
-      shown.forEach((line, index) => context.fillText(line, margin, top + (index + 0.8) * size * 1.35));
-      return;
+  /** Fits the text in the largest type, beside and below the video if there is one. */
+  function layOutPicture(context, text, withVideo) {
+    const { width, height, margin } = DATA_PICTURE;
+    if (!withVideo) {
+      const areas = [{ x: margin, y: margin, width: width - 2 * margin, height: height - 2 * margin }];
+      for (let size = 48; ; size -= 2) {
+        const layout = layOutText(context, text, areas, size, MONO, size <= SMALLEST);
+        if (layout) return layout;
+      }
+    }
+    const gap = 16;
+    const pictures = VIDEO_WIDTHS.map((videoWidth) => {
+      const video = { x: 0, y: 0, width: videoWidth, height: videoWidth * 9 / 16 };
+      const beside = { x: videoWidth + gap, y: gap, width: width - videoWidth - 2 * gap, height: height - 2 * gap };
+      // A narrow column would break every line, so that text goes below the video only.
+      const besideFits = beside.width >= 280;
+      const below = {
+        x: gap,
+        y: video.height + gap / 2,
+        width: (besideFits ? videoWidth : width) - 2 * gap,
+        height: height - video.height - gap,
+      };
+      return { video, areas: besideFits ? [beside, below] : [below] };
+    });
+    for (const { video, areas } of pictures) {
+      for (let size = 32; size >= READABLE; size -= 2) {
+        const layout = layOutText(context, text, areas, size, SANS);
+        if (layout) return { ...layout, video };
+      }
+    }
+    const { video, areas } = pictures.at(-1);
+    for (let size = READABLE - 2; ; size -= 2) {
+      const layout = layOutText(context, text, areas, size, SANS, size <= SMALLEST);
+      if (layout) return { ...layout, video };
     }
   }
 
-  function startCard() {
-    const canvas = Object.assign(document.createElement("canvas"), { width: CARD.width, height: CARD.height });
-    card = { context: canvas.getContext("2d", { alpha: false }) };
-    drawCard();
-    const [track] = canvas.captureStream(5).getVideoTracks();
-    card.timer = setInterval(drawCard, 500);
-    return track;
+  function createDataPicture(title, withVideo) {
+    const canvas = new OffscreenCanvas(DATA_PICTURE.width, DATA_PICTURE.height);
+    const context = canvas.getContext("2d", { alpha: false });
+    const fps = withVideo ? VIDEO_PICTURE_FPS : DATA_PICTURE_FPS;
+    // Unlike a canvas's own stream, it keeps going while the tab is behind another window.
+    const track = new MediaStreamTrackGenerator({ kind: "video" });
+    track.contentHint = withVideo ? "detail" : "text";
+    const writer = track.writable.getWriter();
+    let text = `${title}\nStatus: Waiting for data`;
+    let lost = false;
+    let layout;
+    let videoReader = null;
+    let videoFrame = null;
+
+    function drawText() {
+      context.fillStyle = lost ? "#5b0f14" : "#0b0f17";
+      context.fillRect(0, 0, DATA_PICTURE.width, DATA_PICTURE.height);
+      const shown = lost ? `CONNECTION LOST\nStatus: The data below is old. Do not use it.\n${text}` : text;
+      layout = layOutPicture(context, shown, withVideo && !lost);
+      context.textBaseline = "top";
+      context.font = dataFont(layout.size, layout.family);
+      for (const { word, x, y, color } of layout.words) {
+        context.fillStyle = color;
+        context.fillText(word, x, y);
+      }
+      if (layout.isCut) {
+        const note = "… and more. The tools give the rest.";
+        const width = context.measureText(note).width + 24;
+        context.fillStyle = "#ffd84a";
+        context.fillRect(DATA_PICTURE.width - width, DATA_PICTURE.height - 30, width, 30);
+        context.fillStyle = "#0b0f17";
+        context.fillText(note, DATA_PICTURE.width - width + 12, DATA_PICTURE.height - 25);
+      }
+      drawVideo();
+    }
+
+    function drawVideo() {
+      if (!layout.video) return;
+      const { x, y, width, height } = layout.video;
+      if (!videoFrame) {
+        context.fillStyle = "#000000";
+        context.fillRect(x, y, width, height);
+        return;
+      }
+      const scale = Math.min(width / videoFrame.displayWidth, height / videoFrame.displayHeight);
+      const w = videoFrame.displayWidth * scale;
+      const h = videoFrame.displayHeight * scale;
+      context.drawImage(videoFrame, x + (width - w) / 2, y + (height - h) / 2, w, h);
+    }
+
+    let sentAt = performance.now();
+    function send() {
+      const now = performance.now();
+      drawVideo();
+      // A hidden tab's timers run once a second, so make up for the frames in between.
+      const count = Math.min(fps, Math.max(1, Math.round((now - sentAt) / 1000 * fps)));
+      for (let index = 1; index <= count; index++) {
+        const frame = new VideoFrame(canvas, { timestamp: Math.round((sentAt + (now - sentAt) * index / count) * 1000) });
+        writer.write(frame).catch(() => frame.close());
+      }
+      sentAt = now;
+    }
+    const timer = setInterval(send, 1000 / fps);
+    drawText();
+    return {
+      track,
+      withVideo,
+      /** An observation is the source's complete state, so it replaces the last one. */
+      show(observation) {
+        const next = observation.slice(0, MAX_PICTURE_TEXT);
+        if (!next || next === text) return;
+        text = next;
+        drawText();
+      },
+      async showVideo(sourceTrack) {
+        void videoReader?.cancel().catch(() => {});
+        const reader = new MediaStreamTrackProcessor({ track: sourceTrack, maxBufferSize: 1 }).readable.getReader();
+        videoReader = reader;
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) return;
+            if (videoReader !== reader) return value.close();
+            videoFrame?.close();
+            videoFrame = value;
+          }
+        } catch (err) {
+          console.warn("[MCP Channels] Could not read the source's video:", err);
+        }
+      },
+      setLost(value) {
+        if (lost === value) return;
+        lost = value;
+        drawText();
+      },
+      stop() {
+        clearInterval(timer);
+        void videoReader?.cancel().catch(() => {});
+        videoReader = null;
+        videoFrame?.close();
+        videoFrame = null;
+      },
+    };
   }
 
-  function stopCard() {
-    clearInterval(card?.timer);
-    card = null;
+  let dataPicture = null;
+
+  function stopDataPicture() {
+    dataPicture?.stop();
+    dataPicture = null;
+  }
+
+  function startDataPicture(withVideo) {
+    stopDataPicture();
+    dataPicture = createDataPicture(state.title, withVideo);
+    if (state.observation) dataPicture.show(state.observation);
+    return dataPicture.track;
   }
 
   async function setFeed(track, view) {
@@ -840,7 +995,7 @@
     feedTrack = track;
     feedStream = track && new MediaStream([track]);
     state.voiceView = track ? view : null;
-    if (view !== "state") stopCard();
+    if (track !== dataPicture?.track) stopDataPicture();
     if (previous && previous !== track && !remoteStream?.getTracks().includes(previous)) previous.stop();
     if (track) showFeed(feedStream);
     else cleanupDecoderVideo();
@@ -852,10 +1007,14 @@
     emitStateSoon();
   }
 
+  /** The video with the data beside it. Without data only the video, and without video only the data. */
   async function useDefaultFeed() {
     const video = remoteStream?.getVideoTracks()[0];
-    if (video) await setFeed(video, "video");
-    else if (state.voiceView !== "state") await setFeed(startCard(), "state");
+    if (video && !source?.data?.includes("observations")) return setFeed(video, "video");
+    if (dataPicture && dataPicture.withVideo === Boolean(video)) return;
+    const track = startDataPicture(Boolean(video));
+    if (video) void dataPicture.showVideo(video);
+    await setFeed(track, video ? "video" : "state");
   }
 
   /** The iframe in this page that holds an App, whichever way ChatGPT nests it. */
@@ -997,8 +1156,10 @@
   let recent = [];
 
   function drawCurrent(box) {
-    if (!state.attached || state.paused || !hasPicture(decoderVideoEl)) return null;
-    return { canvas: pictureOf(decoderVideoEl, box), at: new Date() };
+    // Without the data that Voice sees beside a video: a message can carry that as text.
+    const video = state.voiceView === "video" ? remoteVideoEl : decoderVideoEl;
+    if (!state.attached || state.paused || state.voiceView === "lost" || !hasPicture(video)) return null;
+    return { canvas: pictureOf(video, box), at: new Date() };
   }
 
   setInterval(() => {
@@ -1114,7 +1275,7 @@
 
   const originKey = ({ origin, sourceId }) => `${origin} ${sourceId}`;
 
-  const wantsOpenSource = ({ sourceId, params }) => state.attached && sourceId === state.channelId
+  const wantsOpenSource = ({ sourceId, params }) => state.attached && state.connectionState !== "closed" && sourceId === state.channelId
     && JSON.stringify(params ?? {}) === JSON.stringify(sourceParams ?? {});
 
   /** Shows the open source in an App. */
@@ -1149,6 +1310,22 @@
     frame.granted = false;
     countApps();
     postToBridge("IFRAME_SIGNAL", { frameId: frame.id, channelId: frame.sourceId, params: frame.params, isOpen });
+  }
+
+  /** An App that names its own server. With `relay: false` it shows the source by itself, and gets nothing from here. */
+  function appRequestsOpen(event) {
+    const { data, source: win, origin } = event;
+    const own = { channelId: data.channelId ?? null, serverUrl: data.serverUrl ?? null, params: data.params ?? null };
+    if (data.relay === false) return postToBridge("IFRAME_SIGNAL", { frameId: "app_without_relay", ...own, isOpen: false });
+    const known = appFrames.get(win);
+    const frame = {
+      id: known?.id ?? `app_${nextFrameId++}`, origin, acceptsPictures: Boolean(known?.acceptsPictures),
+      sourceId: own.channelId, params: own.params, granted: false,
+      agreed: Boolean(known?.agreed) && known.origin === origin && known.sourceId === own.channelId,
+    };
+    appFrames.set(win, frame);
+    countApps();
+    postToBridge("IFRAME_SIGNAL", { frameId: frame.id, ...own, isOpen: wantsOpenSource(frame) });
   }
 
   function startIframeVideoPump() {
@@ -1317,7 +1494,7 @@
     } else if (message?.kind === "observation" && Array.isArray(message.content)) {
       state.observation = message.content.map((block) => block.type === "text" ? block.text : "[picture]").join("\n");
       contextChanged = true;
-      if (card) drawCard();
+      dataPicture?.show(state.observation);
     } else if (message?.kind === "ended") {
       return void endedByServer({
         token_expiry: "Access expired", insufficient_authorization: "You no longer have access", revoked: "Access was revoked",
@@ -1326,13 +1503,23 @@
     emitStateSoon();
   }
 
+  /** It stays attached, so that Voice sees that the data is old, until the user disconnects or opens it again. */
   async function endedByServer(why, reason) {
-    if (!state.attached) return;
+    if (!state.attached || state.connectionState === "closed") return;
+    endContext("ended");
     toGranted({ type: "realtime/state", state: "closed", ended: reason });
-    await teardownMcpPeer(true);
-    state.connectionState = "closed";
-    state.error = `${why}. Attach it again to continue.`;
+    for (const frame of appFrames.values()) frame.granted = false;
+    Object.assign(state, {
+      connectionState: "closed", dataChannelState: "closed", error: `${why}. Disconnect, and attach it again.`, hasVideo: false, hasAudio: false,
+    });
+    countApps();
     emitStateNow();
+    const { sessionId } = state;
+    await closeConnection(false);
+    if (state.sessionId !== sessionId) return;
+    const track = dataPicture?.track ?? startDataPicture(false);
+    dataPicture.setLost(true);
+    await setFeed(track, "lost");
   }
 
   function bindMcpDataChannel(dc) {
@@ -1379,29 +1566,12 @@
     emitStateSoon();
   }
 
-  async function teardownMcpPeer(restoreSenders = true) {
-    const previousSessionId = state.sessionId;
-    const previousServerUrl = state.serverUrl;
-    if (state.attached) {
-      endContext("was disconnected");
-      toGranted({ type: "realtime/state", state: "closed" });
-    }
-    for (const frame of appFrames.values()) frame.granted = false;
-
+  async function closeConnection(restoreSenders) {
     socketLink = null;
-    source = null;
-    sourceParams = null;
-    turnState = null;
-    Object.assign(state, {
-      attached: false, connectionState: "idle", error: null, sessionId: null, title: null, profile: null, hasVideo: false,
-      hasAudio: false, dataChannelState: "closed", sceneState: null, observation: null, paused: false, appCount: 0,
-      contextStatus: "none", voiceView: null, videoReady: false, videoWidth: 0, videoHeight: 0,
-    });
     mcpPendingQueue = [];
     // The microphone first.
     stopMicrophone();
     stopIframeVideoPump();
-    stopPopupPreviewPump();
     await stopPlayingToVoice();
     if (restoreSenders) await restoreAllSenders();
 
@@ -1415,13 +1585,34 @@
       mcpPc.close();
       mcpPc = null;
     }
-    for (const track of [feedTrack, ...(remoteStream?.getTracks() ?? [])]) track?.stop();
-    feedTrack = null;
-    feedStream = null;
+    for (const track of remoteStream?.getTracks() ?? []) track.stop();
     remoteStream = null;
-    stopCard();
     removeVideo(remoteVideoEl);
     remoteVideoEl = null;
+  }
+
+  async function teardownMcpPeer(restoreSenders = true) {
+    const previousSessionId = state.sessionId;
+    const previousServerUrl = state.serverUrl;
+    if (state.attached) {
+      endContext("was disconnected");
+      toGranted({ type: "realtime/state", state: "closed" });
+    }
+    for (const frame of appFrames.values()) frame.granted = false;
+    source = null;
+    sourceParams = null;
+    turnState = null;
+    Object.assign(state, {
+      attached: false, connectionState: "idle", error: null, sessionId: null, title: null, profile: null, hasVideo: false,
+      hasAudio: false, dataChannelState: "closed", sceneState: null, observation: null, paused: false, appCount: 0,
+      contextStatus: "none", voiceView: null, videoReady: false, videoWidth: 0, videoHeight: 0,
+    });
+    stopPopupPreviewPump();
+    await closeConnection(restoreSenders);
+    feedTrack?.stop();
+    feedTrack = null;
+    feedStream = null;
+    stopDataPicture();
     cleanupDecoderVideo();
     emitStateNow();
 
@@ -1657,6 +1848,7 @@
     // B) MCP Apps in the chat
     if (!event.source || event.source === window || data.__mcpRealtime !== true) return;
     if (data.type === "realtime/ready") return appReady(event);
+    if (data.type === "realtime/request-open") return appRequestsOpen(event);
     // A frame of ChatGPT can pass on an App's input, so the sender does not say much. Only an App the user agreed to knows this ID.
     if (state.attached && data.connectionId === state.sessionId && data.type === "realtime/app") sendApp(data.payload);
     else if (state.attached && data.connectionId === state.sessionId && data.type === "realtime/binary") send(new Uint8Array(data.data));

@@ -30,8 +30,10 @@ const PORT = 13_120;
 const gateway = process.env.GATEWAY_URL ?? `http://localhost:${PORT}/mcp`;
 
 let nextId = 1;
-const mcp = async (method, params) => (await postMcpJsonRpc(gateway, { jsonrpc: "2.0", id: nextId++, method, params }, { timeoutMs: 60_000 })).result;
-const callTool = (name, args = {}) => mcp("tools/call", { name, arguments: args });
+const mcp = async (method, params, url = gateway) => (await postMcpJsonRpc(url, { jsonrpc: "2.0", id: nextId++, method, params }, { timeoutMs: 60_000 })).result;
+const callTool = (name, args = {}, url) => mcp("tools/call", { name, arguments: args }, url);
+/** A server that an App brings itself, and that the gateway does not have. */
+const ownServer = `http://localhost:${PORT + 2}/mcp`;
 async function act(name, args) {
   const result = await callTool(name, args);
   assert.ok(!result.isError, `${name}: ${JSON.stringify(result.content)}`);
@@ -222,6 +224,12 @@ async function inBrowser(appTools, more) {
     const light = Array.from({ length: 64 * 36 }, (_, index) => data[index * 4] + data[index * 4 + 1] + data[index * 4 + 2]);
     return { width: video.videoWidth, height: video.videoHeight, frames: video.getVideoPlaybackQuality().totalVideoFrames, range: Math.max(...light) - Math.min(...light) };
   });
+  /** The color in a corner of what Voice sees: dark, or red once the source is lost. */
+  const voiceCorner = () => page.evaluate(() => {
+    const context = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+    context.drawImage(document.querySelector("#voice"), 2, 2, 4, 4, 0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data];
+  });
   const contexts = (name) => page.evaluate((name) => window.standIn.contexts.filter(({ app }) => app === name), name);
   const stateIn = async (name) => (await contexts(name)).at(-1)?.content.map(({ text }) => text ?? "").join("\n") ?? "";
   const appOf = (name) => page.frames().find((frame) => frame.url().endsWith(`?app=${name}`))?.childFrames()[0];
@@ -289,7 +297,7 @@ async function inBrowser(appTools, more) {
   }
 
   try {
-    if (!process.env.ONLY || process.env.ONLY === "panel" || more === checkOther) await more({ page, hud, text, click, check, attach, contexts, stateIn, appOf, voicePicture, appTools });
+    if (!process.env.ONLY || process.env.ONLY === "panel" || more === checkOther) await more({ page, pages, voiceCorner, hud, text, click, check, attach, contexts, stateIn, appOf, voicePicture, appTools });
     await check("ChatGPT's own frames saw no message of a source", async () => {
       assert.deepEqual(await page.evaluate(() => [...new Set(window.standIn.leaks)]), []);
     });
@@ -339,7 +347,7 @@ async function checkOther({ page, hud, text, click, check, stateIn, voicePicture
   });
 }
 
-async function checkPanel({ page, hud, text, click, check, attach, contexts, stateIn, appOf, voicePicture }) {
+async function checkPanel({ page, pages, voiceCorner, hud, text, click, check, attach, contexts, stateIn, appOf, voicePicture }) {
   await check("Pause stops the state, the pictures and Voice, and the App stays live", async () => {
     await attach("security-cam-front-driveway");
     await until("ChatGPT has the state", async () => (await text("#model-status")).includes("with your next message") || Promise.reject(new Error(await text("#model-status"))));
@@ -396,6 +404,34 @@ async function checkPanel({ page, hud, text, click, check, attach, contexts, sta
     await until("it stopped", async () => !await hud.locator("#btn-stop-microphone").isVisible());
   });
 
+  await check("An App with its own server: the user is asked with its address, and the source follows it to a new room", async () => {
+    await click("#btn-disconnect");
+    const url = "https://mcp-endpoint-own.web-sandbox.oaiusercontent.com/?app=own";
+    // As MCP Grand Prix does it
+    pages.set(url, sandbox(`<script>
+      const ask = (room) => window.top.postMessage({ __mcpRealtime: true, type: "realtime/request-open", relay: false,
+        serverUrl: ${JSON.stringify(ownServer)}, channelId: "race", params: { room } }, "https://chatgpt.com");
+      addEventListener("message", ({ data }) => { if (data.room) ask(data.room); });
+      ask("one");
+    </script>`, true));
+    await page.evaluate((url) => window.openApp("own", {}, url), url);
+    await until("the panel names the server", async () => (await text("#signal-text")).includes(ownServer) && hud.locator("#btn-signal-attach").isVisible());
+    const rooms = async () => (await callTool("rooms", {}, ownServer)).content[0].text;
+    assert.equal(await rooms(), "", "Nothing is opened before the user agrees");
+    await click("#btn-signal-attach");
+    await until("the first room is open", async () => (await rooms()) === "one" && (await text("#badge-text")).includes("Sending the live state"));
+    await page.frames().filter((frame) => frame.url() === url).at(-1).childFrames()[0].evaluate(() => ask("two"));
+    await until("the second room is open", async () => (await rooms()) === "one two");
+    await until("Voice sees it", async () => { const [red] = await voiceCorner(); return red < 40; });
+  });
+
+  await check("When a source ends, Voice sees that its data is old, until the user disconnects", async () => {
+    await callTool("end", {}, ownServer);
+    await until("the panel says it", async () => (await text("#badge-text")).startsWith("The source ended"));
+    await until("Voice sees it", async () => { const [red, green] = await voiceCorner(); return red > 60 && green < 45; });
+    if (shots) await page.locator("#voice").screenshot({ path: path.join(shots, "lost-voice.png") });
+  });
+
   await check("Disconnect ends the source and takes the picture away from Voice", async () => {
     await click("#btn-disconnect");
     await until("Voice gets nothing", () => page.evaluate(() => window.voice.here.getSenders()[1].track === null));
@@ -418,6 +454,12 @@ try {
       child.stdout.on("data", (chunk) => { if (/demos run/.test(chunk)) resolve(); });
       child.on("exit", () => reject(new Error("The demos did not start.")));
     });
+  }
+  if (!process.env.ONLY || process.env.ONLY === "panel") {
+    children.push(spawn(process.execPath, ["--import", "tsx", "test/own-server.ts"], {
+      cwd: path.join(extension, "../../examples/chatgpt-gateway"), stdio: "ignore", env: { ...process.env, PORT: String(PORT + 2) },
+    }));
+    await until("the App's own server runs", async () => (await mcp("tools/list", {}, ownServer)).tools.length);
   }
   ({ tools } = await mcp("tools/list"));
   ({ sources } = await mcp("realtime/list"));
