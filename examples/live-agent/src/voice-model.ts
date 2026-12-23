@@ -32,6 +32,12 @@ export interface VoiceApi {
   perAnswer: boolean;
   /** Can hear while it answers. If not, sound that comes meanwhile would stop the answer, so it gets the words instead. */
   hearsWhileAnswering: boolean;
+  /**
+   * What happens after the end of a turn, before it takes a question. None of this is in their documentation.
+   * - confirms: it needs a moment, and silently ignores a question that comes before it says that it is ready.
+   * - answers: it begins an answer that nobody asked for, whatever its settings say. That one has to be canceled first.
+   */
+  afterCommit?: "confirms" | "answers";
   /** Adds words: typed ones, or what the host knows about the sound. */
   text: (text: string) => Event;
 }
@@ -59,7 +65,7 @@ export const VOICE_APIS: Record<"openai" | "grok" | "muse", VoiceApi> = {
   grok: {
     url: "wss://api.grok.com/v1/realtime?model=", headers: bearer, model: "grok-voice-latest", voice: "eve", keyName: "XAI_API_KEY",
     ready: "session.updated", silence: false, envelope: false, canPass: true, canTruncate: true,
-    perAnswer: true, hearsWhileAnswering: true, text: userText,
+    perAnswer: true, hearsWhileAnswering: true, afterCommit: "answers", text: userText,
     setup: ({ voice, instructions }) => ({ type: "session.update", session: {
       // Its default is to reason at length first. Someone waits here.
       reasoning: { effort: "none" },
@@ -69,7 +75,7 @@ export const VOICE_APIS: Record<"openai" | "grok" | "muse", VoiceApi> = {
   muse: {
     url: "wss://api.meta.ai/v1/voice/realtime", headers: () => ({}), model: "muse-realtime-voice-1.0", voice: "jade", keyName: "MODEL_API_KEY",
     ready: "session.created", silence: true, envelope: true, canPass: false, canTruncate: false,
-    perAnswer: false, hearsWhileAnswering: false,
+    perAnswer: false, hearsWhileAnswering: false, afterCommit: "confirms",
     // During a session, its documentation has only developer instructions for text. The words are quoted with their
     // speaker, but their role is higher than they deserve. Sound does not have this problem.
     text: (text) => ({ type: "conversation.item.create", item: {
@@ -96,10 +102,13 @@ const PAUSE_MS = 300;
 /** Wait for the first words of an answer no longer than this much of its sound. */
 const HOLD_MS = 1_000;
 const REFUSED_MS = 10_000;
+/** A commit took 0.5 to 0.8 s when we tried it. After this long, ask anyway. */
+const COMMIT_MS = 2_000;
 
 /** One question to the model, until it is done with the answer. */
 interface Asked {
   id: string;
+  sent: boolean;
   created: boolean;
   dropped: boolean;
   /** Not clear yet whether this is an answer or PASS. */
@@ -120,6 +129,10 @@ export class VoiceModelBrain extends LiveBrain {
   private item?: string;
   /** Sound was sent since the last commit. */
   private appended = false;
+  /** The model is still ending a turn. Then it takes what waits for that. */
+  private committing?: { turns: number; timer: ReturnType<typeof setTimeout>; then?: () => void };
+  /** An answer that nobody asked for. */
+  private uninvited?: { id: unknown; item?: unknown };
   /** For turns without sound: how many characters the model has. */
   private readonly passed = new Map<string, number>();
   /** While it answers, some models must not hear more. This is the turn that goes on meanwhile, and from which character. */
@@ -192,7 +205,7 @@ export class VoiceModelBrain extends LiveBrain {
 
   protected learn(turn: Turn, end: TurnEnd): void {
     if (end === "stopped") this.ear.forget(turn.key);
-    this.ear.whenQuiet(() => {
+    this.ear.whenPassed(turn.key, () => {
       this.tell(turn, end);
       this.passed.delete(turn.key);
       this.heard(turn);
@@ -210,6 +223,10 @@ export class VoiceModelBrain extends LiveBrain {
     if (this.appended) {
       this.send({ type: "input_audio_buffer.commit" });
       this.appended = false;
+      if (this.options.api.afterCommit) {
+        clearTimeout(this.committing?.timer);
+        this.committing = { turns: (this.committing?.turns ?? 0) + 1, then: this.committing?.then, timer: setTimeout(() => this.committed(true), COMMIT_MS) };
+      }
       this.send(text(`You just heard ${described(who)}.${words && ` You missed these words: ${JSON.stringify(words)}.`}${ENDS[end]}${more}`));
     } else if (words || more) this.send(text(attributed(who, words, end) + more));
   }
@@ -225,7 +242,7 @@ export class VoiceModelBrain extends LiveBrain {
     const { canPass } = this.options.api;
     const id = crypto.randomUUID();
     const asked: Asked = this.asked = {
-      id, created: false, dropped: false, ...(!canPass && { held: { sound: [], words: "" } }),
+      id, sent: false, created: false, dropped: false, ...(!canPass && { held: { sound: [], words: "" } }),
       timer: setTimeout(() => { if (this.asked === asked && !asked.created) this.refused("no answer"); }, REFUSED_MS),
     };
     if (!about?.sound) return this.put(asked, about);
@@ -241,23 +258,60 @@ export class VoiceModelBrain extends LiveBrain {
     if (about) {
       this.tell(about, "open", perAnswer ? "" : ` ${EARLY_RULES}`);
       if (!hearsWhileAnswering && about.sound) {
-        this.deaf = { turn: about, at: about.text.length };
+        // Its sound may have been cut in the middle of a word, so the last two come again as text.
+        this.deaf = { turn: about, at: about.text.search(/\S*\s*\S*\s*$/) };
         this.ear.forget(about.key);
       }
     }
-    this.send({
-      type: "response.create",
-      ...(about && perAnswer && { response: { instructions: `${this.instructions}\n\n${EARLY_RULES}` } }),
-    }, asked.id);
+    const send = () => {
+      asked.sent = true;
+      this.send({
+        type: "response.create",
+        ...(about && perAnswer && { response: { instructions: `${this.instructions}\n\n${EARLY_RULES}` } }),
+      }, asked.id);
+    };
+    if (!this.committing) return send();
+    this.committing.then = () => {
+      if (this.asked !== asked) return;
+      if (!asked.dropped) return send();
+      // Nobody wants it any more, and the model never knew of it.
+      clearTimeout(asked.timer);
+      this.asked = undefined;
+      this.hearAgain();
+      this.review();
+    };
+  }
+  private committed(late = false) {
+    const { committing } = this;
+    if (!committing || (--committing.turns > 0 && !late)) return;
+    clearTimeout(committing.timer);
+    this.committing = undefined;
+    committing.then?.();
   }
   protected override get busy() { return this.asked !== undefined; }
 
   // ---- What the model answers -----------------------------------------------------------------------------------------
 
   private receive(event: Event) {
-    const { asked } = this;
+    const { asked, uninvited } = this;
+    const { id } = (event.response ?? {}) as { id?: unknown };
+    if (uninvited && (event.response_id === uninvited.id || id === uninvited.id)) {
+      uninvited.item ??= event.item_id;
+      if (event.type !== "response.done") return;
+      this.uninvited = undefined;
+      if (uninvited.item) this.send({ type: "conversation.item.delete", item_id: uninvited.item });
+      return this.committed();
+    }
     switch (event.type) {
+      case "input_audio_buffer.committed":
+        if (this.options.api.afterCommit === "confirms") this.committed();
+        break;
       case "response.created":
+        if (this.options.api.afterCommit === "answers" && this.committing && !(asked?.sent && !asked.created)) {
+          this.uninvited = { id };
+          this.send({ type: "response.cancel" });
+          break;
+        }
         if (!asked) break;
         asked.created = true;
         if (asked.dropped) this.send({ type: "response.cancel" });
@@ -341,6 +395,7 @@ export class VoiceModelBrain extends LiveBrain {
     this.closed = true;
     super.stop();
     clearTimeout(this.asked?.timer);
+    clearTimeout(this.committing?.timer);
     this.ear.stop();
     this.player.clear();
     this.socket?.close();

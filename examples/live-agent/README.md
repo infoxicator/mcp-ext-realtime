@@ -46,11 +46,11 @@ pnpm agent … --text-model URL --model NAME --allow install_payment_version
 - While someone else is still speaking, the model is asked without tools.
 - **Voice models get none.** Their services treat everyone as the user, so another agent could talk one into acting.
 
-Tried with scripts and a stand-in for a model, **not with a real one.**
+Tools were tried with scripts and a stand-in for a text model, **not with a real one.**
 
 ## Good to know
 
 - **What others say goes to the model as information,** with the speaker's name. This does not make a model immune, so allow only tools that may run without asking you.
 - **What you put in `--instructions` stays with your model.** The server gets only what the agent says. The agent can still repeat it, so do not put secrets there.
-- **The voice models have not been tried with real accounts.** We wrote them from the official documentation and tested them against stand-ins. They open new sessions with the public APIs. That is
-  not your assistant in the ChatGPT, Grok or Meta AI app: the session has none of its memory, tools or chats.
+- **The voice models work with real accounts,** in the few short runs we made. Two services did things that their documentation does not say, see the
+  [profile](../../proposals/realtime/profiles/conversation.md#reacting-before-someone-has-finished). They open new sessions with the public APIs. That is not your assistant in the ChatGPT, Grok or Meta AI app: the session has none of its memory, tools or chats.

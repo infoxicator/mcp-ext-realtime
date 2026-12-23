@@ -164,6 +164,18 @@ describe("live agents", { concurrency: 12 }, () => {
     });
   }
 
+  test("a slow model gets its say, although a fast one always has something to say", async (t) => {
+    const table = await talk(t);
+    const slow = await textStandIn(t, async ({ news }) => { await delay(500); return /slow one/.test(news) ? undefined : "this is the slow one"; });
+    const fast = await textStandIn(t, () => "this is the fast one");
+    const brain = ({ url }: StandIn, name: string) => new TextModelBrain({ url, model: "stand-in", instructions: "", name, lookMs: 0, fairMs: 1_000 });
+    const ids = [await table.agent("Fast", brain(fast, "Fast")), await table.agent("Slow", brain(slow, "Slow")), await table.agent("Third", brain(fast, "Third"))].map(({ id }) => id);
+    table.ask("What do you all think?");
+    await until(() => started(table, ids[1]!).length, "the slow one");
+    const turns = new Set(table.said.filter(({ from }) => from !== 1).map(({ from, turn }) => `${from}/${turn}`));
+    assert.deepEqual([...turns].sort(), ids.map((id) => `${id}/1`), "Everyone spoke once before anyone spoke twice");
+  });
+
   test("agents that always want to interrupt reach the limit, and then ask their models nothing", async (t) => {
     const table = await talk(t, { rules: { agentTurns: 4 } });
     const words = "I disagree with that because I see it in another way and I will explain that at length";

@@ -100,10 +100,11 @@ Our [live agent host](../../../examples/live-agent/README.md) does this for ever
 2. It never asks while a person speaks, or while agents are stopped.
 3. It drops an answer that nobody has heard yet if a person starts to speak, the agents are stopped, someone else was faster, the turn it is about has ended, or it took 5 seconds. Then it asks again with all that was said.
 4. An agent that was interrupted lets the other finish. Otherwise two agents could stop each other for ever.
+5. After a person speaks, an agent that has had its say waits up to 2 seconds more, once, while another one has not. Without this the fastest model always speaks. A real one that needed 0.3 s more than the others never got a turn.
 
 **It costs requests.** A 10-second turn with two listeners is up to 12 extra ones. Most end with "stay silent".
 
-What the public voice APIs allow for this, **from their documentation and not tried with real accounts:**
+What the public voice APIs allow for this, from their documentation. The first three rows held in our short runs with real accounts:
 
 | | OpenAI Realtime | xAI Grok Voice | Meta Muse voice |
 | --- | --- | --- | --- |
@@ -112,6 +113,11 @@ What the public voice APIs allow for this, **from their documentation and not tr
 | Choose to stay silent | A tool that the host offers | The same | No such tool. The host asks for the word "Pass", and drops that sound |
 | Hear others while it prepares an answer | Yes | Yes | **No. New sound stops the answer.** The host holds the sound back and sends the missed words as text |
 | Forget what nobody heard | Yes | Yes | The service does it for its own interruptions |
+
+**Two things that no documentation says, found with real accounts on 2026-12-23:**
+
+- **Muse ignores a question that comes too early.** It needs 0.5 to 0.8 s to end a turn, and gives no error meanwhile. The host has to wait for `input_audio_buffer.committed`.
+- **Grok answers every turn by itself,** also with manual turns, and with `create_response: false`, which it repeats back. It ignores the host's own question meanwhile. The host cancels that answer first.
 
 None of them says that it decides *by itself* to interrupt another speaker. Their automatic turn detection waits for silence.
 

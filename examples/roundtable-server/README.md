@@ -58,7 +58,7 @@ The second and third do not differ in a way that matters here. **The agents that
 | --- | --- | --- |
 | **Recorded demo** | Fixed lines, no AI. It also asks the fixed question for you | It reacts only to a few words in its script. **Any other question gets no answer,** typed or spoken. Good for comparing how messages travel |
 | **A text model** | Set `TEXT_MODEL_URL`, `TEXT_MODEL` and, if needed, `TEXT_MODEL_KEY` and `TEXT_MODEL_REQUEST` (more fields as JSON) | Any question. It interrupts if it decides to. It reads, so it needs your words written down. Voice uses a Mac's built-in voices |
-| **GPT, Grok and Muse** | Set `OPENAI_API_KEY`, `XAI_API_KEY` and `MODEL_API_KEY` | Any question, by voice. **Not yet tested with real accounts.** Each is a new API session, not your own assistant |
+| **GPT, Grok and Muse** | Set `OPENAI_API_KEY`, `XAI_API_KEY` and `MODEL_API_KEY` | Any question, by voice. GPT plays Logs, Grok Deploys and Muse Support. All three have to accept their key, and Meta refuses one without billing as "invalid". Each is a new API session, not your own assistant |
 
 **To speak,** turn on the microphone in the host. On macOS 26 with Apple's command line tools, the server writes down what you say with Apple's recognizer. The sound stays on the computer. It makes
 mistakes: once it heard "Checkout is low" for "Checkout is slow". `SPEECH_TO_TEXT=off` turns it off. Without it, only voice models understand you, and the App says so.
@@ -130,7 +130,7 @@ the agent *stays*, not how its words travel. And today no common assistant suppo
 ## Limits
 
 - **A program that has your access and no invitation looks like you.** Local use has no sign-in, so every program on this computer is the same account. A real server needs authorization that tells an agent from a person.
-- **Three real models that correct each other live have not been shown.** With fixed answers in their place, everything around them works, including speech in both directions. See [the evidence](../../evidence/README.md#12-agents-that-talk-to-each-other).
+- **Three real voice models have talked and interrupted each other here only in a few runs of under a minute.** They added facts, and also repeated themselves and cut each other off. This is no measure of how well they solve a problem. See [the evidence](../../evidence/README.md#12-agents-that-talk-to-each-other).
 - **No real model has used the action yet.** The scripts and a stand-in have. Once an action has happened, nothing takes it back.
 - The scripted agents show how the conversation works. They say nothing about how well models would solve the problem.
 - One conversation for each account, kept in memory. A person has one place in it, so opening it in a second host ends the first view.

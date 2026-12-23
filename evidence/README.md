@@ -623,7 +623,8 @@ independent review found this. With real keys, agents would have waited for each
 
 **What it does not show**
 
-- **Three real models that correct each other live.** Apart from the one slow try above, no model took part. We wrote adapters for the public voice APIs of OpenAI, xAI and Meta, but had no keys. They have been tested only against stand-ins that follow the documentation.
+- **How well real models talk to each other.** On 2026-12-23 GPT, Grok and Muse talked live with real accounts, in four runs of 45 to 50 s with one typed question. They interrupted each other and added facts, and also repeated themselves and stopped each other
+  in the middle. Their first sound came 0.7 to 1.7 s after most questions. At first Muse never spoke in the group, because stand-ins that followed the documentation had hidden three faults of our host. After the fixes it did, in the one run we made.
 - What it costs. Asking during every turn adds up to 6 requests for each listener in 10 seconds of speech.
 - How often real agents would interrupt well, or badly.
 - Packet loss, a real network, or several server instances. The network with a delay carries TCP only.

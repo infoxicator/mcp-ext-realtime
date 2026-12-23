@@ -81,7 +81,7 @@ export class Ear {
   private readonly queues = new Map<string, Int16Array[]>();
   private timer?: ReturnType<typeof setInterval>;
   private next = performance.now();
-  private waiting: Array<() => void> = [];
+  private waiting: Array<{ key: string; done: () => void }> = [];
   private pause?: { done: () => void; before: number };
 
   /** With `silence`, a frame comes also when nobody speaks. Some models need that. */
@@ -98,8 +98,8 @@ export class Ear {
     else this.queues.set(key, [pcm]);
   }
   forget(key: string): void { this.queues.delete(key); }
-  /** Runs `done` when everything heard so far was passed on. */
-  whenQuiet(done: () => void): void { this.waiting.push(done); }
+  /** Runs `done` when all sound of this speaker was passed on, and before that of the next one. */
+  whenPassed(key: string, done: () => void): void { this.waiting.push({ key, done }); }
 
   /** Runs `done` at the next short pause between words, or after `ms` without one. */
   atPause(done: () => void, ms: number): void { this.pause = { done, before: performance.now() + ms }; }
@@ -108,14 +108,14 @@ export class Ear {
     const now = performance.now();
     if (now - this.next > 500) this.next = now;
     for (; this.next <= now; this.next += SOUND_FRAME_MS) {
+      const passed = this.waiting.filter(({ key }) => !this.queues.has(key));
+      this.waiting = this.waiting.filter((one) => !passed.includes(one));
+      for (const { done } of passed) done();
       const frames = [...this.queues.values()].flatMap((queue) => queue.shift() ?? []);
       for (const [key, queue] of this.queues) if (!queue.length) this.queues.delete(key);
       if (frames.length === 1) this.out(frames[0]!);
       else if (frames.length) this.out(mix(frames));
-      else {
-        if (this.silence) this.out(new Int16Array(FRAME));
-        for (const done of this.waiting.splice(0)) done();
-      }
+      else if (this.silence) this.out(new Int16Array(FRAME));
       const { pause } = this;
       if (pause && (now >= pause.before || frames.every(isQuiet))) { this.pause = undefined; pause.done(); }
     }

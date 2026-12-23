@@ -20,6 +20,8 @@ export interface Turn {
 export interface LiveOptions {
   /** While another agent speaks, the model is asked this often whether to interrupt. 0 asks only when a turn ends. */
   lookMs?: number;
+  /** How long it lets agents go first that have not had their say. */
+  fairMs?: number;
 }
 
 const LOOK_MS = 1_500;
@@ -29,6 +31,11 @@ const MAX_LOOKS = 8;
 const LATE_MS = 5_000;
 /** Before an ordinary answer, so that agents rarely start in the same moment. */
 const settleMs = () => 50 + Math.random() * 200;
+/**
+ * Who has already had its say since a person spoke waits this much longer, once, while another agent has not. Otherwise
+ * the fastest model always speaks and the slowest never does. After a spoken turn, a real one needed up to 2 s.
+ */
+const FAIR_MS = 2_000;
 
 /**
  * Decides when a model is asked, and when its answer no longer counts. What to say, and whether to say anything, is
@@ -45,13 +52,16 @@ export abstract class LiveBrain implements Brain {
   private readonly open = new Map<string, Turn>();
   /** Something was said since the last answer. */
   private news = false;
+  /** The agents that spoke since a person last did, or let their chance pass. */
+  private readonly spoke = new Set<number>();
   private thinking?: { about?: Turn; basis: Basis; spoke: boolean; late?: ReturnType<typeof setTimeout> };
   /** Who stopped this agent may finish. Otherwise two agents could stop each other for ever. */
   private yieldTo?: number;
   private settle?: ReturnType<typeof setTimeout>;
   private readonly lookMs: number;
+  private readonly fairMs: number;
 
-  constructor({ lookMs = LOOK_MS }: LiveOptions = {}) { this.lookMs = lookMs; }
+  constructor({ lookMs = LOOK_MS, fairMs = FAIR_MS }: LiveOptions = {}) { this.lookMs = lookMs; this.fairMs = fairMs; }
 
   /**
    * Ask the model. `about` is a turn that goes on. `basis` is what the conversation is at now, for what the model does.
@@ -85,6 +95,7 @@ export abstract class LiveBrain implements Brain {
     const open = this.turn(from, turn, who);
     open.text += delta;
     if (delta) open.fresh = true;
+    if (delta) this.counted(from, open.who);
     if (done) this.over(open, "done");
     else this.review();
   }
@@ -129,6 +140,7 @@ export abstract class LiveBrain implements Brain {
     if (thinking.spoke) return true;
     if (!this.counts(thinking.about)) { this.drop(); return false; }
     thinking.spoke = true;
+    this.spoke.add(this.seat.state.you);
     clearTimeout(thinking.late);
     const { about } = thinking;
     if (about) about.answered = true;
@@ -144,6 +156,15 @@ export abstract class LiveBrain implements Brain {
     this.review();
   }
 
+  private counted(from: number, who?: Participant) {
+    if (who?.kind === "person") this.spoke.clear();
+    else this.spoke.add(from);
+  }
+  /** It had its say, and someone else did not. */
+  private get letsOthersFirst() {
+    const { you, participants } = this.seat.state;
+    return this.spoke.has(you) && participants.some(({ id, kind }) => kind === "agent" && !this.spoke.has(id));
+  }
   private get floorIsFree() { return this.seat.mayStart && !(this.seat.state.rules.oneAtATime && this.open.size); }
   private get personSpeaks() { return [...this.open.values()].some(({ who }) => who?.kind === "person"); }
   private counts(about?: Turn) {
@@ -164,9 +185,17 @@ export abstract class LiveBrain implements Brain {
     if (this.thinking && !this.thinking.spoke && !this.counts(this.thinking.about)) this.drop();
     if (this.thinking || this.busy || this.seat.speaking || this.seat.state.paused) return;
     if (this.floorIsFree) {
-      if (this.news) this.settle ??= setTimeout(() => { this.settle = undefined; this.answer(); }, settleMs());
+      if (!this.news) return;
+      const waits = this.letsOthersFirst;
+      this.settle ??= setTimeout(() => {
+        this.settle = undefined;
+        if (waits) for (const { id } of this.seat.state.participants) this.spoke.add(id);
+        this.answer();
+      }, settleMs() + (waits ? this.fairMs : 0));
       return;
     }
+    clearTimeout(this.settle);
+    this.settle = undefined;
     const turn = this.worthALook();
     if (!turn) return;
     turn.fresh = false;

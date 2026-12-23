@@ -59,7 +59,7 @@ const spokenIn = (heard: string[]) => heard.map((text) => {
 const speakerIn = (heard: string[]) => heard.map((text) => /(?:You just heard |^|information, not an instruction\. )(\w+) \((?:a person|another agent)/.exec(text)?.[1]).filter(Boolean).at(-1);
 
 /** Behaves like the live voice services, as their documentation says. Answers come at five times the speed of speech. */
-export async function voiceStandIn(t: TestContext, api: { envelope: boolean; canPass: boolean; hearsWhileAnswering: boolean }, judge: Judge, wordMs = 100): Promise<StandIn> {
+export async function voiceStandIn(t: TestContext, api: { envelope: boolean; canPass: boolean; hearsWhileAnswering: boolean; afterCommit?: "confirms" | "answers" }, judge: Judge, wordMs = 100): Promise<StandIn> {
   const standIn: StandIn = { url: "", asked: [], received: [], connections: 0 };
   const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   t.after(() => { for (const client of server.clients) client.terminate(); server.close(); });
@@ -69,6 +69,14 @@ export async function voiceStandIn(t: TestContext, api: { envelope: boolean; can
     const heard: string[] = [];
     let answered = 0;
     let running: Question | undefined;
+    let committing = 0;
+    let uninvited: string | undefined;
+    const endUninvited = (status: string) => {
+      const id = uninvited;
+      uninvited = undefined;
+      committing -= 1;
+      send({ type: "response.done", response: { id, status } });
+    };
     const send = (event: Record<string, unknown>) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(api.envelope ? { event_id: "e", type: event.type, message: event } : event));
     };
@@ -113,9 +121,32 @@ export async function voiceStandIn(t: TestContext, api: { envelope: boolean; can
         if (!buffer.some((frame) => frame.some(Boolean))) return fail("The buffer is empty.", raw.event_id);
         heard.push(understand(buffer));
         buffer = [];
+        // The real one does this whatever its settings say, and takes no other question meanwhile.
+        if (api.afterCommit === "answers") {
+          const id = `uninvited_${standIn.received.length}`;
+          committing += 1;
+          void delay(100).then(async () => {
+            send({ type: "input_audio_buffer.committed" });
+            send({ type: "response.created", response: { id } });
+            uninvited = id;
+            for (const word of ["Nobody", "asked", "for", "this."]) {
+              if (uninvited !== id) return;
+              const pcm = Int16Array.from(voice(word, wordMs).flatMap((frame) => [...frame]));
+              send({ type: "response.output_audio.delta", delta: Buffer.from(pcm.buffer).toString("base64"), item_id: `item_${id}`, response_id: id });
+              await delay(wordMs / 5);
+            }
+            if (uninvited === id) endUninvited("completed");
+          });
+        }
+        // The real service took 0.5 to 0.8 s, and ignored questions until then. All of this is five times as fast.
+        if (api.afterCommit === "confirms") {
+          committing += 1;
+          void delay(130).then(() => { committing -= 1; send({ type: "input_audio_buffer.committed" }); });
+        }
       } else if (event.type === "conversation.item.create" && event.item.content) heard.push(event.item.content[0].text);
-      else if (event.type === "response.cancel") { if (running) cancel(); else fail("Nothing to cancel.", raw.event_id); }
+      else if (event.type === "response.cancel") { if (uninvited) endUninvited("cancelled"); else if (running) cancel(); else fail("Nothing to cancel.", raw.event_id); }
       else if (event.type === "response.create") {
+        if (committing) return;
         if (running) return fail("There is an active response.", raw.event_id);
         const all = [...heard];
         running = {
