@@ -19,6 +19,8 @@
     serverUrl: "http://localhost:3114/mcp",
     selectedChannelId: null,
     attachWhileTyping: false,
+    /** The server that may send messages in the user's name, so that Voice speaks first. */
+    speaksFirst: "",
     hudVisible: true,
     autoAttachOnIframeSignal: false,
   };
@@ -133,7 +135,14 @@
       // Fall back to defaults
     }
     applyAttachWhileTyping();
+    applySpeaksFirst();
     renderHud();
+  }
+
+  const speaksFirst = () => Boolean(settings.speaksFirst) && settings.speaksFirst === settings.serverUrl;
+
+  function applySpeaksFirst() {
+    void callPageHook("SET_MAY_TYPE", { enabled: speaksFirst() }).catch(() => {});
   }
 
   function applyAttachWhileTyping() {
@@ -143,6 +152,7 @@
   async function updateSettings(patch) {
     settings = { ...settings, ...patch };
     if ("attachWhileTyping" in patch) applyAttachWhileTyping();
+    if ("speaksFirst" in patch || "serverUrl" in patch) applySpeaksFirst();
     try {
       await callBackground({ type: "MCP_SAVE_SETTINGS", patch });
     } catch {
@@ -819,6 +829,7 @@
             <button id="btn-sheet" class="btn" style="flex:1" title="Adds the last nine seconds to your message, as a grid">Add last 9 s</button>
           </div>
           <label class="check"><input id="check-typing" type="checkbox" /> Add the last 9 s when I start a message</label>
+          <label id="row-speaks" class="check hidden"><input id="check-speaks" type="checkbox" /> <span>Let ChatGPT speak first. <span id="speaks-host"></span> can send messages in this chat for you during Voice.</span></label>
 
           <div id="camera-controls" class="col" style="gap:8px">
           <div class="telemetry">
@@ -880,6 +891,9 @@
       btnPicture: q("btn-picture"),
       btnSheet: q("btn-sheet"),
       checkTyping: q("check-typing"),
+      checkSpeaks: q("check-speaks"),
+      rowSpeaks: q("row-speaks"),
+      speaksHost: q("speaks-host"),
       cameraControls: q("camera-controls"),
       btnAttach: q("btn-attach"),
       btnDisconnect: q("btn-disconnect"),
@@ -920,6 +934,9 @@
 
     hudEls.btnPicture.addEventListener("click", () => void attachPicture(false).catch(() => {}));
     hudEls.btnSheet.addEventListener("click", () => void attachPicture(true).catch(() => {}));
+    hudEls.checkSpeaks.addEventListener("change", () => {
+      void updateSettings({ speaksFirst: hudEls.checkSpeaks.checked ? settings.serverUrl : "" });
+    });
     hudEls.checkTyping.addEventListener("change", () => {
       void updateSettings({ attachWhileTyping: hudEls.checkTyping.checked });
     });
@@ -1071,6 +1088,9 @@
     }
     hudEls.selectChannel.value = settings.selectedChannelId || channelList[0].id;
     hudEls.checkTyping.checked = settings.attachWhileTyping;
+    hudEls.checkSpeaks.checked = speaksFirst();
+    hudEls.rowSpeaks.classList.toggle("hidden", !pageState.wantsToSpeak && !speaksFirst());
+    hudEls.speaksHost.textContent = URL.canParse(settings.serverUrl) ? new URL(settings.serverUrl).host : "The source";
 
     // Iframe signal banner
     if (pendingIframeSignal && !pageState.attached) {

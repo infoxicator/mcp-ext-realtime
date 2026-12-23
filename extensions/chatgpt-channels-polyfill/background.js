@@ -18,6 +18,8 @@ const DEFAULT_SETTINGS = {
   serverUrl: "http://localhost:3114/mcp",
   selectedChannelId: null,
   attachWhileTyping: false,
+  /** The server that may send messages in the user's name, so that Voice speaks first. */
+  speaksFirst: "",
   hudVisible: true,
   autoAttachOnIframeSignal: false,
 };

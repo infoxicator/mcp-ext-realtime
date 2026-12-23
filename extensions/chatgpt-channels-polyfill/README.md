@@ -77,6 +77,22 @@ An MCP App can ask for a connection to its own source by sending `realtime/reque
 
 [MCP Grand Prix](https://github.com/infoxicator/mcp-events-grand-prix) uses all of this: you drive in ChatGPT, and Voice is your race engineer.
 
+### Sources that speak first
+
+Voice only answers. A source can ask for a turn by sending `voice:say` on its data channel:
+
+```json
+{"kind": "app", "payload": {"type": "voice:say", "text": "RACE UPDATE: Safety car is out.", "ttlMs": 8000}}
+```
+
+If you tick **Let ChatGPT speak first**, the extension sends the text as a message in your chat while Voice is on, and Voice answers it out loud. You see each message in the chat.
+
+- **Permission:** it is off until you tick it, and it counts for that server only. The server writes these messages in your name, so tick it only for servers that you trust.
+- **Timing:** a message waits until nobody has talked for 1.2 seconds, and only the newest one waits. After `ttlMs` it is dropped. With `"brief": true`, it introduces the source: it waits for Voice to start, and goes first.
+- **Your own typing:** the extension never sends while there is text in the message box, and keeps the keyboard in the app that you use.
+
+OpenAI says that you can [type in the message bar during Voice](https://help.openai.com/en/articles/20001274-chatgpt-voice). This was tested with a stand-in for chatgpt.com, not yet with ChatGPT itself.
+
 ### Without Voice
 
 - **Add picture** adds the current frame to your message, as if you pasted it.
