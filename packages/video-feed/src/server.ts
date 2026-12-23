@@ -7,8 +7,10 @@ import { z } from "zod";
 import { noteTextSchema, type FeedProtocol, type Note } from "./protocol.js";
 import { describeFootage, FeedSession } from "./session.js";
 import type { VideoSource } from "./sources.js";
-import { captureStill } from "./video.js";
+import { DirectViews, type ConfigureApp } from "./direct.js";
+import { captureStill, peerOutput } from "./video.js";
 
+export type { ConfigureApp } from "./direct.js";
 export { cached, fetchJson } from "./fetch.js";
 export { archiveCameras, configuredSource, youtubeSource, type Archive, type VideoSource } from "./sources.js";
 export { describeWeather, localTime, openMeteo } from "./weather.js";
@@ -52,8 +54,17 @@ export interface FeedDefinition extends FeedOptions<any> {
   paramsSchema: z.ZodType<{ cameraId: string }>;
 }
 
+export interface FeedServer {
+  registry: RealtimeRegistry;
+  createServer: () => McpServer;
+  /** Looks up the first camera's stream and the conditions early, so that the first viewer waits less. */
+  warm: () => void;
+  /** Adds the stream for hosts without `realtime`, if `DIRECT_VIEW_URL` is set. */
+  configureApp: ConfigureApp;
+}
+
 /** An MCP server for a set of public cameras. */
-export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
+export function createFeedServer<Conditions>(options: FeedOptions<Conditions>): FeedServer {
   const { name, cameras, tools, protocol, sourceId } = options;
   const { cameraIdSchema } = protocol;
   const cameraParams = z.object({ cameraId: cameraIdSchema.default(cameraIdSchema.options[0]) });
@@ -85,14 +96,33 @@ export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
     registry.stateChanged(sourceId);
   }
 
+  const direct = new DirectViews(feed, (viewer, output) => {
+    const id = randomUUID();
+    const session = new FeedSession(viewer, output, feed, () => conditions ?? null, () => notes.get(viewer.caller) ?? [],
+      () => registry.stateChanged(sourceId), (note) => addNote(viewer.caller, note));
+    sessions.set(id, session);
+    pollNow();
+    return {
+      session,
+      async stop() {
+        sessions.delete(id);
+        registry.stateChanged(sourceId);
+        await session.stop();
+      },
+    };
+  });
+
+  function pollNow() {
+    if (polling) return;
+    polling = setInterval(() => void poll(), CONDITIONS_INTERVAL_MS);
+    polling.unref();
+    void poll();
+  }
+
   function describeState(caller: string): string {
     read = true;
-    if (!polling) {
-      polling = setInterval(() => void poll(), CONDITIONS_INTERVAL_MS);
-      polling.unref();
-      void poll();
-    }
-    const watching = [...sessions.values()].filter(({ connection }) => connection.caller === caller);
+    pollNow();
+    const watching = [...sessions.values()].filter(({ viewer }) => viewer.caller === caller);
     const said = (notes.get(caller) ?? []).slice(-3).map(({ by, kind, cameraId, text }) =>
       `${kind} on ${cameras[cameraId].name} by the ${by === "human" ? "user" : "model"}: “${text}”`);
     return [
@@ -108,7 +138,7 @@ export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
     const conditions = options.noteDetail && await options.conditions().catch(() => undefined);
     const detail = conditions && options.noteDetail?.(conditions) || null;
     notes.set(caller, [...notes.get(caller) ?? [], { ...note, id: randomUUID(), detail, timestamp: Date.now() }].slice(-MAX_NOTES));
-    for (const session of sessions.values()) if (session.connection.caller === caller) session.publish();
+    for (const session of sessions.values()) if (session.viewer.caller === caller) session.publish();
     registry.stateChanged(sourceId);
     return detail;
   }
@@ -127,7 +157,7 @@ export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
     },
     onPeer(connection, peer) {
       const { caller, connectionId } = connection;
-      sessions.set(connectionId, new FeedSession(connection, peer, feed, () => conditions ?? null, () => notes.get(caller) ?? [],
+      sessions.set(connectionId, new FeedSession(connection, peerOutput(peer), feed, () => conditions ?? null, () => notes.get(caller) ?? [],
         () => registry.stateChanged(sourceId), (note) => addNote(caller, note)));
     },
     onConnect: ({ connectionId }) => sessions.get(connectionId)?.start(),
@@ -147,8 +177,8 @@ export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
     const server = new McpServer({ name, version: "0.1.0" }, { extensions: [registry.createServerExtension()] });
 
     registerAppTool(server, tools.connect.name, {
-      ...tools.connect, inputSchema: cameraParams, _meta: { ui: { resourceUri: options.appUri } },
-    }, async ({ cameraId }) => {
+      ...tools.connect, inputSchema: cameraParams, annotations: readOnly, _meta: { ui: { resourceUri: options.appUri } },
+    }, async ({ cameraId }, ctx) => {
       const { name: cameraName, location, footage, unavailable } = cameras[cameraId];
       const problem = unavailable?.();
       if (problem) return refuse(problem);
@@ -159,6 +189,7 @@ export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
           text: `${cameraName} (${location}). ${footage}\nCurrent: ${options.describeConditions(conditions, "full")}\nFor one picture, use ${tools.snapshot.name}.`,
         }],
         structuredContent: { camera: { id: cameraId, name: cameraName, location }, conditions },
+        _meta: direct.offer(registry.callerId(ctx.http?.authInfo), cameraId),
       }, { sourceId, params: { cameraId } });
     });
 
@@ -197,17 +228,16 @@ export function createFeedServer<Conditions>(options: FeedOptions<Conditions>) {
     });
 
     registerAppResource(server, options.title, options.appUri, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
-      contents: [{ uri: options.appUri, mimeType: RESOURCE_MIME_TYPE, text: await readFile(options.appHtml, "utf8") }],
+      contents: [{ uri: options.appUri, mimeType: RESOURCE_MIME_TYPE, text: await readFile(options.appHtml, "utf8"), _meta: direct.resourceMeta }],
     }));
 
     return server;
   }
 
-  /** Looks up the first camera's stream and the conditions early, so that the first viewer waits less. */
   function warm() {
     void options.resolve(cameraIdSchema.options[0])[Symbol.asyncIterator]().next().catch(() => {});
     void options.conditions().catch(() => {});
   }
 
-  return { registry, createServer, warm };
+  return { registry, createServer, warm, configureApp: direct.addRoutes };
 }

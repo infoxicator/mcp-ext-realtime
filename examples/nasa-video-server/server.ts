@@ -3,7 +3,7 @@ import { describeConditions, describePosition, getConditions } from "./src/condi
 import { cameras, resolveFeed } from "./src/feeds.js";
 import { APP_URI, protocol, SOURCE_ID } from "./src/protocol.js";
 
-export const { registry, createServer, warm } = createFeedServer({
+export const { registry, createServer, warm, configureApp } = createFeedServer({
   name: "nasa-video-server",
   sourceId: SOURCE_ID,
   stateResource: "nasa-video://state",

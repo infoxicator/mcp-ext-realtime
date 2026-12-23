@@ -68,3 +68,13 @@ export type FeedProtocol<Conditions = unknown> = ReturnType<typeof feedProtocol<
 export type FeedState<Conditions = unknown> = z.infer<FeedProtocol<Conditions>["serverMessageSchema"]>;
 export type Note = FeedState["notes"][number];
 export type FeedCommand = z.infer<FeedProtocol["clientMessageSchema"]>;
+
+/** In the `_meta` of the tool result that opens a feed, for a view whose host has no `realtime`. */
+export const DIRECT_VIEW_KEY = "mcp-realtime-demo/direct-view";
+export interface DirectView {
+  /** GET streams messages: a type byte, a 32-bit length, and the payload. POST takes the user's input. */
+  url: string;
+  /** Call it again for a new URL when this one is gone, such as after a restart. */
+  tool: string;
+}
+export const DIRECT_MESSAGE = { state: 1, picture: 2 } as const;
