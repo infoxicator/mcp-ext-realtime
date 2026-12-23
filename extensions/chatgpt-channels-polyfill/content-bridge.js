@@ -139,11 +139,21 @@
     renderHud();
   }
 
-  const speaksFirst = () => Boolean(settings.speaksFirst) && settings.speaksFirst === settings.serverUrl;
+  /** The user may already have typed the URL of another server. Permission is about the one that is connected. */
+  const speakingServer = () => (pageState.attached && pageState.serverUrl) || settings.serverUrl;
+  const speaksFirst = () => Boolean(settings.speaksFirst) && settings.speaksFirst === speakingServer();
 
   function applySpeaksFirst() {
-    void callPageHook("SET_MAY_TYPE", { enabled: speaksFirst() }).catch(() => {});
+    void callPageHook("SET_MAY_TYPE", { serverUrl: settings.speaksFirst }).catch(() => {});
   }
+
+  // Another tab can give or take back the permission.
+  chrome.storage?.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes.speaksFirst) return;
+    settings.speaksFirst = changes.speaksFirst.newValue ?? "";
+    applySpeaksFirst();
+    renderHud();
+  });
 
   function applyAttachWhileTyping() {
     void callPageHook("SET_ATTACH_WHILE_TYPING", { enabled: settings.attachWhileTyping }).catch(() => {});
@@ -152,7 +162,7 @@
   async function updateSettings(patch) {
     settings = { ...settings, ...patch };
     if ("attachWhileTyping" in patch) applyAttachWhileTyping();
-    if ("speaksFirst" in patch || "serverUrl" in patch) applySpeaksFirst();
+    if ("speaksFirst" in patch) applySpeaksFirst();
     try {
       await callBackground({ type: "MCP_SAVE_SETTINGS", patch });
     } catch {
@@ -935,7 +945,7 @@
     hudEls.btnPicture.addEventListener("click", () => void attachPicture(false).catch(() => {}));
     hudEls.btnSheet.addEventListener("click", () => void attachPicture(true).catch(() => {}));
     hudEls.checkSpeaks.addEventListener("change", () => {
-      void updateSettings({ speaksFirst: hudEls.checkSpeaks.checked ? settings.serverUrl : "" });
+      void updateSettings({ speaksFirst: hudEls.checkSpeaks.checked ? speakingServer() : "" });
     });
     hudEls.checkTyping.addEventListener("change", () => {
       void updateSettings({ attachWhileTyping: hudEls.checkTyping.checked });
@@ -1090,7 +1100,7 @@
     hudEls.checkTyping.checked = settings.attachWhileTyping;
     hudEls.checkSpeaks.checked = speaksFirst();
     hudEls.rowSpeaks.classList.toggle("hidden", !pageState.wantsToSpeak && !speaksFirst());
-    hudEls.speaksHost.textContent = URL.canParse(settings.serverUrl) ? new URL(settings.serverUrl).host : "The source";
+    hudEls.speaksHost.textContent = URL.canParse(speakingServer()) ? new URL(speakingServer()).host : "The source";
 
     // Iframe signal banner
     if (pendingIframeSignal && !pageState.attached) {

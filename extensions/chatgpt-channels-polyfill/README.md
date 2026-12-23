@@ -88,7 +88,8 @@ Voice only answers. A source can ask for a turn by sending `voice:say` on its da
 If you tick **Let ChatGPT speak first**, the extension sends the text as a message in your chat while Voice is on, and Voice answers it out loud. You see each message in the chat.
 
 - **Permission:** it is off until you tick it, and it counts for that server only. The server writes these messages in your name, so tick it only for servers that you trust.
-- **Timing:** a message waits until nobody has talked for 1.2 seconds, and only the newest one waits. After `ttlMs` it is dropped. With `"brief": true`, it introduces the source: it waits for Voice to start, and goes first.
+- **Timing:** a message waits until nobody has talked for 1.2 seconds, and only the newest one waits. After `ttlMs` it is dropped.
+- **Introduction:** with `"brief": true`, a message waits for Voice to start and goes first. It is never dropped, and after 10 seconds of constant talking it goes anyway.
 - **Your own typing:** the extension never sends while there is text in the message box, and keeps the keyboard in the app that you use.
 
 OpenAI says that you can [type in the message bar during Voice](https://help.openai.com/en/articles/20001274-chatgpt-voice). This was tested with a stand-in for chatgpt.com, not yet with ChatGPT itself.

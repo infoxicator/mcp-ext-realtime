@@ -875,7 +875,9 @@
   /** An introduction must arrive, so it does not wait for silence for ever. */
   const BRIEF_PATIENCE_MS = 10_000;
   const SAY_GAP_MS = 5000;
-  let mayType = false;
+  /** The one server that the user allows to do this. It counts only while that server is connected. */
+  let allowedServer = null;
+  const mayType = () => state.attached && allowedServer !== null && allowedServer === state.serverUrl;
   /** The apps that asked for a connection. One of them may have the keyboard. */
   const askingApps = new Set();
   let brief = null;
@@ -917,44 +919,79 @@
   const draft = (composer) => (composer.value ?? composer.textContent).trim();
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  /** Sends a message without taking the keyboard from the app that the user is working in. */
-  async function sendMessage(text) {
+  function clearDraft(composer) {
+    if ("value" in composer) writeDraft(composer, "");
+    else composer.innerHTML = "<p><br></p>";
+  }
+  function writeDraft(composer, text) {
+    if ("value" in composer) {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(composer, text);
+      composer.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }
+
+  /**
+   * Sends a message without taking the keyboard from the app that the user is working in. It gives up when the
+   * message is no longer wanted, or when the user changes the text: from then on, it is theirs.
+   */
+  async function sendMessage(text, stillWanted) {
     const composer = findComposer();
     // Never touch what the user is writing.
     if (!composer || draft(composer)) return false;
     const focused = document.activeElement;
     // ChatGPT puts the cursor in its message box after it sends. That would release the keys held in a game.
     const inApp = focused instanceof HTMLIFrameElement;
+    let userMoved = false;
+    const onUser = (event) => {
+      if (event.isTrusted) userMoved = true;
+    };
+    document.addEventListener("pointerdown", onUser, true);
+    document.addEventListener("keydown", onUser, true);
     if (inApp) composer.focus = () => {};
-    if ("value" in composer) {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(composer, text);
-      composer.dispatchEvent(new Event("input", { bubbles: true }));
-    } else {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData("text/plain", text);
-      composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-    }
     let sent = false;
-    for (let tries = 0; tries < 20 && !sent; tries += 1) {
-      await wait(50);
-      const button = sendButton();
-      if (!draft(composer) || !button || button.disabled || button.getAttribute("aria-disabled") === "true") continue;
-      button.click();
-      sent = true;
-    }
-    for (const pause of [0, 150, 400]) {
-      await wait(pause);
-      if (inApp && document.activeElement !== focused) {
+    try {
+      writeDraft(composer, text);
+      const ours = draft(composer);
+      if (!ours) return false;
+      for (let tries = 0; tries < 20 && !sent; tries += 1) {
+        await wait(50);
+        if (draft(composer) !== ours) return false;
+        if (!stillWanted()) break;
+        const button = sendButton();
+        if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") continue;
+        button.click();
+        sent = true;
+      }
+      if (!sent) {
+        clearDraft(composer);
+        return false;
+      }
+      for (const pause of [0, 150, 400]) {
+        await wait(pause);
+        const active = document.activeElement;
+        if (!inApp || userMoved || (active !== document.body && !composer.contains(active))) continue;
         focused.focus({ preventScroll: true });
         for (const app of askingApps) app.postMessage({ __mcpRealtime: true, type: "realtime/focus" }, "*");
       }
+      return true;
+    } finally {
+      if (inApp) delete composer.focus;
+      document.removeEventListener("pointerdown", onUser, true);
+      document.removeEventListener("keydown", onUser, true);
     }
-    if (inApp) delete composer.focus;
-    return sent;
   }
 
   setInterval(async () => {
-    if (typing || !mayType || !state.attached || !(brief || update)) return;
+    if (typing) return;
+    if (!mayType() || !(brief || update)) {
+      // Nobody listens to the call meanwhile, so this is not silence.
+      quietSince = 0;
+      return;
+    }
     typing = true;
     try {
       const now = Date.now();
@@ -970,7 +1007,8 @@
       const quiet = quietSince && now - quietSince >= QUIET_MS;
       const next = brief ?? update;
       if (!next || now - lastSaidAt < SAY_GAP_MS || !(quiet || (brief && now - brief.since > BRIEF_PATIENCE_MS))) return;
-      if (!(await sendMessage(next.text))) return;
+      const stillWanted = () => mayType() && (next === brief || (next === update && Date.now() < next.expires));
+      if (!(await sendMessage(next.text, stillWanted))) return;
       lastSaidAt = Date.now();
       quietSince = 0;
       state.messagesSaid = (state.messagesSaid ?? 0) + 1;
@@ -1721,8 +1759,8 @@
             break;
 
           case "SET_MAY_TYPE":
-            mayType = Boolean(payload.enabled);
-            replyOk({ enabled: mayType });
+            allowedServer = payload.serverUrl || null;
+            replyOk({ enabled: mayType() });
             break;
 
           case "ATTACH_HUD_VIDEO": {
