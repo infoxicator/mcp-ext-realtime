@@ -110,3 +110,16 @@ test("the car lets go of the pedals when the driver's view is gone, and bad comm
   await until(() => (last(cockpit.app, "car:tick")?.cockpit?.throttle ?? 1) < 0.1, "the release");
   assert.match(textOf(await agent.call("car_get_readings", { seconds: 30 })), /The last 30 seconds:\nsecond \| km\/h/);
 });
+
+test("the engine is off, and the car keeps its secret, until the driver starts it", async (t) => {
+  const { host } = await start(t, "cooling_fan");
+  const agent = await host("ada");
+  const live = await agent.follow(await agent.call("car_open"));
+  await until(() => /The engine is off/.test(live.observations.latest), "the parked car");
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  assert.match(live.observations.latest, /Now: 0 km\/h, 0 rpm/);
+  assert.match(live.observations.latest, /Engine light: off/);
+  live.send({ type: "car:pedals", throttle: 0.05, brake: 0 });
+  await until(() => /Now: \d+ km\/h, [6-9]\d\d rpm/.test(live.observations.latest), "the idling engine");
+  assert.doesNotMatch(live.observations.latest, /The engine is off/);
+});

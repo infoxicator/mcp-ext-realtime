@@ -51,7 +51,7 @@ pnpm start        # everything, then http://localhost:8080 → Feeds → Live Ca
 ### With a model
 
 1. In **Settings**, choose a model and enter its key. Turn on **Let live changes start a turn**, and set **How often** to **One after another, while it changes**. Each turn is a paid request.
-2. Open **Feeds → Live Car Diagnosis**, press **Ask the agent to find it**, click the road and drive.
+2. Open **Feeds → Live Car Diagnosis**, press **Ask the agent to find it**, click the road and hold `↑`. The engine is off until then, so that no fault shows before you drive. If live changes do not start turns yet, the chat offers to turn that on.
 3. Talk to it while you drive. What you type interrupts what the model is doing. Try "that was a gear change" or "I'm on a hill".
 
 | Key | |
@@ -149,4 +149,4 @@ pnpm --filter @mcp-realtime/car-telemetry-server compare --runs 1 --turns 1   # 
 pnpm --filter @mcp-realtime/car-telemetry-server test
 ```
 
-Checks the ELM327 replies, a link over TCP that drops and comes back, that only reading commands are sent, the two-way loop between driver and agent, the Events, and that neither the agent nor the view is told the fault, when the tones play, and that a late correction does not restart a hold.
+Checks the ELM327 replies, a link over TCP that drops and comes back, that only reading commands are sent, the two-way loop between driver and agent, the Events, and that neither the agent nor the view is told the fault, when the tones play, that nothing gives the fault away before the engine runs, and that a late correction does not restart a hold.
