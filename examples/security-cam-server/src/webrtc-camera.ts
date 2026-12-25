@@ -28,6 +28,7 @@ export function openCamera(connection: RealtimeServerConnection, peer: RTCPeerCo
     receive(payload: unknown) {
       const { data: command } = cameraCommandSchema.safeParse(payload);
       switch (command?.type) {
+        case "scene:sync": show(); break;
         case "ptz:move": camera.move(command.direction, "human"); break;
         case "camera:spotlight": camera.setSpotlight(command.enabled, "human"); break;
         case "scene:inject_event": camera.simulate(command.event); break;

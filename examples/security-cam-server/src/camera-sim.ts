@@ -75,35 +75,79 @@ function backdrop(cameraId: CameraId) {
 
   for (const x of [26, 533, 595]) {
     const y = x === 533 ? 139 : 154;
-    box(frame, x + 12, y, 9, 93, 0x423e35);
-    polygon(frame, [[x - 24, y + 32], [x - 16, y - 28], [x + 11, y - 55], [x + 39, y - 43], [x + 57, y + 24], [x + 22, y + 58]], 0x253c33);
-    polygon(frame, [[x - 20, y + 7], [x - 12, y - 25], [x + 11, y - 50], [x + 30, y - 39], [x + 24, y + 10]], 0x365346);
+    box(frame, x + 12, y, 7, 93, 0x2c2a25);
+    foliage(frame, x + 15, y - 4, 40, 52, 2_600);
   }
+  if (driveway) for (const x of [452, 476]) foliage(frame, x, 200, 17, 13, 700);
+  else for (const x of [120, 250, 500]) foliage(frame, x, 194, 26, 15, 900);
+  texture(frame);
   return frame;
 }
 
+/** Leaves, lighter towards the camera's lamp. */
+function foliage(frame: Buffer, x: number, y: number, width: number, height: number, count: number) {
+  for (let index = 0; index < count; index++) {
+    const angle = Math.random() * Math.PI * 2;
+    const far = Math.sqrt(Math.random()) * (0.8 + 0.25 * Math.sin(angle * 5 + x));
+    const light = Math.round(34 + 52 * index / count * (0.5 + Math.random() * 0.5) - 14 * Math.sin(angle) * far);
+    box(frame, Math.round(x + Math.cos(angle) * far * width), Math.round(y + Math.sin(angle) * far * height), 2 + index % 2, 2,
+      light << 16 | Math.round(light * 1.15) << 8 | light);
+  }
+}
+
+/** Rough surfaces, and the light of the camera's own lamp, which fades with distance. */
+function texture(frame: Buffer) {
+  const coarse = Float32Array.from({ length: 81 * 46 }, Math.random);
+  for (let y = 0; y < HEIGHT; y++) {
+    for (let x = 0; x < WIDTH; x++) {
+      const [u, v] = [x % 8 / 8, y % 8 / 8];
+      const at = (y >> 3) * 81 + (x >> 3);
+      const stain = (coarse[at] * (1 - u) + coarse[at + 1] * u) * (1 - v) + (coarse[at + 81] * (1 - u) + coarse[at + 82] * u) * v;
+      const sky = y < 94;
+      const rough = sky ? 1 : 0.8 + 0.16 * stain + 0.2 * Math.random() * Math.min(1, y / HEIGHT + 0.2);
+      const lamp = 1.25 - 0.7 * Math.min(1, ((x - WIDTH / 2) / 400) ** 2 + ((y - 235) / 270) ** 2);
+      for (let part = 0; part < 3; part++) {
+        const place = y * STRIDE + x * 3 + part;
+        frame[place] = Math.min(255, frame[place] * rough * lamp * (sky ? 0.8 : 1));
+      }
+    }
+  }
+}
+
+function ellipse(frame: Buffer, x: number, y: number, width: number, height: number, color: Color) {
+  for (let row = -height; row <= height; row++) {
+    const half = Math.round(width * Math.sqrt(1 - (row / height) ** 2));
+    box(frame, x - half, y + row, half * 2 + 1, 1, color);
+  }
+}
+
 function drawPerson(frame: Buffer, x: number, t: number) {
-  const step = Math.round(Math.sin(t * 8) * 5);
-  polygon(frame, [[x - 20, 257], [x + 20, 257], [x + 35, 264], [x - 35, 264]], 0x41494a);
-  box(frame, x - 9, 235, 8, 24 - step, 0x283236);
-  box(frame, x + 2, 235, 8, 24 + step, 0x24303a);
-  box(frame, x - 11, 209, 22, 30, 0xd39c44);
-  box(frame, x - 15, 211, 5, 21, 0x947037);
-  box(frame, x + 10, 212, 6, 21, 0x947037);
-  box(frame, x - 6, 195, 13, 14, 0xc28e68);
-  box(frame, x - 8, 194, 16, 5, 0x3a3432);
+  const step = Math.round(Math.sin(t * 7) * 5);
+  ellipse(frame, x, 262, 20, 3, 0x3c4143);
+  polygon(frame, [[x - 8, 230], [x, 230], [x - 1 - step, 260], [x - 7 - step, 260]], 0x2b3034);
+  polygon(frame, [[x, 230], [x + 8, 230], [x + 7 + step, 260], [x + 1 + step, 260]], 0x363c41);
+  polygon(frame, [[x - 9, 201], [x + 9, 201], [x + 12, 209], [x + 10, 236], [x - 10, 236], [x - 12, 209]], 0x8d8371);
+  polygon(frame, [[x - 12, 207], [x - 8, 205], [x - 9 + step, 230], [x - 14 + step, 229]], 0x746c5d);
+  polygon(frame, [[x + 8, 205], [x + 12, 207], [x + 14 - step, 229], [x + 9 - step, 230]], 0x9c9180);
+  box(frame, x - 3, 197, 6, 6, 0x8f7d6c);
+  ellipse(frame, x, 192, 6, 7, 0xae9a86);
+  polygon(frame, [[x - 7, 190], [x - 5, 184], [x + 5, 184], [x + 7, 190]], 0x33373a);
 }
 
 function drawVan(frame: Buffer, x: number) {
-  polygon(frame, [[x - 7, 280], [x + 152, 280], [x + 166, 293], [x - 19, 293]], 0x252e30);
-  polygon(frame, [[x, 223], [x + 105, 223], [x + 133, 244], [x + 150, 249], [x + 150, 281], [x, 281]], 0xd4dbd5);
-  box(frame, x + 4, 262, 142, 8, 0x40645e);
-  box(frame, x + 12, 235, 66, 16, 0xaebeb5);
-  polygon(frame, [[x + 103, 231], [x + 109, 231], [x + 127, 247], [x + 103, 247]], 0x526a70);
-  box(frame, x + 142, 253, 8, 6, 0xf2df9c);
-  for (const wheel of [x + 27, x + 118]) {
-    box(frame, wheel - 9, 274, 18, 17, 0x253239);
-    box(frame, wheel - 4, 279, 8, 7, 0x7b8b89);
+  ellipse(frame, x + 76, 289, 88, 6, 0x3a3f41);
+  polygon(frame, [[x + 2, 207], [x + 8, 203], [x + 100, 203], [x + 112, 208], [x + 131, 238], [x + 148, 244], [x + 152, 252], [x + 152, 280], [x, 280]], 0xb9bdb9);
+  polygon(frame, [[x, 262], [x + 152, 262], [x + 152, 280], [x, 280]], 0x8b908d);
+  polygon(frame, [[x + 104, 212], [x + 110, 212], [x + 127, 238], [x + 104, 238]], 0x2b3236);
+  box(frame, x + 82, 212, 18, 26, 0x343b3f);
+  for (const seam of [x + 48, x + 80, x + 102]) box(frame, seam, 208, 1, 70, 0x848986);
+  box(frame, x + 88, 246, 8, 2, 0x707572);
+  box(frame, x + 145, 252, 7, 7, 0xf4efdf);
+  box(frame, x, 246, 3, 12, 0x7a4a44);
+  for (const wheel of [x + 30, x + 122]) {
+    ellipse(frame, wheel, 278, 14, 13, 0x4d5250);
+    ellipse(frame, wheel, 280, 11, 11, 0x1b1f21);
+    ellipse(frame, wheel, 280, 5, 5, 0x767b79);
   }
 }
 
@@ -122,12 +166,6 @@ export function createSimulation(cameraId: CameraId) {
       eventStartedAt = now;
     }
     const elapsed = (now - eventStartedAt) / 1000;
-    // Movement along the tree line keeps the scene active between injected events.
-    for (let index = 0; index < 12; index++) {
-      const x = Math.round(488 + (index * 13 + t * (9 + index % 4)) % 133);
-      const y = Math.round(156 + index * 9 + 5 * Math.sin(t + index));
-      box(frame, x, y, 3, 2, index % 2 ? 0x698166 : 0x526e58);
-    }
     switch (event) {
       case "person_at_door":
         drawPerson(frame, Math.round(310 + Math.min(elapsed / 3, 1) * 74 + Math.sin(t * 2) * 2), t);
@@ -136,9 +174,11 @@ export function createSimulation(cameraId: CameraId) {
         drawVan(frame, Math.round(598 - Math.min(elapsed / 4, 1) * 333));
         break;
       case "package_left":
-        box(frame, 385, 208, 28, 20, 0xb5854e);
-        box(frame, 389, 207, 23, 4, 0xcfa471);
-        box(frame, 401, 208, 4, 14, 0xe5ca91);
+        ellipse(frame, 402, 219, 19, 3, 0x2c3032);
+        box(frame, 387, 200, 22, 19, 0x9a8263);
+        polygon(frame, [[409, 200], [417, 196], [417, 214], [409, 219]], 0x6f5d47);
+        polygon(frame, [[387, 200], [395, 196], [417, 196], [409, 200]], 0xb9a07f);
+        box(frame, 396, 200, 4, 19, 0xb8aa92);
         break;
       case "motion_alert":
         drawPerson(frame, Math.round(155 + 70 * Math.sin(elapsed * 1.5)), t);

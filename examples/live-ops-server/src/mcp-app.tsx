@@ -328,7 +328,7 @@ function LiveOps() {
       </>}
 
       <footer className="sandbox">
-        <button type="button" disabled={testingCsp} onClick={() => void testCsp()}><ShieldCheck size={17} aria-hidden="true" />Test CSP (<code>connect-src 'none'</code>) Exfil</button>
+        <button type="button" disabled={testingCsp} onClick={() => void testCsp()}><ShieldCheck size={17} aria-hidden="true" />Test the sandbox</button>
         <span role="status">{testingCsp ? "Testing sandbox…" : lastCspTest?.detail}</span>
       </footer>
     </main>

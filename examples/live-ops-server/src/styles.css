@@ -7,7 +7,7 @@
   --panel: #111923;
   --border: #263342;
   --muted: #9baabd;
-  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

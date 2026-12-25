@@ -10,7 +10,8 @@ export type CameraSource =
 
 const RTP_PAYLOAD_TYPE = 96;
 const FIT = `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
-const SIM_FILTER = "vignette=angle=PI/6";
+/** A night camera: hardly any colour, soft, and with grain. */
+const SIM_FILTER = "gblur=sigma=0.8,eq=saturation=0.22:contrast=1.12:brightness=0.03,noise=alls=9:allf=t,vignette=angle=PI/5.5";
 
 export function readCameraSource(value: string): CameraSource {
   if (value === "sim" || value === "webcam" || value === "screen") return { kind: value };

@@ -35,7 +35,7 @@ Build the killer **WebRTC Remote Security Cam MCP Server + Sandboxed MCP App** f
 - Single-file Vite bundle (`dist/mcp-app.html`) served at `ui://security-cam/mcp-app.html`.
 - Uses `useApp()` + `useRealtimeApp()` (zero direct `fetch`, `WebSocket`, or `RTCPeerConnection`!).
 - Renders zero-copy `ImageBitmap` frames on `<canvas>` (calling `frame.frame.close()` after `drawImage`) with security-cam HUD overlay (REC indicator, live FPS/frame count, camera name, PTZ crosshair, spotlight indicator, anomaly banner, and Human vs Model action badges).
-- Controls: PTZ pad, Spotlight toggle, Injectable Scene Events (`Person at Door`, `Delivery Van`, `Clear`), and **"Test CSP (`connect-src 'none'`) Exfil"** button (`runCspExfilTest()`).
+- Controls: PTZ pad, Spotlight toggle, Injectable Scene Events (`Person at Door`, `Delivery Van`, `Clear`), and **"Test the sandbox"** button (`runCspExfilTest()`).
 
 ## Verification
 - `pnpm --filter @mcp-realtime/security-cam-server build` and `typecheck` pass with 0 errors.

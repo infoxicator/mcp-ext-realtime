@@ -55,7 +55,7 @@ export function createOpsServer() {
   registry.registerSource({ ...reactorSource, ...live }, {
     ...engine.handlers, describeState: () => [{ type: "text", text: engine.describeReactor() }],
   });
-  for (const alias of [{}, { id: PROCESS_SOURCE_ALIAS, stateResource: JOB_STATE_URI_ALIAS }]) {
+  for (const alias of [{}, { id: PROCESS_SOURCE_ALIAS, title: "Live Ops Processes (old ID)", stateResource: JOB_STATE_URI_ALIAS }]) {
     registry.registerSource({ ...jobSource, ...alias, ...live }, {
       ...engine.handlers, describeState: () => [{ type: "text", text: engine.describeJob() }],
     });

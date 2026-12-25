@@ -128,7 +128,7 @@ export function CspTest({ test }: { test: ReturnType<typeof useFeed>["cspTest"] 
         setTesting(true);
         void test.run().finally(() => setTesting(false));
       }}>
-        <ShieldCheck size={15} aria-hidden="true" /><span>Test CSP (<code>connect-src 'none'</code>) Exfil</span>
+        <ShieldCheck size={15} aria-hidden="true" /><span>Test the sandbox</span>
       </button>
       {testing && <span role="status">Testing sandbox…</span>}
       {!testing && test.result && (

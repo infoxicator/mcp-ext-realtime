@@ -3,7 +3,7 @@ import {
   parseViewMessage, type ConversationState, type Cut, type Participant,
 } from "@mcp-realtime/conversation-profile/view";
 import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
-import { Bot, Hand, Play, Send, ShieldCheck, Square, UserPlus, Volume2, X } from "lucide-react";
+import { Hand, Play, Send, ShieldCheck, Square, UserPlus, Volume2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { DEMO_AGENTS, type Brains, type DemoSetup, type RoomInput, type RoomView, type RunSummary, type ServiceView, type Spoken, type Way } from "./room-protocol.js";
@@ -193,7 +193,7 @@ function App() {
       {!running && (
         <section className="start" aria-label="Start">
           <ul className="cast">
-            {DEMO_AGENTS.map((name, i) => <li key={name} className={colour(i + 2)}><span className="face"><Bot size={20} /></span><span><b>{name}</b><small>{KNOWS[name]}</small></span></li>)}
+            {DEMO_AGENTS.map((name, i) => <li key={name} className={colour(i + 2)}><span className="face">{name.slice(0, 1)}</span><span><b>{name}</b><small>{KNOWS[name]}</small></span></li>)}
           </ul>
           <Choice label="Who plays the agents?" value={setup.brains}
             options={(Object.keys(ANSWERS) as Brains[]).map((brains) => [brains, ANSWERS[brains].label(view)])}
@@ -216,7 +216,7 @@ function App() {
             <ul className="people">
               {state?.participants.map((participant) => (
                 <li key={participant.id} className={`${colour(participant.id)} ${speaking.has(participant.id) ? "speaking" : ""}`}>
-                  <span className="face">{participant.kind === "agent" ? <Bot size={18} /> : participant.name.slice(0, 1)}</span>
+                  <span className="face">{participant.name.slice(0, 1)}</span>
                   <b>{participant.name}</b>
                   {participant.kind === "agent" && !running && (
                     <button className="quiet" aria-label={`Remove ${participant.name}`} title="Remove" onClick={() => send({ type: "roundtable:remove", id: participant.id })}><X size={14} /></button>
@@ -291,7 +291,7 @@ function App() {
         </div>
         {Boolean(view?.runs.length) && <Runs runs={view!.runs} />}
         <footer>
-          <button onClick={() => void runCspExfilTest()}><ShieldCheck size={15} />Test CSP (connect-src 'none')</button>
+          <button onClick={() => void runCspExfilTest()}><ShieldCheck size={15} />Test the sandbox</button>
           {lastCspTest && <span role="status">{lastCspTest.blocked ? "Blocked: this App cannot open connections of its own." : lastCspTest.detail}</span>}
         </footer>
       </details>
