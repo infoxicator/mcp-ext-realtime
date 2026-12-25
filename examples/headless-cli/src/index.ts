@@ -142,17 +142,17 @@ class Session {
     if (!source) return log(`The result refers to the source "${reference.sourceId}", which this server does not offer.`);
     if (this.connection && this.last?.sourceId === reference.sourceId &&
         JSON.stringify(this.last.params ?? {}) === JSON.stringify(reference.params ?? {})) return log(`"${source.title}" is already open.`);
-    if (!await this.agrees(source)) return log(`Not connected to "${source.title}".`);
+    if (!await this.agrees(source, reference.params)) return log(`Not connected to "${source.title}".`);
     await this.connect(source, reference.params);
   }
 
-  private async agrees(source: RealtimeSource): Promise<boolean> {
+  private async agrees(source: RealtimeSource, params: Record<string, unknown> = {}): Promise<boolean> {
     if (this.options.yes) return true;
     if (!process.stdin.isTTY) {
       log("Pass --yes to connect the sources that tools refer to.");
       return false;
     }
-    process.stdout.write(`Connect to the live source "${source.title}"? [y/N] `);
+    process.stdout.write(`Connect to the live source "${source.title}"${Object.keys(params).length ? ` with ${JSON.stringify(params).slice(0, 200)}` : ""}? [y/N] `);
     return /^y(es)?$/i.test((await new Promise<string>((resolve) => { this.answer = resolve; })).trim());
   }
 

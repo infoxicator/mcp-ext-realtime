@@ -19,7 +19,7 @@ Just like [`headless-cli`](../headless-cli/README.md), `realtime-host` contains 
 
 ```mermaid
 flowchart LR
-  subgraph Servers["Stateless MCP Servers (:3101–:3113)"]
+  subgraph Servers["Stateless MCP Servers (:3101–:3114)"]
     MCP["/mcp (Stateless HTTP 2026-07-28)"]
     RT["/realtime/ws & WebRTC (werift)"]
   end
@@ -80,7 +80,7 @@ Open **http://localhost:8080**.
 ### Standalone (pointing at specific or remote servers)
 
 ```bash
-# Default local servers (ports 3101–3113)
+# Default local servers (ports 3101–3114)
 pnpm build:ext && pnpm build:host
 pnpm host
 
@@ -105,7 +105,7 @@ By default, the model sees the live state when you send a message. In **Settings
 | --- | --- | --- |
 | `HOST_PORT` | `8080` | Port for the Host UI and proxy API |
 | `SANDBOX_PORT` | `8081` | Separate origin port for `sandbox.html` (`connect-src 'none'`) |
-| `SERVERS` | Local `:3101`–`:3113` | JSON array of MCP server `/mcp` URLs to discover on startup |
+| `SERVERS` | Local `:3101`–`:3114` | JSON array of MCP server `/mcp` URLs to discover on startup |
 | `OPENAI_API_KEY` | — | Enables OpenAI Agent & GPT-6.3 Astra Live WebRTC calls |
 | `ANTHROPIC_API_KEY` | — | Enables Anthropic Claude tool + vision loop |
 | `GEMINI_API_KEY` | — | Enables Gemini Agent tool + vision loop |

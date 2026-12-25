@@ -63,6 +63,9 @@ were rewritten.
 
 `examples/live-audio-server` is new: one source sends sound, and one listens to the user.
 
+`examples/computer-ears-server` is new: what an app on the computer plays, as a source of its own. It showed that a host asked about a source
+without saying what it was opened with, so a user could not tell one app from every app. Both hosts now show the parameters.
+
 | What it was | Why it existed | Why it went | Replaced by |
 | --- | --- | --- | --- |
 | **Security camera:** model moved it and added notes by message | Its only way to act | No reliable result | `move_camera`, `set_camera_spotlight`, `flag_camera_event` |

@@ -29,7 +29,8 @@ const { values: flags, positionals } = parseArgs({
 });
 
 // The roundtable can start agents that use the user's own model, and this address is public. It is also not tested in ChatGPT.
-const DEMOS = DEFAULT_DEMO_SERVERS.filter(({ id }) => id !== "roundtable-server");
+// Computer Ears can record what this computer plays, which must never be reachable from a public address.
+const DEMOS = DEFAULT_DEMO_SERVERS.filter(({ id }) => id !== "roundtable-server" && id !== "computer-ears-server");
 
 const children: ChildProcess[] = [];
 let gateway: Gateway | undefined;

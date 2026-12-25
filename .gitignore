@@ -6,3 +6,4 @@ dist/
 *.log
 .wrangler/
 examples/roundtable-server/mac/.build/
+examples/computer-ears-server/mac/.build/

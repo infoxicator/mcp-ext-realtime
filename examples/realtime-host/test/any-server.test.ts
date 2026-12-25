@@ -136,6 +136,7 @@ for (const way of STATE_WAYS) test(`a model works with a server the host has nev
     });
 
   assert.deepEqual(host.asked.map(({ kind, source }) => [kind, source.id]), [["connect", tank.id]]);
+  assert.equal(host.asked[0].params?.unit, "metric");
   assert.equal([...server.connections][0].params.unit, "metric");
   received[way] = host.requests.slice(1).map(comparable);
   const shown = host.feed.filter(({ role }) => role === "received");

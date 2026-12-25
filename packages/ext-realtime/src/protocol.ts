@@ -249,4 +249,10 @@ export const DEFAULT_DEMO_SERVERS = [
     port: 3113,
     url: "http://localhost:3113/mcp",
   },
+  {
+    id: "computer-ears-server",
+    title: "Computer Ears (WebRTC)",
+    port: 3114,
+    url: "http://localhost:3114/mcp",
+  },
 ] as const;
