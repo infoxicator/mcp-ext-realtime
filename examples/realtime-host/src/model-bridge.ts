@@ -277,7 +277,7 @@ export class LiveModelBridge {
   }
 
   /** What the model should know about the open source now. Records it so that the user can see it. */
-  private context({ frame, textOnly, brief, follower }: { frame?: string; textOnly?: boolean; brief?: boolean; follower?: boolean } = {}): AgentContent[] {
+  private context({ frame, textOnly, brief, follower, automatic }: { frame?: string; textOnly?: boolean; brief?: boolean; follower?: boolean; automatic?: boolean } = {}): AgentContent[] {
     if (!this.live) return this.lastEnded ? [{ type: "text", text: this.endedText() }] : [];
     if (!this.sharing) return [{ type: "text", text: this.pausedText() }];
     let content = brief ? briefContext(this.live, MAX_APPEND) : liveContext(this.live, frame);
@@ -288,7 +288,7 @@ export class LiveModelBridge {
     if (frame || (key && key !== this.received[reader])) {
       const parts = [key && `live state (${STATE_WAY_LABELS[model!.way]})`, frame && "a video frame"].filter(Boolean).join(" and ");
       const text = `The model received ${parts} from ${source.title}`;
-      if (follower) {
+      if (automatic) {
         // One line for all the turns in which nothing happened, so that it does not bury what was said.
         const { id, count } = this.followEntry = { id: this.followEntry?.id ?? crypto.randomUUID(), count: (this.followEntry?.count ?? 0) + 1 };
         this.callbacks.onEntry({ id, timestamp: Date.now(), role: "received", provider: this.provider, content,
@@ -504,7 +504,7 @@ export class LiveModelBridge {
       for (let step = 0; step < MAX_STEPS; step += 1) {
         const frame = await this.sampleFrame(signal);
         signal.throwIfAborted();
-        const { text, toolCalls } = await this.requestTurn([...earlier, ...messages], this.context({ frame, follower: Boolean(call) }), signal);
+        const { text, toolCalls } = await this.requestTurn([...earlier, ...messages], this.context({ frame, follower: Boolean(call), automatic }), signal);
         signal.throwIfAborted();
         if (call && !toolCalls.length) return speak(text);
         if (!toolCalls.length) {

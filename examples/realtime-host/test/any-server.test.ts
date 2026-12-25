@@ -339,6 +339,8 @@ test("a model that follows live changes closely stays quiet, keeps the user's re
     await until(() => host.requests.length > before, `the turn for ${percent}%`);
   }
   assert.equal(host.feed.some(({ text }) => text.includes("[nothing to say]")), false);
+  assert.match(host.feed.at(-1)!.text, /, 8 times\. This is the last$/);
+  assert.equal(new Set(host.feed.slice(-8).map(({ id }) => id)).size, 1, "Quiet turns share one line in the chat");
   assert.match(JSON.stringify(host.requests.at(-1)!.messages), /Tell me when the brine passes 80%/);
 
   // Turns with something to say are kept, but they do not push out the request either.
