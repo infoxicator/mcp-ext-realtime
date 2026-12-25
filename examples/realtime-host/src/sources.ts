@@ -11,6 +11,8 @@ export interface ConsentRequest {
   kind: "connect" | "microphone" | "follow";
   server: ConnectedServer;
   source: RealtimeSource;
+  /** What a tool asked for, such as which app to hear. The source's title does not say it. */
+  params?: Record<string, unknown>;
 }
 
 export interface OpenedSource {
@@ -127,7 +129,7 @@ export class SourceController {
       const source = server.supportsRealtime ? (await listSources(client)).find(({ id }) => id === sourceId) : undefined;
       signal.throwIfAborted();
       if (!source) throw new Error(`${server.name} does not offer the source "${sourceId}".`);
-      if (options.confirm && !await this.options.consent({ kind: "connect", server, source }, signal)) return undefined;
+      if (options.confirm && !await this.options.consent({ kind: "connect", server, source, params: options.params }, signal)) return undefined;
       signal.throwIfAborted();
       if (!stateOnly && acceptsMicrophone(source, options.profile) && await this.options.consent({ kind: "microphone", server, source }, signal)) {
         microphone = await this.options.getMicrophone().catch((error: unknown) => {

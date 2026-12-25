@@ -1,0 +1,849 @@
+{
+  "runs": 12,
+  "thinks": [
+    0,
+    2
+  ],
+  "results": [
+    {
+      "way": "live",
+      "think": 0,
+      "run": 3,
+      "took": 199.3265419999998,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 3,
+      "took": 311.29120799999964,
+      "clips": 13
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 3,
+      "took": 830.5019589999993,
+      "clips": 7
+    },
+    {
+      "way": "live",
+      "think": 0,
+      "run": 0,
+      "took": 162.76137500000095,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 0,
+      "took": 889.3612499999999,
+      "clips": 16
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 0,
+      "took": 948.5637500000003,
+      "clips": 8
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 0,
+      "took": 946.1390840000004,
+      "clips": 1
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 3,
+      "took": 2113.1498329999995,
+      "clips": 1
+    },
+    {
+      "way": "live",
+      "think": 0,
+      "run": 5,
+      "took": 232.69429200000013,
+      "clips": 0
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 3,
+      "took": 2205.386374999999,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 5,
+      "took": 418.8028340000001,
+      "clips": 17
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 3,
+      "took": 2432.587458000001,
+      "clips": 4
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 5,
+      "took": 1017.002708,
+      "clips": 9
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 5,
+      "took": 1026.9770830000016,
+      "clips": 3
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 0,
+      "took": 1751.926958,
+      "clips": 3
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 3,
+      "took": 2918.9266669999997,
+      "clips": 3
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 3,
+      "took": 3056.8560830000006,
+      "clips": 4
+    },
+    {
+      "way": "live",
+      "think": 0,
+      "run": 2,
+      "took": 152.2418340000022,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 2,
+      "took": 255.13787500000035,
+      "clips": 19
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 0,
+      "took": 2169.0046250000014,
+      "clips": 0
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 2,
+      "took": 773.8628340000014,
+      "clips": 10
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 0,
+      "took": 2886.2739170000013,
+      "clips": 1
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 3,
+      "took": 4092.398874999999,
+      "clips": 1
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 5,
+      "took": 2219.8520000000008,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 0,
+      "took": 3235.606334000001,
+      "clips": 5
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 5,
+      "took": 2565.474750000001,
+      "clips": 5
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 0,
+      "took": 3695.642417,
+      "clips": 3
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 5,
+      "took": 2975.8748330000017,
+      "clips": 3
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 3,
+      "took": 4866.13525,
+      "clips": 3
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 0,
+      "took": 3841.568292,
+      "clips": 5
+    },
+    {
+      "way": "live",
+      "think": 0,
+      "run": 4,
+      "took": 131.24766600000112,
+      "clips": 0
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 5,
+      "took": 3191.2345410000016,
+      "clips": 5
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 2,
+      "took": 2158.510250000001,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 4,
+      "took": 350.34904200000165,
+      "clips": 23
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 2,
+      "took": 2805.271625000001,
+      "clips": 4
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 4,
+      "took": 916.7258750000019,
+      "clips": 4
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 4,
+      "took": 918.5180420000015,
+      "clips": 12
+    },
+    {
+      "way": "live",
+      "think": 0,
+      "run": 1,
+      "took": 222.85404199999903,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 2,
+      "took": 3387.7750830000023,
+      "clips": 6
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 1,
+      "took": 690.5262499999972,
+      "clips": 26
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 1,
+      "took": 707.7927919999984,
+      "clips": 13
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 2,
+      "took": 4024.3091250000016,
+      "clips": 6
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 4,
+      "took": 2140.233417000003,
+      "clips": 0
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 2,
+      "took": 4798.747833000001,
+      "clips": 4
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 4,
+      "took": 2913.1350840000014,
+      "clips": 4
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 1,
+      "took": 2217.8333329999987,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 1,
+      "took": 2319.081541999998,
+      "clips": 7
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 4,
+      "took": 3524.1297090000007,
+      "clips": 7
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 1,
+      "took": 2729.9576659999984,
+      "clips": 5
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 1,
+      "took": 2969.8184169999986,
+      "clips": 7
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 4,
+      "took": 4154.076667000001,
+      "clips": 7
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 1,
+      "took": 3866.504041999997,
+      "clips": 2
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 2,
+      "took": 6922.477457999999,
+      "clips": 2
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 4,
+      "took": 5033.904166,
+      "clips": 2
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 5,
+      "took": 8089.653708,
+      "clips": 2
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 1,
+      "took": 4724.955499999998,
+      "clips": 5
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 1,
+      "took": 5850.808625,
+      "clips": 2
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 2,
+      "took": 8908.109125,
+      "clips": 2
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 4,
+      "took": 7021.823500000002,
+      "clips": 2
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 5,
+      "took": 10082.296750000001,
+      "clips": 2
+    },
+    {
+      "way": "live",
+      "think": 0,
+      "run": 6,
+      "took": 253.6142089999994,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 6,
+      "took": 432.83054099999936,
+      "clips": 11
+    },
+    {
+      "way": "live",
+      "think": 0,
+      "run": 11,
+      "took": 163.2275840000002,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 11,
+      "took": 337.20270800000435,
+      "clips": 12
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 11,
+      "took": 334.5253330000014,
+      "clips": 2
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 6,
+      "took": 1056.3754169999993,
+      "clips": 2
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 6,
+      "took": 1058.261208,
+      "clips": 6
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 11,
+      "took": 337.87562499999694,
+      "clips": 6
+    },
+    {
+      "way": "live",
+      "think": 0,
+      "run": 8,
+      "took": 238.32891700000255,
+      "clips": 0
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 6,
+      "took": 2239.9677919999995,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 8,
+      "took": 537.5838330000042,
+      "clips": 15
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 11,
+      "took": 2143.9217080000053,
+      "clips": 0
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 6,
+      "took": 3199.927458000002,
+      "clips": 2
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 11,
+      "took": 2477.8132920000025,
+      "clips": 2
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 8,
+      "took": 1317.0306249999994,
+      "clips": 8
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 6,
+      "took": 3204.098167,
+      "clips": 1
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 8,
+      "took": 1315.3367500000022,
+      "clips": 1
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 11,
+      "took": 2482.2073329999985,
+      "clips": 1
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 6,
+      "took": 3494.980374999999,
+      "clips": 4
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 11,
+      "took": 2820.6874580000003,
+      "clips": 4
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 8,
+      "took": 2127.027334000002,
+      "clips": 3
+    },
+    {
+      "way": "live",
+      "think": 0,
+      "run": 10,
+      "took": 243.98029099999985,
+      "clips": 0
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 6,
+      "took": 4123.241540999999,
+      "clips": 4
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 8,
+      "took": 2238.185792,
+      "clips": 0
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 8,
+      "took": 2279.650875000003,
+      "clips": 4
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 11,
+      "took": 3460.175041000006,
+      "clips": 4
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 10,
+      "took": 634.7492080000011,
+      "clips": 19
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 10,
+      "took": 1150.2647909999978,
+      "clips": 10
+    },
+    {
+      "way": "live",
+      "think": 0,
+      "run": 7,
+      "took": 171.88095900000553,
+      "clips": 0
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 6,
+      "took": 5154.372499999998,
+      "clips": 1
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 8,
+      "took": 3270.593166999999,
+      "clips": 1
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 11,
+      "took": 4446.245707999999,
+      "clips": 1
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 7,
+      "took": 460.73766700000124,
+      "clips": 21
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 8,
+      "took": 3637.684165999999,
+      "clips": 5
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 7,
+      "took": 987.8125,
+      "clips": 11
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 8,
+      "took": 4102.990708000001,
+      "clips": 3
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 10,
+      "took": 2236.6583329999994,
+      "clips": 0
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 10,
+      "took": 2406.247707999999,
+      "clips": 5
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 7,
+      "took": 2022.3593329999967,
+      "clips": 4
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 10,
+      "took": 3191.9421249999978,
+      "clips": 4
+    },
+    {
+      "way": "live",
+      "think": 0,
+      "run": 9,
+      "took": 151.32554200000232,
+      "clips": 0
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 7,
+      "took": 2161.5134999999973,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 0,
+      "run": 9,
+      "took": 585.7421250000043,
+      "clips": 25
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 7,
+      "took": 2569.6147919999967,
+      "clips": 6
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 10,
+      "took": 3773.093041,
+      "clips": 6
+    },
+    {
+      "way": "clip 1",
+      "think": 0,
+      "run": 9,
+      "took": 1100.5057090000046,
+      "clips": 13
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 7,
+      "took": 3220.7886670000007,
+      "clips": 6
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 10,
+      "took": 5181.048749999998,
+      "clips": 4
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 7,
+      "took": 4025.9162080000024,
+      "clips": 4
+    },
+    {
+      "way": "live",
+      "think": 2,
+      "run": 9,
+      "took": 2161.262625000003,
+      "clips": 0
+    },
+    {
+      "way": "clip 0.5",
+      "think": 2,
+      "run": 9,
+      "took": 2715.147250000002,
+      "clips": 7
+    },
+    {
+      "way": "clip 3",
+      "think": 0,
+      "run": 9,
+      "took": 3107.331625000006,
+      "clips": 5
+    },
+    {
+      "way": "clip 1",
+      "think": 2,
+      "run": 9,
+      "took": 3355.9010840000046,
+      "clips": 7
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 7,
+      "took": 6085.470458000003,
+      "clips": 2
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 9,
+      "took": 4196.840042,
+      "clips": 2
+    },
+    {
+      "way": "clip 8",
+      "think": 0,
+      "run": 10,
+      "took": 7252.687916000003,
+      "clips": 2
+    },
+    {
+      "way": "clip 3",
+      "think": 2,
+      "run": 9,
+      "took": 5090.540750000007,
+      "clips": 5
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 9,
+      "took": 6172.611000000008,
+      "clips": 2
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 10,
+      "took": 9231.675749999999,
+      "clips": 2
+    },
+    {
+      "way": "clip 8",
+      "think": 2,
+      "run": 7,
+      "took": 8070.534500000002,
+      "clips": 2
+    }
+  ]
+}

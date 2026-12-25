@@ -4,7 +4,8 @@ import type { ConsentRequest } from "./sources";
 /** Asks before the host connects a source for the model, and separately before it sends the microphone. */
 export function ConsentDialog({ request, modelInUse, onAnswer }: { request: ConsentRequest; modelInUse: boolean; onAnswer: (agreed: boolean) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { kind, server, source } = request;
+  const { kind, server, source, params } = request;
+  const wanted = Object.entries(params ?? {}).map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join(", ").slice(0, 200);
   const receives = [...new Set(source.media?.flatMap((media) => media.direction === "server-to-host" ? [media.kind] : []))];
 
   useLayoutEffect(() => {
@@ -18,6 +19,7 @@ export function ConsentDialog({ request, modelInUse, onAnswer }: { request: Cons
       onCancel={(event) => { event.preventDefault(); onAnswer(false); }}>
       <h2 id="consent-title">{kind === "connect" ? `Connect to “${source.title}”?` : kind === "follow" ? `Follow “${source.title}”?` : `Send your microphone to “${source.title}”?`}</h2>
       <p className="muted">{server.name} · {server.url}</p>
+      {wanted && <p><strong>{wanted}</strong></p>}
       <p>{kind === "connect"
         ? `You will receive live ${new Intl.ListFormat("en").format([...receives, "state"])} from this server${modelInUse ? " and share it with the model" : ""}. You can stop at any time.`
         : kind === "follow"
