@@ -1,7 +1,7 @@
 import { useRealtimeApp } from "@mcp-realtime/ext-realtime/react";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Crosshair, Focus, Lightbulb,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Focus, Lightbulb,
   Minus, Plus, ShieldCheck, Video,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -70,6 +70,7 @@ function SecurityCamera() {
       }
     },
   });
+  useEffect(() => { if (attached && state === "open") send({ type: "scene:sync" }); }, [attached, state, send]);
   const error = ended && `Connection ended: ${ended}.`;
 
   useEffect(() => {
@@ -92,7 +93,7 @@ function SecurityCamera() {
   const canControl = state === "open" && scene?.source === "sim";
   const live = state === "open" && stats.fps > 0;
   const stateText = live ? "Live" : state === "open" ? "Waiting for video" : ({
-    idle: "Waiting for host", closed: "Disconnected",  } as const)[state];
+    idle: "Waiting for host", closed: "Disconnected" } as const)[state];
   const showVideo = state === "open" && stats.count > 0;
 
   function command(payload: CameraCommand) {
@@ -139,7 +140,6 @@ function SecurityCamera() {
                 <span className="spotlight"><Lightbulb size={13} aria-hidden="true" /> Spotlight</span>
               )}
             </div>
-            {showVideo && <Crosshair className="crosshair" size={32} aria-hidden="true" />}
             {scene?.anomaly && <div className="anomaly" role="status">{scene.anomaly}</div>}
           </div>
 
@@ -222,7 +222,7 @@ function SecurityCamera() {
       <footer className="sandbox">
         <button type="button" disabled={testing} onClick={() => void testCsp()}>
           <ShieldCheck size={16} aria-hidden="true" />
-          Test CSP (<code>connect-src 'none'</code>) Exfil
+          Test the sandbox
         </button>
         {testing && <span role="status">Testing sandbox…</span>}
         {!testing && lastCspTest && (

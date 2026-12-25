@@ -27,5 +27,5 @@ All three demo servers live under `examples/` and share `@mcp-realtime/ext-realt
 2. The Host enforces tamper-proof HTTP **`Content-Security-Policy: connect-src 'none'`** on the sandboxed iframe.
    - **Never** open a direct `WebSocket`, `RTCPeerConnection`, or `fetch()` inside the MCP App UI!
    - Always use `useRealtimeApp()` from `@mcp-realtime/ext-realtime/react` (plus `useApp()` from `@modelcontextprotocol/ext-apps/react`).
-3. Include a visible **"Test CSP (`connect-src 'none'`) Exfil"** button calling `runCspExfilTest()` from `useRealtimeApp()` so users can verify in one click that direct `fetch()` and `WebSocket` are blocked by the sandbox while the Host-bridged stream keeps running.
+3. Include a visible **"Test the sandbox"** button calling `runCspExfilTest()` from `useRealtimeApp()` so users can verify in one click that direct `fetch()` and `WebSocket` are blocked by the sandbox while the Host-bridged stream keeps running.
 4. For WebRTC video apps, render incoming `ImageBitmap` frames from `onVideoFrame` directly onto a `<canvas>` and call `frame.close()` after `ctx.drawImage(frame, ...)`.

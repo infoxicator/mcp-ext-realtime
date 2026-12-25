@@ -2,6 +2,8 @@ import type { AgentTurnRequest, AgentTurnResult } from "./agent-protocol";
 
 const words = (text: string) => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
 
+const NOT_A_MODEL = "This is Mock, not a model. It only repeats the live state, or calls a tool that you name.";
+
 /** Stands in for a model without an API key: calls the tool that the prompt names, or repeats the live state. */
 export function mockTurn({ messages, tools, context = [] }: Pick<AgentTurnRequest, "messages" | "tools" | "context">): AgentTurnResult {
   const state = context.flatMap((block) => block.type === "text" ? [block.text] : []).slice(1, -1).join("\n");
@@ -20,9 +22,9 @@ export function mockTurn({ messages, tools, context = [] }: Pick<AgentTurnReques
       return { text: `The arguments for ${tool.name} are not valid JSON.`, toolCalls: [] };
     }
   }
-  if (state) return { text: `The live state is:\n${state}`, toolCalls: [] };
+  if (state) return { text: `${NOT_A_MODEL}\n\nThe live state is:\n${state}`, toolCalls: [] };
   return {
-    text: tools.length ? `Name a tool to call it, with JSON arguments if it needs them. I have: ${tools.map(({ name }) => name).join(", ")}.`
+    text: tools.length ? `${NOT_A_MODEL} Name a tool to call it, with JSON arguments if it needs them. I have: ${tools.map(({ name }) => name).join(", ")}.`
       : "No tools are available. Connect an MCP server first.",
     toolCalls: [],
   };

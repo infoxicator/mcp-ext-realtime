@@ -23,12 +23,24 @@ interface TransportOptions {
   callState?: (state: LiveCallState) => void;
   transcript?: (speaker: "user" | "model", id: string, text: string) => void;
   videoAttached?: (attached: boolean) => void;
+  /** The user starts to speak. */
+  speech?: () => void;
   reply: (text: string) => void;
   error: (text: string) => void;
 }
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+async function openMicrophone(signal: AbortSignal): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access requires HTTPS or localhost.");
+  const microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
+  if (signal.aborted) {
+    microphone.getTracks().forEach((track) => track.stop());
+    signal.throwIfAborted();
+  }
+  return microphone;
 }
 
 export async function waitForRemoteVideo(session: {
@@ -90,13 +102,14 @@ export class FrameSampler {
 }
 
 const AUDIO_RATE = 16_000;
+const SPOKEN_RATE = 24_000;
 
 /** Turns a stream's sound into the 16-bit PCM that Gemini Live takes. */
 class AudioSampler {
   private context?: AudioContext;
   private track?: MediaStreamTrack;
 
-  constructor(private readonly send: (base64: string) => void) {}
+  constructor(private readonly send: (samples: Float32Array) => void) {}
 
   setStream(stream: MediaStream | null): void {
     const track = stream?.getAudioTracks().find(({ readyState }) => readyState === "live");
@@ -107,7 +120,7 @@ class AudioSampler {
     if (!track) return;
     const context = this.context = new AudioContext({ sampleRate: AUDIO_RATE });
     const processor = context.createScriptProcessor(2_048, 1, 1);
-    processor.onaudioprocess = ({ inputBuffer }) => this.send(pcm16(inputBuffer.getChannelData(0)));
+    processor.onaudioprocess = ({ inputBuffer }) => this.send(inputBuffer.getChannelData(0));
     context.createMediaStreamSource(new MediaStream([track])).connect(processor);
     // It only runs when connected. Its output stays silent.
     processor.connect(context.destination);
@@ -118,6 +131,46 @@ export function pcm16(samples: Float32Array): string {
   const view = new DataView(new ArrayBuffer(samples.length * 2));
   samples.forEach((sample, index) => view.setInt16(index * 2, Math.max(-1, Math.min(1, sample)) * 0x7fff, true));
   return btoa(String.fromCharCode(...new Uint8Array(view.buffer)));
+}
+
+/** Plays the 16-bit PCM that Gemini Live speaks with, one piece after the other. */
+class Speaker {
+  private readonly context = new AudioContext({ sampleRate: SPOKEN_RATE });
+  private readonly playing = new Set<AudioBufferSourceNode>();
+  private endsAt = 0;
+
+  constructor() { void this.context.resume(); }
+
+  get busy(): boolean { return this.context.currentTime < this.endsAt; }
+
+  play(base64: string): void {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const length = bytes.length >> 1;
+    if (!length) return;
+    const view = new DataView(bytes.buffer);
+    const buffer = this.context.createBuffer(1, length, SPOKEN_RATE);
+    const samples = buffer.getChannelData(0);
+    for (let index = 0; index < length; index += 1) samples[index] = view.getInt16(index * 2, true) / 0x8000;
+    const source = this.context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.context.destination);
+    source.onended = () => this.playing.delete(source);
+    this.playing.add(source);
+    const startsAt = Math.max(this.context.currentTime, this.endsAt);
+    source.start(startsAt);
+    this.endsAt = startsAt + buffer.duration;
+  }
+
+  stop(): void {
+    for (const source of this.playing) source.stop();
+    this.playing.clear();
+    this.endsAt = 0;
+  }
+
+  close(): void {
+    this.stop();
+    void this.context.close();
+  }
 }
 
 function waitForIce(pc: RTCPeerConnection, signal: AbortSignal): Promise<void> {
@@ -231,14 +284,8 @@ export class AstraWebRTC {
   private async negotiate(): Promise<void> {
     const signal = this.controller.signal;
     if (this.options.enableMic) {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access requires HTTPS or localhost.");
-      const microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (signal.aborted) {
-        microphone.getTracks().forEach((track) => track.stop());
-        signal.throwIfAborted();
-      }
-      this.microphone = microphone;
-      const track = microphone.getAudioTracks()[0];
+      this.microphone = await openMicrophone(signal);
+      const track = this.microphone.getAudioTracks()[0];
       if (!track) throw new Error("No microphone audio track was available.");
       await this.audioSender.replaceTrack(track);
     }
@@ -486,19 +533,41 @@ export class AstraWebRTC {
 }
 
 const LIVE_MEDIA_NOTE = "The user writes to you. All sound and video you receive comes from the live source, never from the user.";
+const CALL_MEDIA_NOTE = "The user is on a voice call with you. All sound you receive is the user's microphone. All video you receive comes from the live source, never from the user.";
+/** Quieter than this is not the user speaking. */
+const SPEECH_LEVEL = 0.02;
+const SPEECH_GAP_MS = 1_000;
+/** A new line in the transcript after this long without a word. */
+const CAPTION_GAP_MS = 2_000;
+/** Google closes a session that sends nothing for two minutes. */
+const KEEP_ALIVE_MS = 60_000;
 
-/** Takes the source's video at 1 fps and its audio. */
+/**
+ * Takes the source's video at 1 fps, and one sound. That is the user's microphone in a call with one, or else the source's audio.
+ * Outside a call its answers are only shown as text.
+ */
 export class GeminiLiveSocket {
   private readonly controller = new AbortController();
   private readonly socket: WebSocket;
   private readonly ready: Promise<void>;
   private readonly legacy: boolean;
   private readonly supportsToolUpdates: boolean;
-  private readonly audio = new AudioSampler((data) => {
-    if (this.setupComplete && this.socket.bufferedAmount < 256_000) {
-      this.send({ realtimeInput: { audio: { mimeType: `audio/pcm;rate=${AUDIO_RATE}`, data } } });
-    }
+  private readonly audio = new AudioSampler((samples) => {
+    if (!this.setupComplete || this.socket.bufferedAmount >= 256_000) return;
+    if (this.usesMic) this.noticeSpeech(samples);
+    this.send({ realtimeInput: { audio: { mimeType: `audio/pcm;rate=${AUDIO_RATE}`, data: pcm16(samples) } } });
   });
+  private readonly speaker: Speaker | undefined;
+  private readonly usesMic: boolean;
+  private microphone: MediaStream | null = null;
+  /** The model is answering. */
+  private answering = false;
+  /** What to add when the model is done, because adding it would cut off its answer. Only the newest counts. */
+  private background = "";
+  private loudAt = -Infinity;
+  private sentAt = 0;
+  private userLine = { id: "", text: "", at: -Infinity };
+  private modelLine = "";
   private timer: ReturnType<typeof setInterval> | undefined;
   private text = "";
   private transcript = "";
@@ -507,7 +576,9 @@ export class GeminiLiveSocket {
   private setupComplete = false;
   private lastTools = "";
 
-  constructor(private readonly options: TransportOptions, private readonly sampler: FrameSampler) {
+  constructor(private readonly options: TransportOptions, private readonly sampler: FrameSampler, readonly call = false) {
+    this.usesMic = call && options.enableMic;
+    if (call) this.speaker = new Speaker();
     const modelId = (options.model || GEMINI_LIVE_MODEL).replace(/^models\//, "");
     this.legacy = modelId === "gemini-2.0-flash-exp";
     this.supportsToolUpdates = modelId === "gemini-4-live" || modelId === "gemini-live-1";
@@ -515,8 +586,9 @@ export class GeminiLiveSocket {
     url.searchParams.set("key", options.apiKey);
     this.socket = new WebSocket(url);
     this.socket.binaryType = "arraybuffer";
+    if (call) options.callState?.("connecting");
     options.status("Connecting to Gemini Live…");
-    this.ready = new Promise<void>((resolve, reject) => {
+    const started = new Promise<void>((resolve, reject) => {
       const signal = this.controller.signal;
       const timeout = setTimeout(() => reject(new Error("Timed out starting Gemini Live")), 15_000);
       const cleanup = () => {
@@ -535,8 +607,10 @@ export class GeminiLiveSocket {
           setup: {
             model: `models/${modelId}`,
             generationConfig: { responseModalities: [this.legacy ? "TEXT" : "AUDIO"] },
-            ...(this.legacy ? {} : { outputAudioTranscription: {} }),
-            systemInstruction: { parts: [{ text: `${options.instructions} ${LIVE_MEDIA_NOTE}` }] },
+            // Without compression a session with video ends after two minutes.
+            ...(this.legacy ? {} : { outputAudioTranscription: {}, contextWindowCompression: { slidingWindow: {} } }),
+            ...(this.usesMic ? { inputAudioTranscription: {} } : {}),
+            systemInstruction: { parts: [{ text: `${options.instructions} ${this.usesMic ? CALL_MEDIA_NOTE : LIVE_MEDIA_NOTE}` }] },
             tools,
           },
         });
@@ -548,9 +622,13 @@ export class GeminiLiveSocket {
             cleanup();
             this.setupComplete = true;
             this.updateTools();
-            options.status("Gemini Live connected");
+            if (!call) options.status("Gemini Live connected");
+            this.sendBackground();
             this.sendFrame();
-            this.timer = setInterval(() => this.sendFrame(), 1_000);
+            this.timer = setInterval(() => {
+              this.sendFrame();
+              if (call && Date.now() - this.sentAt > KEEP_ALIVE_MS) this.send({ realtimeInput: { audioStreamEnd: true } });
+            }, 1_000);
             resolve();
           }
           this.handleMessage(message);
@@ -559,7 +637,13 @@ export class GeminiLiveSocket {
         }
       };
       this.socket.onerror = () => this.closeWithError("Gemini Live connection failed. Check the browser key and model access.");
-      this.socket.onclose = ({ code }) => this.closeWithError(`Gemini Live disconnected (${code}). Check the browser key and model access.`);
+      this.socket.onclose = ({ code, reason }) => this.closeWithError(`Gemini Live disconnected (${code}${reason ? `: ${reason}` : ""}). Check the browser key and model access.`);
+    });
+    this.ready = Promise.all([started, this.usesMic && this.listen()]).then(() => {
+      this.controller.signal.throwIfAborted();
+      if (!call) return;
+      options.callState?.("live");
+      options.status(this.usesMic ? "Live call · Speak to Gemini" : "Live call · Microphone off");
     });
     void this.ready.catch((error) => {
       if (!this.closed) this.closeWithError(errorText(error));
@@ -570,8 +654,43 @@ export class GeminiLiveSocket {
     return this.controller.signal.aborted;
   }
 
+  /** Speaking or about to, so that something new would cut it off. */
+  get busy(): boolean {
+    return this.answering || Boolean(this.speaker?.busy);
+  }
+
+  /** The source's sound. The model takes one sound only, and in a call that is the user's voice. */
   setStream(stream: MediaStream | null): void {
-    if (!this.legacy) this.audio.setStream(stream);
+    if (!this.legacy && !this.usesMic) this.audio.setStream(stream);
+  }
+
+  private async listen(): Promise<void> {
+    this.microphone = await openMicrophone(this.controller.signal);
+    this.audio.setStream(this.microphone);
+  }
+
+  /** A muted microphone goes on sending silence, which also keeps the session open. */
+  setMicMuted(muted: boolean): void {
+    for (const track of this.microphone?.getAudioTracks() ?? []) track.enabled = !muted;
+  }
+
+  private noticeSpeech(samples: Float32Array): void {
+    const level = Math.sqrt(samples.reduce((sum, sample) => sum + sample ** 2, 0) / samples.length);
+    if (level < SPEECH_LEVEL) return;
+    if (Date.now() - this.loudAt > SPEECH_GAP_MS) this.options.speech?.();
+    this.loudAt = Date.now();
+  }
+
+  /** Background information. The model does not answer it. */
+  addContext(text: string): void {
+    this.background = text;
+    this.sendBackground();
+  }
+
+  private sendBackground(): void {
+    if (!this.background || !this.setupComplete || this.answering) return;
+    this.send({ clientContent: { turns: [{ role: "user", parts: [{ text: this.background }] }], turnComplete: false } });
+    this.background = "";
   }
 
   private declarations() {
@@ -614,15 +733,23 @@ export class GeminiLiveSocket {
 
   private handleMessage(message: LiveServerMessage): void {
     const content = message.serverContent;
+    if (content?.inputTranscription?.text) this.captionUser(content.inputTranscription.text);
+    if (content?.modelTurn || content?.outputTranscription) this.answering = true;
     for (const part of content?.modelTurn?.parts ?? []) {
       if (!part.thought && part.text) this.text += part.text;
+      if (part.inlineData?.data && !content?.interrupted) this.speaker?.play(part.inlineData.data);
     }
     this.transcript += content?.outputTranscription?.text ?? "";
+    const reply = (this.text || this.transcript).trim();
+    if (this.call && reply) this.options.transcript?.("model", this.modelLine ||= crypto.randomUUID(), reply);
+    if (content?.interrupted) this.speaker?.stop();
     if (content?.turnComplete || content?.interrupted) {
-      const reply = (this.text || this.transcript).trim();
-      if (reply) this.options.reply(reply);
+      if (!this.call && reply) this.options.reply(reply);
       this.text = "";
       this.transcript = "";
+      this.modelLine = "";
+      this.answering = false;
+      this.sendBackground();
     }
     for (const id of message.toolCallCancellation?.ids ?? []) this.cancelledCalls.add(id);
     const calls = message.toolCall?.functionCalls;
@@ -632,6 +759,15 @@ export class GeminiLiveSocket {
       });
     }
     if (message.goAway) this.options.status("Gemini Live session is ending");
+  }
+
+  /** Its order relative to the model's answer is not guaranteed, so only a pause starts a new line. */
+  private captionUser(text: string): void {
+    const now = Date.now();
+    if (now - this.userLine.at > CAPTION_GAP_MS) this.userLine = { id: crypto.randomUUID(), text: "", at: now };
+    this.userLine.text += text;
+    this.userLine.at = now;
+    if (this.userLine.text.trim()) this.options.transcript?.("user", this.userLine.id, this.userLine.text.trim());
   }
 
   private async finishTools(calls: NonNullable<NonNullable<LiveServerMessage["toolCall"]>["functionCalls"]>): Promise<void> {
@@ -647,7 +783,9 @@ export class GeminiLiveSocket {
   }
 
   private send(message: JsonObject): void {
-    if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+    if (this.socket.readyState !== WebSocket.OPEN) return;
+    this.socket.send(JSON.stringify(message));
+    this.sentAt = Date.now();
   }
 
   private closeWithError(message: string): void {
@@ -656,11 +794,17 @@ export class GeminiLiveSocket {
     this.close();
   }
 
+  hangUp(): void { this.close(); }
+
   close(): void {
+    if (this.closed) return;
     this.controller.abort();
     this.audio.setStream(null);
+    this.microphone?.getTracks().forEach((track) => track.stop());
+    this.speaker?.close();
     clearInterval(this.timer);
     this.socket.close();
     this.cancelledCalls.clear();
+    if (this.call) this.options.callState?.("ended");
   }
 }

@@ -46,7 +46,7 @@ export function LiveBar({
           <>
             {state.sendingMicrophone
               ? <button type="button" className="button live-sending" onClick={onStopMicrophone}><Mic size={14} /> Sending your microphone · Stop</button>
-              : state.connection && acceptsMicrophone(source) &&
+              : state.connection && acceptsMicrophone(source, state.connection.profile) &&
                 <button type="button" className="button quiet" title="Connects again" onClick={onReopen}><Mic size={14} /> Send microphone</button>}
             {hasAudio && (
               <button type="button" className="button quiet" aria-pressed={soundOn} onClick={() => onSoundChange(!soundOn)}>

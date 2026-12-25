@@ -27,6 +27,9 @@ export const modelModes = {
 
 export type ModelProviderKind = keyof typeof modelModes;
 
+/** The models that the user can call. */
+export const isCallProvider = (provider: ModelProviderKind) => provider === "openai-astra-webrtc" || provider === "gemini-live-ws";
+
 export interface ModelFeedEntry {
   id: string;
   timestamp: number;
@@ -141,8 +144,13 @@ export class LiveModelBridge {
     else if (readinessChanged && !this.agentWork && !this.liveCall()) this.callbacks.onStatusChange(this.idleStatus());
   }
 
-  private liveCall(): AstraWebRTC | undefined {
-    return this.astra && !this.astra.closed ? this.astra : undefined;
+  private liveCall(): AstraWebRTC | GeminiLiveSocket | undefined {
+    if (this.astra && !this.astra.closed) return this.astra;
+    return this.geminiCall();
+  }
+
+  private geminiCall(): GeminiLiveSocket | undefined {
+    return this.geminiLive?.call && !this.geminiLive.closed ? this.geminiLive : undefined;
   }
 
   activateLive(): void {
@@ -150,11 +158,13 @@ export class LiveModelBridge {
   }
 
   startLiveCall(): void {
-    if (this.provider !== "openai-astra-webrtc" || this.liveCall()) return;
-    if (!this.apiKey && !this.serverKeyReady) {
+    if (!isCallProvider(this.provider) || this.liveCall()) return;
+    const gemini = this.provider === "gemini-live-ws";
+    if (!this.apiKey && (gemini || !this.serverKeyReady)) {
+      const need = gemini ? "Enter your Gemini API key" : "Enter your OpenAI API key (or set OPENAI_API_KEY)";
       this.callbacks.onCallStateChange?.("idle");
-      this.callbacks.onStatusChange("Enter your OpenAI API key (or set OPENAI_API_KEY) to start the call");
-      this.append("system", "Enter your OpenAI API key first, then click Start Live Call.");
+      this.callbacks.onStatusChange(`${need} to start the call`);
+      this.append("system", `${need} first, then click Start Call.`);
       return;
     }
     try {
@@ -163,7 +173,11 @@ export class LiveModelBridge {
       this.callLog = [];
       this.lastSpokeAt = this.quietlySharedAt = -Infinity;
       this.received = { model: "", follower: "" };
-      this.astra = new AstraWebRTC(this.liveOptions(), this.sharedStream());
+      if (gemini) {
+        this.geminiLive?.close();
+        this.geminiLive = new GeminiLiveSocket(this.liveOptions(), this.frames, true);
+        this.geminiLive.setStream(this.sharedStream());
+      } else this.astra = new AstraWebRTC(this.liveOptions(), this.sharedStream());
       this.shareQuietly();
     } catch (error) {
       this.callbacks.onStatusChange(errorText(error));
@@ -179,7 +193,7 @@ export class LiveModelBridge {
   }
 
   setMicMuted(muted: boolean): void {
-    this.astra?.setMicMuted(muted);
+    this.liveCall()?.setMicMuted(muted);
   }
 
   private idleStatus(): string {
@@ -249,6 +263,11 @@ export class LiveModelBridge {
     return !this.sharing && this.live?.server.url === server.url;
   }
 
+  /** Why the model gets nothing from this server now, or undefined if it does. */
+  withheld(server: ConnectedServer): string | undefined {
+    return this.isPaused(server) ? this.pausedText() : undefined;
+  }
+
   /** The servers or their tools changed. */
   updateTools(): void {
     this.astra?.updateTools();
@@ -272,7 +291,7 @@ export class LiveModelBridge {
   }
 
   /** What the model should know about the open source now. Records it so that the user can see it. */
-  private context({ frame, textOnly, brief, follower }: { frame?: string; textOnly?: boolean; brief?: boolean; follower?: boolean } = {}): AgentContent[] {
+  private context({ frame, textOnly, brief, follower, automatic }: { frame?: string; textOnly?: boolean; brief?: boolean; follower?: boolean; automatic?: boolean } = {}): AgentContent[] {
     if (!this.live) return this.lastEnded ? [{ type: "text", text: this.endedText() }] : [];
     if (!this.sharing) return [{ type: "text", text: this.pausedText() }];
     let content = brief ? briefContext(this.live, MAX_APPEND) : liveContext(this.live, frame);
@@ -283,7 +302,7 @@ export class LiveModelBridge {
     if (frame || (key && key !== this.received[reader])) {
       const parts = [key && `live state (${STATE_WAY_LABELS[model!.way]})`, frame && "a video frame"].filter(Boolean).join(" and ");
       const text = `The model received ${parts} from ${source.title}`;
-      if (follower) {
+      if (automatic) {
         // One line for all the turns in which nothing happened, so that it does not bury what was said.
         const { id, count } = this.followEntry = { id: this.followEntry?.id ?? crypto.randomUUID(), count: (this.followEntry?.count ?? 0) + 1 };
         this.callbacks.onEntry({ id, timestamp: Date.now(), role: "received", provider: this.provider, content,
@@ -317,12 +336,13 @@ export class LiveModelBridge {
   private shareQuietly() {
     if (!this.liveCall() || !this.hasNewState()) return;
     this.quietlySharedAt = Date.now();
-    this.liveCall()!.addContext(contextText(this.context({ textOnly: true, brief: true })));
+    // Only GPT-Live limits the length.
+    this.liveCall()!.addContext(contextText(this.context({ textOnly: true, brief: !this.geminiCall() })));
   }
 
   /** The host runs its own turns in a call when they are to follow the live state closely. */
   private followedCall(): AstraWebRTC | undefined {
-    return this.autoReact && this.callLive && this.automaticInterval < AUTOMATIC_INTERVAL_MS ? this.liveCall() : undefined;
+    return this.autoReact && this.callLive && this.automaticInterval < AUTOMATIC_INTERVAL_MS && this.astra && !this.astra.closed ? this.astra : undefined;
   }
 
   /** A line with a known id is replaced, because a transcript grows. It keeps the time it started. */
@@ -368,6 +388,7 @@ export class LiveModelBridge {
           await this.promptLive(this.liveCall()!, prompt);
         } else this.append("system", "Start a live call to send a prompt to Astra.");
       } else if (this.provider === "gemini-live-ws" && this.apiKey) {
+        if (this.geminiCall()) this.userSpeaks();
         await this.promptLive(this.getGeminiLive(), prompt);
       } else {
         this.userQueue.push(prompt);
@@ -386,12 +407,12 @@ export class LiveModelBridge {
   /** Only when the user turned this on. By default an observation waits for the next turn. */
   private scheduleAutomaticTurn(): void {
     if (!this.autoReact || !this.sharing || this.autoTimer) return;
-    const untilAllowed = () => Math.max(this.lastAutomaticAt + this.automaticInterval, this.followedCall() ? this.lastSpokeAt + SPEECH_PAUSE_MS : -Infinity) - Date.now();
+    const untilAllowed = () => Math.max(this.lastAutomaticAt + this.automaticInterval, this.followedCall() || this.geminiCall() ? this.lastSpokeAt + SPEECH_PAUSE_MS : -Infinity) - Date.now();
     const wait = Math.max(AUTOMATIC_DELAY_MS, untilAllowed());
     this.autoTimer = setTimeout(() => {
       this.autoTimer = null;
       // The user spoke, or a turn failed, since this was planned. A timer can also fire a little early.
-      if (untilAllowed() > 20) return this.scheduleAutomaticTurn();
+      if (untilAllowed() > 20 || this.geminiCall()?.busy) return this.scheduleAutomaticTurn();
       // The model may have received the change in a turn that ran meanwhile.
       if (!this.agentWork) this.startAutomaticTurn();
     }, wait);
@@ -439,8 +460,10 @@ export class LiveModelBridge {
       this.astra?.close();
       this.astra = null;
     }
-    this.geminiLive?.close();
-    this.geminiLive = null;
+    if (!keepLiveCall || !this.geminiCall()) {
+      this.geminiLive?.close();
+      this.geminiLive = null;
+    }
     if (!this.liveCall()) this.callbacks.onStatusChange(this.idleStatus());
   }
 
@@ -499,7 +522,7 @@ export class LiveModelBridge {
       for (let step = 0; step < MAX_STEPS; step += 1) {
         const frame = await this.sampleFrame(signal);
         signal.throwIfAborted();
-        const { text, toolCalls } = await this.requestTurn([...earlier, ...messages], this.context({ frame, follower: Boolean(call) }), signal);
+        const { text, toolCalls } = await this.requestTurn([...earlier, ...messages], this.context({ frame, follower: Boolean(call), automatic }), signal);
         signal.throwIfAborted();
         if (call && !toolCalls.length) return speak(text);
         if (!toolCalls.length) {
@@ -669,13 +692,15 @@ export class LiveModelBridge {
         this.logCall(`${role === "user" ? "the user" : "the voice"} said: ${JSON.stringify(text)}`, id);
         if (role === "user") {
           this.userSpeaks();
-          if (id !== this.lastUtterance || Date.now() - this.quietlySharedAt >= SPEECH_STATE_MS) this.shareQuietly();
+          // Gemini's transcript can come after its answer has begun. `speech` tells sooner.
+          if (!this.geminiCall() && (id !== this.lastUtterance || Date.now() - this.quietlySharedAt >= SPEECH_STATE_MS)) this.shareQuietly();
           this.lastUtterance = id;
         }
         if (id !== this.lastLine) this.followEntry = null;
         this.lastLine = id;
         this.callbacks.onEntry({ id, role, timestamp: Date.now(), provider: this.provider, text });
       },
+      speech: () => this.shareQuietly(),
       reply: (text: string) => this.append("model", text),
       error: (text: string) => {
         if (this.provider === "gemini-live-ws") this.callbacks.onStatusChange("Live connection error");

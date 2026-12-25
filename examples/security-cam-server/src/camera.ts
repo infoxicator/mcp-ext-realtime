@@ -42,6 +42,8 @@ export const directionSchema = z.enum(Object.keys(ptzLabels) as Array<keyof type
 
 // Input from the user's side only. A host may add an `actor`, which is ignored: the model acts through tools.
 export const cameraCommandSchema = z.discriminatedUnion("type", [
+  /** Asks for the state again. A host can attach the view after the server sent it. */
+  z.object({ type: z.literal("scene:sync") }),
   z.object({ type: z.literal("ptz:move"), direction: directionSchema }),
   z.object({ type: z.literal("camera:spotlight"), enabled: z.boolean() }),
   z.object({ type: z.literal("scene:inject_event"), event: eventSchema }),

@@ -59,7 +59,7 @@ h1 { font-size: clamp(1.12rem, 3vw, 1.55rem); font-weight: 670; letter-spacing: 
 h2 { font-size: .9rem; font-weight: 650; margin-bottom: 11px; }
 
 .camera-id, .connection, .feed-stats, .ptz-values, .actor-label, .recording {
-  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 .camera-id { margin-top: 2px; font-size: .71rem; color: var(--muted); }
@@ -121,7 +121,6 @@ canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
 }
 
 .spotlight { margin-left: auto; color: var(--amber); }
-.crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #fff; opacity: .8; filter: drop-shadow(0 0 2px #101514); }
 .anomaly {
   position: absolute;
   bottom: 10px;
@@ -181,5 +180,5 @@ canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
   .actors { grid-template-columns: 1fr; }
   .action + .action { border-left: 0; border-top: 1px solid var(--line); }
 }
-.flags { display: grid; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.flags { display: grid; gap: 4px; margin: 0; padding: 9px 12px; border-top: 1px solid var(--line); list-style: none; font-size: 13px; }
 .flags time { opacity: .65; margin-right: 6px; }

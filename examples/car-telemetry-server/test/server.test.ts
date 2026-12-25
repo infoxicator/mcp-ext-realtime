@@ -3,6 +3,7 @@ import { test, type TestContext } from "node:test";
 import { openHost, sameState, serve, textOf, until } from "@mcp-realtime/demo-state/testing";
 import { EventsClientExtension } from "@modelcontextprotocol/client/ext/events";
 import { createCarServer } from "../server.js";
+import { ScriptedMechanic } from "../src/scripted-mechanic.js";
 import { TEST_EVENT, WARNING_EVENT, type CarMessage, type DriverCommand, type SimulatedFault } from "../src/protocol.js";
 
 async function start(t: TestContext, fault: SimulatedFault) {
@@ -109,4 +110,33 @@ test("the car lets go of the pedals when the driver's view is gone, and bad comm
   await until(() => (last(cockpit.app, "car:tick")?.cockpit?.throttle ?? 0) > 0.9, "the pedal");
   await until(() => (last(cockpit.app, "car:tick")?.cockpit?.throttle ?? 1) < 0.1, "the release");
   assert.match(textOf(await agent.call("car_get_readings", { seconds: 30 })), /The last 30 seconds:\nsecond \| km\/h/);
+});
+
+test("the engine is off, and the car keeps its secret, until the driver starts it", async (t) => {
+  const { host } = await start(t, "cooling_fan");
+  const agent = await host("ada");
+  const live = await agent.follow(await agent.call("car_open"));
+  await until(() => /The engine is off/.test(live.observations.latest), "the parked car");
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  assert.match(live.observations.latest, /Now: 0 km\/h, 0 rpm/);
+  assert.match(live.observations.latest, /Engine light: off/);
+  live.send({ type: "car:pedals", throttle: 0.05, brake: 0 });
+  await until(() => /Now: \d+ km\/h, [6-9]\d\d rpm/.test(live.observations.latest), "the idling engine");
+  assert.doesNotMatch(live.observations.latest, /The engine is off/);
+});
+
+test("the scripted mechanic tells gear changes from a misfire and from a slipping clutch", () => {
+  // Each line is half a second.
+  const found = (lines: Array<[drop: number, ratio: number, load: number]>) => {
+    const mechanic = new ScriptedMechanic();
+    mechanic.read(lines.map(([drop, ratio, load], index) => `${(index / 2).toFixed(1)} | 60 | 2000-3000 | ${drop} | ${ratio} | 90 | ${load} | 0 | 90 | 14.1`).join("\n"));
+    const action = mechanic.decide();
+    return action?.tool === "car_give_diagnosis" ? action.arguments.cause : undefined;
+  };
+  const light = Array.from({ length: 4 }, () => [0, 47.7, 40] as [number, number, number]);
+  const pull = (drop: number, ratio: number) => Array.from({ length: 6 }, () => [drop, ratio, 100] as [number, number, number]);
+  const shifts = Array.from({ length: 5 }, () => [[0, 70.7, 100], [900, 55, 100], [300, 47.7, 100], [0, 47.7, 100]] as Array<[number, number, number]>).flat();
+  assert.equal(found([...light, ...shifts]), undefined);
+  assert.equal(found([...light, ...pull(220, 47)]), "ignition_misfire");
+  assert.equal(found([...light, ...pull(0, 56)]), "slipping_clutch");
 });

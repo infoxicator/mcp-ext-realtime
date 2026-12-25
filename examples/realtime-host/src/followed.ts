@@ -34,6 +34,8 @@ export interface FollowedSourcesOptions {
   servers: () => ConnectedServer[];
   consent: (request: ConsentRequest, signal: AbortSignal) => Promise<boolean>;
   onChange: (followed: Followed[]) => void;
+  /** Why the model may not have anything from a server now, such as when the user paused it. */
+  withheld?: (server: ConnectedServer) => string | undefined;
   /** For runtimes without WebRTC or WebSocket globals. */
   connect?: Pick<ConnectSourceOptions, "WebSocket" | "createPeer">;
 }
@@ -179,10 +181,22 @@ export class FollowedSources {
   /** What the model can call. There is nothing to offer without a source. */
   tools(): HostTool[] {
     if (!this.sources().size) return [];
-    return historyTools<string>({
+    const tools = historyTools<string>({
       keepMs: KEEP_MS, history: (name) => this.entries.get(name)?.history,
       sources: () => [...this.sources()].map(([name, { server, source }]) => [name, { server: server.name, source }]),
       follow: (name, signal) => this.follow(name, { signal }), stop: (name) => this.stop(name),
+    });
+    const refusal = (name: unknown) => {
+      const found = this.sources().get(String(name));
+      return found && this.options.withheld?.(found.server);
+    };
+    return tools.map((tool) => tool.name !== "look_back" && tool.name !== "follow_source" ? tool : {
+      ...tool,
+      call: async (args, signal) => {
+        const refused = () => { const why = refusal(args.source); return why === undefined ? undefined : { text: why, images: [], isError: true }; };
+        // The user can pause while it runs.
+        return refused() ?? await tool.call(args, signal).then((result) => refused() ?? result);
+      },
     });
   }
 }

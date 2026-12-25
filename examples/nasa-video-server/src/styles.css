@@ -8,7 +8,7 @@
   --muted: #9babbe;
   --blue: #82c1ff;
   --teal: #5ce8c9;
-  --mono: ui-monospace, "SF Mono", Consolas, monospace;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }

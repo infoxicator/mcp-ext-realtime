@@ -313,6 +313,125 @@ test("Gemini Live gets audio as 16-bit little-endian PCM", () => {
   assert.deepEqual([...new Int16Array(bytes.buffer)], [0, 32767, -32767, 32767]);
 });
 
+/** Stands in for Google's end of a Gemini Live session, and for the browser's sound. */
+function mockGemini(t: TestContext) {
+  const sockets: Socket[] = [];
+  const sounds: Array<{ stopped: boolean }> = [];
+  let hear: ((samples: Float32Array) => void) | undefined;
+  class Socket {
+    static OPEN = 1;
+    readyState = 1;
+    bufferedAmount = 0;
+    sent: Array<Record<string, any>> = [];
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    onclose?: (event: { code: number; reason: string }) => void;
+    constructor() { sockets.push(this); queueMicrotask(() => this.onopen?.()); }
+    send(data: string) {
+      this.sent.push(JSON.parse(data));
+      if (this.sent.at(-1)!.setup) queueMicrotask(() => this.receive({ setupComplete: {} }));
+    }
+    receive(message: object) { this.onmessage?.({ data: JSON.stringify(message) }); }
+    close() { this.readyState = 3; }
+    content(kind: string) { return this.sent.filter((message) => message[kind]).map((message) => message[kind]); }
+  }
+  class Context {
+    currentTime = 0;
+    destination = {};
+    async resume() {}
+    async close() {}
+    createBuffer(_channels: number, length: number, rate: number) { return { duration: length / rate, getChannelData: () => new Float32Array(length) }; }
+    createBufferSource() {
+      const sound = { stopped: false, connect() {}, start() {}, stop() { sound.stopped = true; } };
+      sounds.push(sound);
+      return sound;
+    }
+    createScriptProcessor() {
+      const processor = { connect() {}, onaudioprocess: undefined as ((event: object) => void) | undefined };
+      hear = (samples) => processor.onaudioprocess?.({ inputBuffer: { getChannelData: () => samples } });
+      return processor;
+    }
+    createMediaStreamSource() { return { connect() {} }; }
+  }
+  const previous = Object.fromEntries(["WebSocket", "AudioContext", "MediaStream", "HTMLMediaElement"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  Object.assign(globalThis, { WebSocket: Socket, AudioContext: Context, MediaStream: class {}, HTMLMediaElement: { HAVE_CURRENT_DATA: 2 } });
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value) Object.defineProperty(globalThis, key, value);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  });
+  return { sockets, sounds, say: (level: number) => hear?.(new Float32Array(256).fill(level)) };
+}
+
+test("a call with Gemini Live hears the user, speaks, stops when interrupted and hangs up", async (t) => {
+  const mic = new Track("audio");
+  mockBrowser(t, async () => stream(mic));
+  const { sockets, sounds, say } = mockGemini(t);
+  const source = mockSource("tank", new Track("video"), false);
+  const states: LiveCallState[] = [];
+  let entries: ModelFeedEntry[] = [];
+  const bridge = new LiveModelBridge({
+    onEntry: (entry) => { entries = mergeModelFeed(entries, entry); }, onStatusChange() {}, onCallStateChange: (state) => states.push(state),
+    getServers: () => [server], callTool: async () => assert.fail("Unexpected tool"), onToolResult: async () => undefined,
+  });
+  t.after(() => bridge.clearChat());
+  const gemini = { ...settings, provider: "gemini-live-ws" } as const;
+  bridge.configure({ ...gemini, apiKey: "", serverKeyReady: true });
+  bridge.startLiveCall();
+  assert.equal(sockets.length, 0, "The server's key does not work from the browser");
+
+  states.length = 0;
+  entries = [];
+
+  bridge.configure(gemini);
+  bridge.attach(source.live);
+  source.observe("Load 10%.");
+  assert.equal(sockets.length, 1, "The text chat");
+  bridge.startLiveCall();
+  await setImmediate();
+  assert.equal(sockets[0].readyState, 3);
+  const [, call] = sockets;
+  assert.deepEqual(states, ["connecting", "live"]);
+  const [setup] = call.content("setup");
+  assert.deepEqual(setup.inputAudioTranscription, {});
+  assert.match(setup.systemInstruction.parts[0].text, /All sound you receive is the user's microphone/);
+  const told = () => call.content("clientContent").map(({ turns, turnComplete }) => { assert.equal(turnComplete, false); return turns[0].parts[0].text; });
+  assert.match(told()[0], /Load 10%/);
+
+  // The newest state goes ahead of the user's first word. Silence brings none.
+  source.observe("Load 20%.");
+  say(0);
+  assert.equal(told().length, 1);
+  say(0.3);
+  assert.match(told()[1], /Load 20%/);
+  assert.ok(call.sent.at(-1)!.realtimeInput.audio.data);
+
+  const speak = { modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: pcm16(new Float32Array(2_400)) } }] } };
+  call.receive({ serverContent: { inputTranscription: { text: "How is " } } });
+  call.receive({ serverContent: { ...speak, outputTranscription: { text: "It is " } } });
+  call.receive({ serverContent: { inputTranscription: { text: "the tank?" } } });
+  call.receive({ serverContent: { outputTranscription: { text: "fine." } } });
+  assert.deepEqual(entries.filter(({ role }) => role === "user" || role === "model").map(({ text }) => text), ["How is the tank?", "It is fine."]);
+
+  // Adding to the conversation would cut off the answer, so it waits. A pause replaces what was waiting.
+  bridge.setSharing(false);
+  assert.equal(told().length, 2);
+  call.receive({ serverContent: { interrupted: true } });
+  assert.deepEqual(sounds, sounds.map((sound) => ({ ...sound, stopped: true })));
+  assert.equal(sounds.length, 1);
+  assert.match(told()[2], /The user paused/);
+
+  bridge.setMicMuted(true);
+  assert.equal(mic.enabled, false);
+  bridge.clearChat(true);
+  assert.equal(call.readyState, 1, "A new chat keeps the call");
+  bridge.endLiveCall();
+  assert.equal(mic.readyState, "ended");
+  assert.equal(call.readyState, 3);
+  assert.deepEqual(states, ["connecting", "live", "ended"]);
+});
+
 test("canceling during microphone permission releases tracks when permission resolves", async (t) => {
   const mic = new Track("audio");
   let allowMicrophone!: (media: MediaStream) => void;

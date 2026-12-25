@@ -143,7 +143,7 @@ const JobTerminal = memo(function JobTerminal({ lines, state, connected, send }:
     <section className="panel terminal" aria-labelledby="terminal-heading">
       <div className="panel-heading">
         <h2 id="terminal-heading"><TerminalIcon size={17} aria-hidden="true" />Process terminal</h2>
-        <span className={`pill process-${state?.state ?? "idle"}`}>{state?.state ?? "Idle"}</span>
+        <span className={`pill process-${state?.state ?? "idle"}`}>{state?.state ?? "idle"}</span>
       </div>
       {state && <p className="process-detail">{state.preset}{state.pid ? ` · PID ${state.pid}` : ""}{state.signal ? ` · ${state.signal}` : ""}{state.exitCode != null ? ` · Exit ${state.exitCode}` : ""}</p>}
       <div className="terminal-output" tabIndex={0} aria-label="Process output" ref={output} onScroll={(event) => {
@@ -328,7 +328,7 @@ function LiveOps() {
       </>}
 
       <footer className="sandbox">
-        <button type="button" disabled={testingCsp} onClick={() => void testCsp()}><ShieldCheck size={17} aria-hidden="true" />Test CSP (<code>connect-src 'none'</code>) Exfil</button>
+        <button type="button" disabled={testingCsp} onClick={() => void testCsp()}><ShieldCheck size={17} aria-hidden="true" />Test the sandbox</button>
         <span role="status">{testingCsp ? "Testing sandbox…" : lastCspTest?.detail}</span>
       </footer>
     </main>

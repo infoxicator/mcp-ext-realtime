@@ -13,6 +13,7 @@ import {
   Check,
   ChevronDown,
   Lock,
+  Maximize2,
   Mic,
   MicOff,
   PanelLeftClose,
@@ -24,6 +25,7 @@ import {
   Sparkles,
   SquarePen,
   Video,
+  Volume2,
   X,
 } from "lucide-react";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -40,6 +42,7 @@ import {
 } from "./mcp-client";
 import {
   AUTOMATIC_INTERVAL_MS,
+  isCallProvider,
   LiveModelBridge,
   modelModes,
   type LiveCallState,
@@ -143,7 +146,6 @@ export function App() {
   }, [modelSettings]);
   const apiKey = resolveApiKey(keyProvider);
   const model = modelSettings[provider]?.model ?? "";
-  const astraSettings = modelSettings["openai-astra-webrtc"];
   const astraKeyInput = resolveApiKey("openai-astra-webrtc");
   const astraKey = astraKeyInput.trim();
   const [enableMic, setEnableMic] = useState(true);
@@ -170,6 +172,8 @@ export function App() {
   const [modelStatus, setModelStatus] = useState("Ready");
   const [modelFeed, setModelFeed] = useState<ModelFeedEntry[]>([]);
   const [promptInput, setPromptInput] = useState("");
+  /** An App asked the model for something, which may take more than one turn. */
+  const [appAsked, setAppAsked] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const appBridgeRef = useRef<AppBridge | null>(null);
@@ -213,7 +217,8 @@ export function App() {
 
   const followedRef = useRef<FollowedSources | null>(null);
   if (!followedRef.current) {
-    followedRef.current = new FollowedSources({ servers: () => serversRef.current, consent: askConsent, onChange: setFollowed });
+    followedRef.current = new FollowedSources({ servers: () => serversRef.current, consent: askConsent, onChange: setFollowed,
+      withheld: (server) => modelBridgeRef.current?.withheld(server) });
   }
 
   const modelBridgeRef = useRef<LiveModelBridge | null>(null);
@@ -268,7 +273,7 @@ export function App() {
   useEffect(() => {
     modelBridgeRef.current?.configure({
       provider, apiKey: modelApiKey, model: provider === "mock-astra" ? "" : model,
-      autoReact, autoIntervalMs, enableMic: provider === "openai-astra-webrtc" && enableMic, serverKeyReady, scripted: envProviders.scripted,
+      autoReact, autoIntervalMs, enableMic: isCallProvider(provider) && enableMic, serverKeyReady, scripted: envProviders.scripted,
     });
   }, [provider, modelApiKey, model, autoReact, autoIntervalMs, enableMic, serverKeyReady, envProviders.scripted]);
 
@@ -450,6 +455,7 @@ export function App() {
         if (!prompt) return { isError: true };
         // The App gets its answer now. The chat shows the message and what the model does with it.
         void modelBridgeRef.current?.sendUserPrompt(prompt);
+        setAppAsked(true);
         return {};
       };
 
@@ -501,6 +507,7 @@ export function App() {
   }, [appReady, relaySession, sandboxOrigin]);
 
   const mountApp = useCallback((app: ActiveApp) => {
+    setAppAsked(false);
     setActiveApp(app);
     setStageCollapsed(false);
     setCspProof(initialCspProof);
@@ -560,14 +567,14 @@ export function App() {
   }, [showNotice]);
 
   const handleCallTool = useCallback(
-    async (server: ConnectedServer, toolName: string) => {
+    async (server: ConnectedServer, toolName: string, args: Record<string, unknown> = {}) => {
       const tool = server.tools.find((t) => t.name === toolName);
       if (!tool) return;
       setToolResult({ name: toolName, status: "running" });
       try {
-        const value = await invokeServerTool(server, toolName, {}, "user", appendWireLog);
+        const value = await invokeServerTool(server, toolName, args, "user", appendWireLog);
         setToolResult({ name: toolName, status: "done", value });
-        await handleToolResult(server, tool, {}, value);
+        await handleToolResult(server, tool, args, value);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
         setToolResult({ name: toolName, status: "error", message: error instanceof Error ? error.message : String(error) });
@@ -628,20 +635,11 @@ export function App() {
       bridge.endLiveCall();
       return;
     }
-    setProvider("openai-astra-webrtc");
-    if (!astraKey && !envProviders.openaiConfigured) {
+    // Gemini takes calls only straight from the browser, so the server's key does not help there.
+    if (!modelApiKey.trim() && (provider === "gemini-live-ws" || !serverKeyReady)) {
       setOpenPopover("call-key");
       return;
     }
-    bridge.configure({
-      provider: "openai-astra-webrtc",
-      apiKey: astraKey,
-      model: astraSettings?.model ?? "",
-      autoReact,
-      autoIntervalMs,
-      enableMic,
-      serverKeyReady: envProviders.openaiConfigured,
-    });
     bridge.startLiveCall();
   };
 
@@ -685,7 +683,7 @@ export function App() {
   const stateFrom = modelState && STATE_WAY_LABELS[modelState.way];
   const receiving = [activeVideoStream && "video", activeAudioStream && "audio", observed && `live state (${stateFrom})`,
     activeSession && appDataFrom === activeSession && "app data"].filter((part) => typeof part === "string");
-  const sharedWithModel = modelShare(provider, { state: Boolean(observed), video: Boolean(activeVideoStream), audio: Boolean(activeAudioStream), callLive: callState === "live" });
+  const sharedWithModel = modelShare(provider, { state: Boolean(observed), video: Boolean(activeVideoStream), audio: Boolean(activeAudioStream), callLive: callState === "live", micInUse: callLocked && enableMic });
   const title = (live.status === "idle" ? activeApp?.title : live.source.title) ?? "MCP App";
   const selectedKey = keyProvider === "openai-astra-webrtc" ? astraKeyInput : apiKey;
   const settingsServerKeyReady = keyProvider === "openai-astra-webrtc" ? envProviders.openaiConfigured : serverKeyReady;
@@ -695,12 +693,15 @@ export function App() {
   const callLabel = callState === "live" ? `End Call · ${callTime}`
     : callState === "connecting" ? "Cancel Call"
     : callState === "ending" ? "Ending Call…" : "Start Call";
-  const showModelStatus = modelStatus !== "Ready" && modelStatus !== "Live call · Speak to Astra";
+  /** What the person has to do before a model can go on with what an App asked for. */
+  const nextStep = live.status !== "open" ? null : provider === "mock-astra" && !envProviders.scripted ? "model" : modelState && !autoReact && sharing ? "follow" : null;
+  const showModelStatus = modelStatus !== "Ready" && !modelStatus.startsWith("Live call · Speak to");
 
   const handleNewChat = useCallback(() => {
     modelBridgeRef.current?.clearChat(true);
     setModelFeed([]);
     setPromptInput("");
+    setAppAsked(false);
   }, []);
 
   const selectView = (nextView: View) => {
@@ -708,7 +709,8 @@ export function App() {
     setView(nextView);
   };
 
-  const showAstraCallControl = provider === "openai-astra-webrtc" || callLocked;
+  const showCallControl = isCallProvider(provider) || callLocked;
+  const callName = provider === "gemini-live-ws" ? "Gemini" : "Astra";
   const composerPlaceholder = provider === "openai-astra-webrtc"
     ? "Ask Astra or type a message…"
     : `Message ${modelLabels[provider].short}…`;
@@ -764,7 +766,7 @@ export function App() {
                   model={model}
                   serverKeyReady={settingsServerKeyReady}
                   callLocked={callLocked}
-                  missingCallKey={openPopover === "call-key" && provider === "openai-astra-webrtc" && !astraKey}
+                  missingCallKey={openPopover === "call-key" && !modelApiKey.trim()}
                   enableMic={enableMic}
                   autoReact={autoReact}
                   autoIntervalMs={autoIntervalMs}
@@ -832,7 +834,7 @@ export function App() {
               ) : activeVideoStream ? (
                 <video ref={bindPreview} autoPlay muted playsInline className="stage-video" aria-label={title} />
               ) : (
-                <LiveState content={observed} />
+                <LiveState source={live.status === "open" ? live.source : undefined} content={observed} />
               )}
             </div>
             {compareVisible && live.status === "open" && (
@@ -853,7 +855,7 @@ export function App() {
               </div>
             )}
 
-            {activeVideoStream && (
+            {activeVideoStream && !stageVisible && (
               <div className="live-pip-row">
                 <div className="live-pip-square">
                   <video ref={bindPreview} autoPlay muted playsInline className="live-pip-video" aria-label={title} />
@@ -862,9 +864,9 @@ export function App() {
                       <span className="status-dot online" aria-hidden="true" /> Live
                     </span>
                   )}
-                  <button type="button" className="button live-pip-close" onClick={handleDisconnect}
-                    aria-label="Detach live video feed" title="Detach feed">
-                    <X size={14} aria-hidden="true" />
+                  <button type="button" className="button live-pip-close" onClick={() => setStageCollapsed(false)}
+                    aria-label="Show the stage" title="Show the stage">
+                    <Maximize2 size={13} aria-hidden="true" />
                   </button>
                   <span className="live-pip-title" title={title}>{title}</span>
                 </div>
@@ -873,11 +875,22 @@ export function App() {
 
             <ModelFeed entries={modelFeed} visible={view === "chat"} emptyTitle={callState === "live" ? "You’re on a call" : "Start a conversation"}
               emptyMessage={callState === "live"
-                ? (enableMic ? "Speak to Astra or type a message." : "Type a message to Astra.")
-                : "Attach a feed, choose a model, or type a message."}
+                ? (enableMic ? `Speak to ${callName} or type a message.` : `Type a message to ${callName}.`)
+                : feedAttached ? "Ask about what is live, or what you see on the stage." : "Open a live feed, choose a model, or type a message."}
             />
 
             <div className="composer-dock">
+              {appAsked && nextStep && (
+                <div className="next-step" role="status">
+                  <p>{nextStep === "model" ? "The App asked a model for help, and Mock is not one." : "The model answered once. To keep up with what happens, it has to run when the live state changes."}</p>
+                  <button type="button" className="button secondary" onClick={() => {
+                    if (nextStep === "model") return setOpenPopover("model");
+                    setAutoIntervalMs(0);
+                    setAutoReact(true);
+                  }}>{nextStep === "model" ? "Choose a model" : "Let it follow"}</button>
+                  <button type="button" className="button icon-button quiet" aria-label="Dismiss" onClick={() => setAppAsked(false)}><X size={14} aria-hidden="true" /></button>
+                </div>
+              )}
               {showModelStatus && <p className="model-status" role="status">{modelStatus}</p>}
               <form className="composer" onSubmit={handlePromptSubmit}>
                 <div className="composer-input">
@@ -902,7 +915,7 @@ export function App() {
                       >
                         <Sparkles size={14} aria-hidden="true" />
                         <span className="model-trigger-label">{activeModelLabel(provider, model)}</span>
-                        <span className={`status-dot ${providerHasKey(provider) ? "online" : ""}`} aria-hidden="true" />
+                        {provider !== "mock-astra" && <span className={`status-dot ${providerHasKey(provider) ? "online" : ""}`} aria-hidden="true" />}
                         <ChevronDown size={13} aria-hidden="true" />
                       </button>
                       {modelPickerOpen && (
@@ -976,7 +989,7 @@ export function App() {
                       )}
                     </div>
 
-                    {showAstraCallControl && (
+                    {showCallControl && (
                       <div className="call-controls">
                         <button type="button" className={`button call-button ${callLocked ? "end" : "start"}`}
                           disabled={callState === "ending"} onClick={handleToggleLiveCall}>
@@ -1005,44 +1018,46 @@ export function App() {
                     </button>
                     {feedsOpen && (
                       <Popover id="feed-picker" label="Available feeds" className="feeds-popover" onDismiss={closePopover}>
-                        <h2>Available feeds</h2>
+                        <h2>Live feeds</h2>
                         {feeds.length === 0 && (
                           <p className="inspector-note">{isRefreshing ? "Discovering feeds…" : "No online feeds found."}</p>
                         )}
                         {feeds.map(({ server, source }) => {
                           const following = followed.find((one) => one.server.url === server.url && one.source.id === source.id);
                           const attached = live.status === "open" && live.source.id === source.id && live.server.url === server.url;
+                          const offered = offeredWays(source);
                           return (
-                            <div key={`${server.url}:${source.id}`} className="feed-row">
-                            <button type="button" className="feed-option"
-                              disabled={(attached && Boolean(activeSession)) || live.status === "connecting"} onClick={() => handleAttachFeed(server, source)}>
-                              {source.profiles.includes("webrtc") ? <Video size={15} /> : <Activity size={15} />}
-                              <span>
-                                <strong>{source.title}</strong>
-                                <small>{!attached ? server.name : activeSession ? "Attached" : "State only"}</small>
-                              </span>
-                              {attached && <Check size={15} className="feed-check" />}
-                            </button>
-                            {offeredWays(source).includes("resource") && !attached && (
-                              <button type="button" className="button quiet" disabled={live.status === "connecting"}
-                                title="Follow its state for the model, without a live connection" onClick={() => handleAttachFeed(server, source, { stateOnly: true })}>
-                                State only
+                            <div key={`${server.url}:${source.id}`} className={`feed-row ${attached ? "attached" : ""}`}>
+                              <button type="button" className="feed-option" title={source.description}
+                                disabled={(attached && Boolean(activeSession)) || live.status === "connecting"} onClick={() => handleAttachFeed(server, source)}>
+                                {source.media?.some(({ kind }) => kind === "video") ? <Video size={15} /> : source.media?.length ? <Volume2 size={15} /> : <Activity size={15} />}
+                                <span>
+                                  <strong>{source.title}</strong>
+                                  <small>{!attached ? server.name : activeSession ? "Open now" : "Following its state only"}</small>
+                                </span>
                               </button>
-                            )}
-                            <button type="button" className="button quiet" aria-pressed={Boolean(following)}
-                              title={following ? "Stop, and delete what was kept" : "Follow it in the background, next to others, so that the model can look back at it"}
-                              onClick={() => {
-                                const name = following?.name ?? followedRef.current?.nameOf(server, source);
-                                if (name) void (following ? followedRef.current!.stop(name) : followedRef.current!.follow(name, { confirm: false })).catch(showNotice);
-                              }}>
-                              {following ? "Stop following" : "Follow"}
-                            </button>
-                            {offeredWays(source).length === 2 && !attached && (
-                              <button type="button" className="button quiet" disabled={live.status === "connecting"}
-                                title="Open it, and see two ways to give a model its live state next to each other" onClick={() => handleAttachFeed(server, source, { compare: true })}>
-                                Compare
-                              </button>
-                            )}
+                              <div className="feed-actions">
+                                {offered.includes("resource") && !attached && (
+                                  <button type="button" className="button quiet" disabled={live.status === "connecting"}
+                                    title="Follow its state for the model, without a live connection" onClick={() => handleAttachFeed(server, source, { stateOnly: true })}>
+                                    State only
+                                  </button>
+                                )}
+                                {offered.length === 2 && !attached && (
+                                  <button type="button" className="button quiet" disabled={live.status === "connecting"}
+                                    title="Open it, and see two ways to give a model its live state next to each other" onClick={() => handleAttachFeed(server, source, { compare: true })}>
+                                    Compare
+                                  </button>
+                                )}
+                                <button type="button" className="button quiet" aria-pressed={Boolean(following)}
+                                  title={following ? "Stop, and delete what was kept" : "Follow it in the background, next to others, so that the model can look back at it"}
+                                  onClick={() => {
+                                    const name = following?.name ?? followedRef.current?.nameOf(server, source);
+                                    if (name) void (following ? followedRef.current!.stop(name) : followedRef.current!.follow(name, { confirm: false })).catch(showNotice);
+                                  }}>
+                                  {following ? "Stop following" : "Follow"}
+                                </button>
+                              </div>
                             </div>
                           );
                         })}
@@ -1085,32 +1100,35 @@ export function App() {
             setStageCollapsed(false);
             selectView("chat");
           }}
-          onCallTool={(server, name) => void handleCallTool(server, name)}
+          onCallTool={(server, name, args) => void handleCallTool(server, name, args)}
         />
       </main>
     </div>
   );
 }
 
-/** What a source shows without an App or video: the state it describes for the model. */
-function LiveState({ content }: { content: ObservationContent[] | null }) {
-  if (!content) return <div className="stage-placeholder">Connected. The server has not described its state.</div>;
+/** What a source shows without an App or video: what it is, and the state it describes for the model. */
+function LiveState({ source, content }: { source?: RealtimeSource; content: ObservationContent[] | null }) {
   return (
     <div className="stage-state" aria-label="Live state">
-      {content.map((block, index) => block.type === "text"
+      {source && <h2>{source.title}</h2>}
+      {source?.description && <p className="muted">{source.description}</p>}
+      {content ? content.map((block, index) => block.type === "text"
         ? <pre key={index}>{block.text}</pre>
-        : <img key={index} src={`data:${block.mimeType};base64,${block.data}`} alt="Live state from the server" />)}
+        : <img key={index} src={`data:${block.mimeType};base64,${block.data}`} alt="Live state from the server" />)
+        : <p className="muted">Connected. The server has not described its state.</p>}
     </div>
   );
 }
 
-function modelShare(provider: ModelProviderKind, { state, video, audio, callLive }: { state: boolean; video: boolean; audio: boolean; callLive: boolean }): string {
+function modelShare(provider: ModelProviderKind, { state, video, audio, callLive, micInUse }: { state: boolean; video: boolean; audio: boolean; callLive: boolean; micInUse: boolean }): string {
   if (provider === "openai-astra-webrtc" && !callLive) return "nothing until you call";
   const live = provider === "openai-astra-webrtc" || provider === "gemini-live-ws";
   const parts = [
     state && "live state",
     video && provider !== "mock-astra" && (provider === "openai-astra-webrtc" ? "video" : live ? "1 fps video" : "video frames"),
-    audio && provider === "gemini-live-ws" && "audio",
+    // It takes one sound, and in a call that is the user's voice.
+    audio && provider === "gemini-live-ws" && !micInUse && "audio",
   ].filter(Boolean);
   if (!parts.length) return "nothing yet";
   return `${parts.join(", ")}${live ? "" : " when it runs"}`;

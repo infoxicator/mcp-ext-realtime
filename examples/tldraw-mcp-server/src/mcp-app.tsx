@@ -183,7 +183,7 @@ function LiveCanvas() {
             setTestingCsp(false);
           }
         }}>
-          {testingCsp ? "Testing CSP…" : "Test CSP"}
+          {testingCsp ? "Testing…" : "Test the sandbox"}
         </button>
         {lastCspTest && <span className={lastCspTest.blocked ? "proof passed" : "proof failed"} role="status" title={lastCspTest.detail}>
           {lastCspTest.blocked ? "CSP verified" : "CSP test failed"}

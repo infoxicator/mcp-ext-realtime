@@ -5,7 +5,7 @@ export const SOURCE_ID = "disco-synth-studio";
 export const RESOURCE_URI = "ui://disco-synth/mcp-app.html";
 /** The live state of the groove, as text. */
 export const STATE_URI = "disco://studio/state";
-export const STUDIO_TITLE = "Live 3D Disco Synth & Voice Jam Studio";
+export const STUDIO_TITLE = "Disco Synth & Voice Jam";
 
 export const drumPatterns = ["disco", "house", "funk", "halftime", "minimal"] as const;
 export const bassPatterns = ["octave-disco", "funk-syncopated", "acid-16th", "walking"] as const;

@@ -416,7 +416,7 @@ function WhiteboardApp() {
 
       <footer className="security">
         <button type="button" disabled={testingCsp} onClick={() => void testCsp()}>
-          <ShieldCheck size={16} /> <span>Test CSP (<code>connect-src 'none'</code>) Exfil</span>
+          <ShieldCheck size={16} /> <span>Test the sandbox</span>
         </button>
         <span role="status">
           {testingCsp ? "Testing direct access…" : lastCspTest?.blocked ? "Direct fetch and WebSocket blocked"

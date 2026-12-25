@@ -18,7 +18,7 @@ interface Strip {
 const strips: Strip[] = [
   { key: "rpm", title: "Engine speed", unit: "rpm", min: 0, max: 6_500 },
   { key: "load", title: "Engine load", unit: "%", min: 0, max: 100 },
-  { key: "trim", title: "Short fuel trim", unit: "%", min: -15, max: 30, normal: [-10, 10] },
+  { key: "trim", title: "Fuel trim, short term", unit: "%", min: -15, max: 30, normal: [-10, 10] },
   { key: "coolant", title: "Coolant", unit: "°C", min: 70, max: 125, normal: [80, 105] },
 ];
 

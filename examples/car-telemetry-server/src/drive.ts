@@ -95,6 +95,7 @@ export class Drive {
         const now = performance.now();
         // Small steps keep the physics right after a late timer.
         for (let left = Math.min(0.5, (now - last) / 1_000); left > 0; left -= 0.02) this.car?.step(Math.min(left, 0.02));
+        if (this.car?.running && this.abandoned) this.car.running = false;
         last = now;
       }, 20).unref();
     }
@@ -334,6 +335,7 @@ export class Drive {
       `${name}. Second ${this.second.toFixed(1)} of this drive, ${this.rate.toFixed(0)} readings a second.`,
       `Now: ${number(now?.speed)} km/h, ${number(now?.rpm)} rpm, throttle ${number(now?.throttle)}%, load ${number(now?.load)}%, `
         + `fuel trim ${number(now?.trim)}% short and ${number(now?.longTrim)}% long, coolant ${number(now?.coolant)} C, ${number(now?.volts, 1)} V.`,
+      ...(this.car && !this.car.running ? ["The engine is off. The driver has not started it yet."] : []),
       `Engine light: ${this.codes.length ? `ON, stored ${this.codes.join(", ")}` : "off"}.`,
     ];
     if (!instruction) lines.push("The driver has no instruction from you.");

@@ -1,5 +1,5 @@
 {
- "at": "2026-12-23T19:56:14.125Z",
+ "at": "2026-12-25T14:16:57.051Z",
  "roundTripMs": 80,
  "runs": 2,
  "results": [
@@ -11,7 +11,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 22,
-   "age": 0.1590642090000003
+   "age": 0.1256742919999998
   },
   {
    "way": "tool",
@@ -20,9 +20,9 @@
    "run": 0,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 43.8,
-   "correctedAfter": 3.412800541000004,
-   "age": 0.12996141700000052
+   "seconds": 56.8,
+   "correctedAfter": 4.5057860419999995,
+   "age": 0.14441479199999918
   },
   {
    "way": "tool",
@@ -32,8 +32,8 @@
    "right": true,
    "cause": "slipping_clutch",
    "seconds": 43.8,
-   "correctedAfter": 4.081976708000002,
-   "age": 0.12680654199999708
+   "correctedAfter": 4.127940333000006,
+   "age": 0.1162692089999986
   },
   {
    "way": "tool",
@@ -42,9 +42,9 @@
    "run": 0,
    "right": true,
    "cause": "cooling_fan",
-   "seconds": 75.3,
-   "correctedAfter": 4.1557345419999985,
-   "age": 0.11753170800000001
+   "seconds": 91.6,
+   "correctedAfter": 4.1398841249999965,
+   "age": 0.15803091700000138
   },
   {
    "way": "tool",
@@ -53,9 +53,9 @@
    "run": 0,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 53.5,
-   "correctedAfter": 3.5705911659999985,
-   "age": 0.12788562499999045
+   "seconds": 54.6,
+   "correctedAfter": 3.4215404170000037,
+   "age": 0.12156650000000013
   },
   {
    "way": "events",
@@ -65,7 +65,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 21.7,
-   "age": 0.1311314579999987
+   "age": 0.1530326250000016
   },
   {
    "way": "events",
@@ -74,9 +74,9 @@
    "run": 0,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 105.4,
-   "correctedAfter": 5.566220125,
-   "age": 0.15107774999999712
+   "seconds": 58.8,
+   "correctedAfter": 7.612015666,
+   "age": 0.15626345799999797
   },
   {
    "way": "events",
@@ -85,9 +85,9 @@
    "run": 0,
    "right": true,
    "cause": "slipping_clutch",
-   "seconds": 56.1,
-   "correctedAfter": 6.36513725,
-   "age": 0.3406302499999967
+   "seconds": 60.1,
+   "correctedAfter": 8.344559584000002,
+   "age": 0.26006245800000016
   },
   {
    "way": "events",
@@ -96,9 +96,9 @@
    "run": 0,
    "right": true,
    "cause": "cooling_fan",
-   "seconds": 99.7,
-   "correctedAfter": 6.3376531670000045,
-   "age": 0.17069750000000106
+   "seconds": 102.8,
+   "correctedAfter": 8.336557500000003,
+   "age": 0.15225637500002165
   },
   {
    "way": "events",
@@ -107,9 +107,9 @@
    "run": 0,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 103.9,
-   "correctedAfter": 5.850606833000005,
-   "age": 0.1299361249999862
+   "seconds": 57.3,
+   "correctedAfter": 7.8129475840000016,
+   "age": 0.11156774999999186
   },
   {
    "way": "stream",
@@ -119,7 +119,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 21.5,
-   "age": 0.3251781670000007
+   "age": 0.32301016599999954
   },
   {
    "way": "stream",
@@ -128,9 +128,9 @@
    "run": 0,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 44.6,
-   "correctedAfter": 3.5406333749999974,
-   "age": 0.33855149999999945
+   "seconds": 44.7,
+   "correctedAfter": 3.4790732500000012,
+   "age": 0.31931916599999965
   },
   {
    "way": "stream",
@@ -140,8 +140,8 @@
    "right": true,
    "cause": "slipping_clutch",
    "seconds": 44.6,
-   "correctedAfter": 4.238909625,
-   "age": 0.31415441600000094
+   "correctedAfter": 4.292085083000005,
+   "age": 0.3086094999999993
   },
   {
    "way": "stream",
@@ -150,9 +150,9 @@
    "run": 0,
    "right": true,
    "cause": "cooling_fan",
-   "seconds": 75.7,
-   "correctedAfter": 4.305710832999997,
-   "age": 0.3348192500000007
+   "seconds": 90.8,
+   "correctedAfter": 4.296503041999997,
+   "age": 0.3144412090000088
   },
   {
    "way": "stream",
@@ -161,9 +161,9 @@
    "run": 0,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 54.6,
-   "correctedAfter": 3.7350171670000054,
-   "age": 0.3064501670000084
+   "seconds": 54.7,
+   "correctedAfter": 3.6886900000000025,
+   "age": 0.3131643330000031
   },
   {
    "way": "resource",
@@ -172,8 +172,8 @@
    "run": 0,
    "right": true,
    "cause": "vacuum_leak",
-   "seconds": 21.5,
-   "age": 0.32217533300000056
+   "seconds": 22.5,
+   "age": 0.33657062500000023
   },
   {
    "way": "resource",
@@ -182,9 +182,9 @@
    "run": 0,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 55.6,
-   "correctedAfter": 4.536885166,
-   "age": 0.43390829200000036
+   "seconds": 56.6,
+   "correctedAfter": 4.466332040999994,
+   "age": 0.4136603749999992
   },
   {
    "way": "resource",
@@ -193,9 +193,9 @@
    "run": 0,
    "right": true,
    "cause": "slipping_clutch",
-   "seconds": 44.6,
-   "correctedAfter": 4.335730000000003,
-   "age": 0.4110492090000051
+   "seconds": 44.7,
+   "correctedAfter": 4.3013608749999985,
+   "age": 0.4350496669999995
   },
   {
    "way": "resource",
@@ -204,9 +204,9 @@
    "run": 0,
    "right": true,
    "cause": "cooling_fan",
-   "seconds": 75.7,
-   "correctedAfter": 4.310984959000002,
-   "age": 0.4102376250000006
+   "seconds": 91.8,
+   "correctedAfter": 4.296464708999999,
+   "age": 0.4130255829999996
   },
   {
    "way": "resource",
@@ -215,9 +215,9 @@
    "run": 0,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 55.6,
-   "correctedAfter": 3.744293750000004,
-   "age": 0.41060016700000546
+   "seconds": 55.7,
+   "correctedAfter": 3.7757182079999985,
+   "age": 0.41011699999999607
   },
   {
    "way": "realtime",
@@ -227,7 +227,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 21.4,
-   "age": 0.3548939170000005
+   "age": 0.3560884170000005
   },
   {
    "way": "realtime",
@@ -236,9 +236,9 @@
    "run": 0,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 56.6,
-   "correctedAfter": 4.5577711249999995,
-   "age": 0.3360043750000017
+   "seconds": 43.6,
+   "correctedAfter": 3.4957977500000053,
+   "age": 0.343357417
   },
   {
    "way": "realtime",
@@ -247,9 +247,9 @@
    "run": 0,
    "right": true,
    "cause": "slipping_clutch",
-   "seconds": 42.6,
-   "correctedAfter": 3.3531010420000023,
-   "age": 0.3584687500000001
+   "seconds": 44.6,
+   "correctedAfter": 4.310943832999998,
+   "age": 0.3546654999999994
   },
   {
    "way": "realtime",
@@ -258,9 +258,9 @@
    "run": 0,
    "right": true,
    "cause": "cooling_fan",
-   "seconds": 75.7,
-   "correctedAfter": 3.371100083000005,
-   "age": 0.3294570830000012
+   "seconds": 90.7,
+   "correctedAfter": 4.313030165999997,
+   "age": 0.33001758300000006
   },
   {
    "way": "realtime",
@@ -269,9 +269,9 @@
    "run": 0,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 55.6,
-   "correctedAfter": 3.769932292000005,
-   "age": 0.4244822080000006
+   "seconds": 54.6,
+   "correctedAfter": 3.6979382089999997,
+   "age": 0.34086137499999936
   },
   {
    "way": "tool",
@@ -281,7 +281,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 22,
-   "age": 0.14097174999999496
+   "age": 0.1293943750000004
   },
   {
    "way": "tool",
@@ -290,9 +290,9 @@
    "run": 1,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 103.6,
-   "correctedAfter": 3.4026376670000027,
-   "age": 0.12544129200000498
+   "seconds": 54.6,
+   "correctedAfter": 3.318098917000003,
+   "age": 0.13995958400000053
   },
   {
    "way": "tool",
@@ -302,8 +302,8 @@
    "right": true,
    "cause": "slipping_clutch",
    "seconds": 43.8,
-   "correctedAfter": 3.0021254589999953,
-   "age": 0.13836700000000035
+   "correctedAfter": 2.931690500000004,
+   "age": 0.12167824999999866
   },
   {
    "way": "tool",
@@ -312,9 +312,9 @@
    "run": 1,
    "right": true,
    "cause": "cooling_fan",
-   "seconds": 88.3,
-   "correctedAfter": 4.094565834000001,
-   "age": 0.12667279199999726
+   "seconds": 90.5,
+   "correctedAfter": 4.131137833,
+   "age": 0.13382649999999785
   },
   {
    "way": "tool",
@@ -323,9 +323,9 @@
    "run": 1,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 47,
-   "correctedAfter": 4.135914832999995,
-   "age": 0.15193645899999986
+   "seconds": 45.9,
+   "correctedAfter": 4.163775958999999,
+   "age": 0.12410720799999808
   },
   {
    "way": "events",
@@ -334,8 +334,8 @@
    "run": 1,
    "right": true,
    "cause": "vacuum_leak",
-   "seconds": 21.8,
-   "age": 0.12030279200000038
+   "seconds": 21.7,
+   "age": 0.14882358299999865
   },
   {
    "way": "events",
@@ -344,9 +344,9 @@
    "run": 1,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 54.4,
-   "correctedAfter": 5.5806373749999985,
-   "age": 0.1406210829999992
+   "seconds": 55.7,
+   "correctedAfter": 7.523885374999998,
+   "age": 0.16646908399999916
   },
   {
    "way": "events",
@@ -355,9 +355,9 @@
    "run": 1,
    "right": true,
    "cause": "slipping_clutch",
-   "seconds": 59.5,
-   "correctedAfter": 4.971939166999997,
-   "age": 0.16346137499999713
+   "seconds": 60.2,
+   "correctedAfter": 6.906505292000002,
+   "age": 0.13791183300000398
   },
   {
    "way": "events",
@@ -366,9 +366,9 @@
    "run": 1,
    "right": true,
    "cause": "cooling_fan",
-   "seconds": 99.1,
-   "correctedAfter": 6.306372625000003,
-   "age": 0.15980374999999825
+   "seconds": 101.3,
+   "correctedAfter": 8.319734375,
+   "age": 0.15312954200000206
   },
   {
    "way": "events",
@@ -377,9 +377,9 @@
    "run": 1,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 46.5,
-   "correctedAfter": 4.390269292000005,
-   "age": 0.10450750000000397
+   "seconds": 77.1,
+   "correctedAfter": 6.279128583000005,
+   "age": 0.10632554200000044
   },
   {
    "way": "stream",
@@ -389,7 +389,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 21.5,
-   "age": 0.336012457999999
+   "age": 0.3225494999999974
   },
   {
    "way": "stream",
@@ -398,9 +398,9 @@
    "run": 1,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 102.8,
-   "correctedAfter": 3.526067041000002,
-   "age": 0.2976848750000016
+   "seconds": 54.7,
+   "correctedAfter": 3.567982624999997,
+   "age": 0.315233249999995
   },
   {
    "way": "stream",
@@ -409,9 +409,9 @@
    "run": 1,
    "right": true,
    "cause": "slipping_clutch",
-   "seconds": 44.6,
-   "correctedAfter": 3.248009207999996,
-   "age": 0.3151661249999975
+   "seconds": 45.7,
+   "correctedAfter": 4.286428958000004,
+   "age": 0.3155225419999965
   },
   {
    "way": "stream",
@@ -420,9 +420,9 @@
    "run": 1,
    "right": true,
    "cause": "cooling_fan",
-   "seconds": 89.8,
-   "correctedAfter": 4.246267291000004,
-   "age": 0.30382908299998235
+   "seconds": 90.8,
+   "correctedAfter": 4.205724416999997,
+   "age": 0.3289177919999844
   },
   {
    "way": "stream",
@@ -431,9 +431,9 @@
    "run": 1,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 46.6,
-   "correctedAfter": 4.334798999999999,
-   "age": 0.3059865419999994
+   "seconds": 45.6,
+   "correctedAfter": 3.473802625000004,
+   "age": 0.3095652090000023
   },
   {
    "way": "resource",
@@ -442,8 +442,8 @@
    "run": 1,
    "right": true,
    "cause": "vacuum_leak",
-   "seconds": 21.5,
-   "age": 0.3377124999999994
+   "seconds": 22.5,
+   "age": 0.3334729170000008
   },
   {
    "way": "resource",
@@ -452,96 +452,96 @@
    "run": 1,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 103.8,
-   "correctedAfter": 4.531515916999997,
-   "age": 0.39744612500000187
+   "seconds": 54.7,
+   "correctedAfter": 3.6697732089999993,
+   "age": 0.4210723750000014
   },
   {
    "way": "resource",
+   "turn": 1,
+   "fault": "slipping_clutch",
+   "run": 1,
+   "right": true,
+   "cause": "slipping_clutch",
+   "seconds": 45.7,
+   "correctedAfter": 4.285214708,
+   "age": 0.4200427079999969
+  },
+  {
+   "way": "resource",
+   "turn": 1,
+   "fault": "cooling_fan",
+   "run": 1,
+   "right": true,
+   "cause": "cooling_fan",
+   "seconds": 91.8,
+   "correctedAfter": 4.2877167920000065,
+   "age": 0.4216225410000014
+  },
+  {
+   "way": "resource",
+   "turn": 1,
+   "fault": "ignition_misfire",
+   "run": 1,
+   "right": true,
+   "cause": "ignition_misfire",
+   "seconds": 45.7,
+   "correctedAfter": 3.2841153340000018,
+   "age": 0.42574616599999615
+  },
+  {
+   "way": "realtime",
+   "turn": 1,
+   "fault": "vacuum_leak",
+   "run": 1,
+   "right": true,
+   "cause": "vacuum_leak",
+   "seconds": 22.4,
+   "age": 0.340969249999997
+  },
+  {
+   "way": "realtime",
+   "turn": 1,
+   "fault": "weak_fuel_pump",
+   "run": 1,
+   "right": true,
+   "cause": "weak_fuel_pump",
+   "seconds": 54.6,
+   "correctedAfter": 3.5963842910000023,
+   "age": 0.3484369170000008
+  },
+  {
+   "way": "realtime",
    "turn": 1,
    "fault": "slipping_clutch",
    "run": 1,
    "right": true,
    "cause": "slipping_clutch",
    "seconds": 45.6,
-   "correctedAfter": 4.258450624999997,
-   "age": 0.43941491700000057
+   "correctedAfter": 4.200922584,
+   "age": 0.34999662499999973
   },
   {
-   "way": "resource",
+   "way": "realtime",
    "turn": 1,
    "fault": "cooling_fan",
    "run": 1,
    "right": true,
    "cause": "cooling_fan",
    "seconds": 89.7,
-   "correctedAfter": 4.3478061669999954,
-   "age": 0.4945308750000095
+   "correctedAfter": 3.3119931250000008,
+   "age": 0.33937733400000525
   },
   {
-   "way": "resource",
+   "way": "realtime",
    "turn": 1,
    "fault": "ignition_misfire",
    "run": 1,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 47.6,
-   "correctedAfter": 4.236407916000004,
-   "age": 0.42073908300000085
-  },
-  {
-   "way": "realtime",
-   "turn": 1,
-   "fault": "vacuum_leak",
-   "run": 1,
-   "right": true,
-   "cause": "vacuum_leak",
-   "seconds": 21.4,
-   "age": 0.35974495799999984
-  },
-  {
-   "way": "realtime",
-   "turn": 1,
-   "fault": "weak_fuel_pump",
-   "run": 1,
-   "right": true,
-   "cause": "weak_fuel_pump",
-   "seconds": 103.8,
-   "correctedAfter": 4.548070999999997,
-   "age": 0.35479325000000017
-  },
-  {
-   "way": "realtime",
-   "turn": 1,
-   "fault": "slipping_clutch",
-   "run": 1,
-   "right": true,
-   "cause": "slipping_clutch",
    "seconds": 45.6,
-   "correctedAfter": 4.280775457999996,
-   "age": 0.35696525000000046
-  },
-  {
-   "way": "realtime",
-   "turn": 1,
-   "fault": "cooling_fan",
-   "run": 1,
-   "right": true,
-   "cause": "cooling_fan",
-   "seconds": 73.7,
-   "correctedAfter": 3.2684313330000005,
-   "age": 0.31682729199998505
-  },
-  {
-   "way": "realtime",
-   "turn": 1,
-   "fault": "ignition_misfire",
-   "run": 1,
-   "right": true,
-   "cause": "ignition_misfire",
-   "seconds": 46.6,
-   "correctedAfter": 4.255766666999996,
-   "age": 0.3572600829999999
+   "correctedAfter": 3.381952625000005,
+   "age": 0.3357357499999978
   },
   {
    "way": "tool",
@@ -550,8 +550,8 @@
    "run": 0,
    "right": true,
    "cause": "vacuum_leak",
-   "seconds": 29,
-   "age": 0.20885054200000042
+   "seconds": 28.9,
+   "age": 0.12463499999999783
   },
   {
    "way": "tool",
@@ -561,8 +561,8 @@
    "right": true,
    "cause": "weak_fuel_pump",
    "seconds": 74,
-   "correctedAfter": 22.614902125,
-   "age": 0.18327512500000154
+   "correctedAfter": 22.673417417000003,
+   "age": 0.24440866700000186
   },
   {
    "way": "tool",
@@ -572,8 +572,8 @@
    "right": true,
    "cause": "slipping_clutch",
    "seconds": 57.6,
-   "correctedAfter": 6.500108625000001,
-   "age": 0.3424954580000019
+   "correctedAfter": 10.505479792,
+   "age": 0.22836279099999857
   },
   {
    "way": "tool",
@@ -582,9 +582,9 @@
    "run": 0,
    "right": true,
    "cause": "cooling_fan",
-   "seconds": 94.5,
-   "correctedAfter": 8.251335332999995,
-   "age": 0.39941312499999526
+   "seconds": 102.6,
+   "correctedAfter": 8.205512375000005,
+   "age": 0.3014907500000028
   },
   {
    "way": "tool",
@@ -593,9 +593,9 @@
    "run": 0,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 65.8,
-   "correctedAfter": 7.763823208000002,
-   "age": 0.40038420899999494
+   "seconds": 61.7,
+   "correctedAfter": 7.700339291999997,
+   "age": 0.35141454200000055
   },
   {
    "way": "events",
@@ -604,8 +604,8 @@
    "run": 0,
    "right": true,
    "cause": "vacuum_leak",
-   "seconds": 26.3,
-   "age": 0.10989979200000022
+   "seconds": 26.4,
+   "age": 0.07728520799999927
   },
   {
    "way": "events",
@@ -614,9 +614,9 @@
    "run": 0,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 58.5,
-   "correctedAfter": 12.951766458000005,
-   "age": 0.16365220800000024
+   "seconds": 71,
+   "correctedAfter": 14.899655042,
+   "age": 0.33516862500000144
   },
   {
    "way": "events",
@@ -625,9 +625,9 @@
    "run": 0,
    "right": true,
    "cause": "slipping_clutch",
-   "seconds": 57.9,
-   "correctedAfter": 13.595430499999996,
-   "age": 0.1544822919999973
+   "seconds": 71.6,
+   "correctedAfter": 15.636128375,
+   "age": 0.37070654199999353
   },
   {
    "way": "events",
@@ -636,9 +636,9 @@
    "run": 0,
    "right": true,
    "cause": "cooling_fan",
-   "seconds": 107.9,
-   "correctedAfter": 11.853190999999999,
-   "age": 0.09922145900000068
+   "seconds": 110.4,
+   "correctedAfter": 13.835216458000003,
+   "age": 0.12716112500000065
   },
   {
    "way": "events",
@@ -647,9 +647,9 @@
    "run": 0,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 61.3,
-   "correctedAfter": 11.286753292000002,
-   "age": 0.12053162499999104
+   "seconds": 63.3,
+   "correctedAfter": 13.113099541000004,
+   "age": 0.12140658300000062
   },
   {
    "way": "stream",
@@ -659,7 +659,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 28.5,
-   "age": 0.4274747920000017
+   "age": 0.42065545900000245
   },
   {
    "way": "stream",
@@ -669,8 +669,8 @@
    "right": true,
    "cause": "weak_fuel_pump",
    "seconds": 72.6,
-   "correctedAfter": 21.826514959,
-   "age": 0.30592820899999396
+   "correctedAfter": 21.767605333,
+   "age": 0.3092115000000035
   },
   {
    "way": "stream",
@@ -680,8 +680,8 @@
    "right": true,
    "cause": "slipping_clutch",
    "seconds": 56.6,
-   "correctedAfter": 9.928373707999999,
-   "age": 0.3178774169999983
+   "correctedAfter": 9.862582083000001,
+   "age": 0.3208453330000012
   },
   {
    "way": "stream",
@@ -691,8 +691,8 @@
    "right": true,
    "cause": "cooling_fan",
    "seconds": 104.7,
-   "correctedAfter": 7.701893499999998,
-   "age": 0.2870545419999999
+   "correctedAfter": 7.668546167000001,
+   "age": 0.28554649999999526
   },
   {
    "way": "stream",
@@ -702,8 +702,8 @@
    "right": true,
    "cause": "ignition_misfire",
    "seconds": 64.6,
-   "correctedAfter": 7.227377499999995,
-   "age": 0.29935083400000195
+   "correctedAfter": 7.247144916999998,
+   "age": 0.287074791000002
   },
   {
    "way": "resource",
@@ -713,7 +713,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 28.5,
-   "age": 0.5208840419999969
+   "age": 0.5200160420000053
   },
   {
    "way": "resource",
@@ -723,8 +723,8 @@
    "right": true,
    "cause": "weak_fuel_pump",
    "seconds": 72.6,
-   "correctedAfter": 21.818604708,
-   "age": 0.48525216699999874
+   "correctedAfter": 21.865893666999998,
+   "age": 0.5029580830000029
   },
   {
    "way": "resource",
@@ -734,8 +734,8 @@
    "right": true,
    "cause": "slipping_clutch",
    "seconds": 56.6,
-   "correctedAfter": 9.927654791,
-   "age": 0.4015733749999981
+   "correctedAfter": 9.858673625000003,
+   "age": 0.501856042
   },
   {
    "way": "resource",
@@ -745,8 +745,8 @@
    "right": true,
    "cause": "cooling_fan",
    "seconds": 104.7,
-   "correctedAfter": 10.114745750000003,
-   "age": 0.4241281660000027
+   "correctedAfter": 10.155240666999998,
+   "age": 0.38795433299999615
   },
   {
    "way": "resource",
@@ -756,8 +756,8 @@
    "right": true,
    "cause": "ignition_misfire",
    "seconds": 64.6,
-   "correctedAfter": 9.726236916000001,
-   "age": 0.38693133399999624
+   "correctedAfter": 9.83185725,
+   "age": 0.40071979199999674
   },
   {
    "way": "realtime",
@@ -767,7 +767,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 28.4,
-   "age": 0.4375635000000013
+   "age": 0.43657487500000336
   },
   {
    "way": "realtime",
@@ -777,8 +777,8 @@
    "right": true,
    "cause": "weak_fuel_pump",
    "seconds": 72.6,
-   "correctedAfter": 6.404404625000003,
-   "age": 0.2535974579999998
+   "correctedAfter": 21.682431957999995,
+   "age": 0.2512979160000004
   },
   {
    "way": "realtime",
@@ -787,9 +787,9 @@
    "run": 0,
    "right": true,
    "cause": "slipping_clutch",
-   "seconds": 56.5,
-   "correctedAfter": 9.849104749999999,
-   "age": 0.3367190000000022
+   "seconds": 56.6,
+   "correctedAfter": 9.881681958000001,
+   "age": 0.2511241670000004
   },
   {
    "way": "realtime",
@@ -799,8 +799,8 @@
    "right": true,
    "cause": "cooling_fan",
    "seconds": 104.6,
-   "correctedAfter": 10.123937791999998,
-   "age": 0.2899412500000125
+   "correctedAfter": 10.175437874999997,
+   "age": 0.39788579199999674
   },
   {
    "way": "realtime",
@@ -809,9 +809,9 @@
    "run": 0,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 64.5,
-   "correctedAfter": 9.843531416999998,
-   "age": 0.303484540999996
+   "seconds": 64.6,
+   "correctedAfter": 9.746278459000001,
+   "age": 0.2521973749999997
   },
   {
    "way": "tool",
@@ -820,8 +820,8 @@
    "run": 1,
    "right": true,
    "cause": "vacuum_leak",
-   "seconds": 29,
-   "age": 0.38270866700000283
+   "seconds": 28.9,
+   "age": 0.3589485420000038
   },
   {
    "way": "tool",
@@ -831,8 +831,8 @@
    "right": true,
    "cause": "weak_fuel_pump",
    "seconds": 61.7,
-   "correctedAfter": 7.583517583999994,
-   "age": 0.3760644579999983
+   "correctedAfter": 7.500210584,
+   "age": 0.1433139170000013
   },
   {
    "way": "tool",
@@ -842,8 +842,8 @@
    "right": true,
    "cause": "slipping_clutch",
    "seconds": 57.6,
-   "correctedAfter": 8.262207959,
-   "age": 0.38611183300000107
+   "correctedAfter": 8.312322083,
+   "age": 0.3007572920000001
   },
   {
    "way": "tool",
@@ -853,8 +853,8 @@
    "right": true,
    "cause": "cooling_fan",
    "seconds": 94.5,
-   "correctedAfter": 6.891039250000001,
-   "age": 0.1880392910000026
+   "correctedAfter": 6.738450499999999,
+   "age": 0.3877459169999966
   },
   {
    "way": "tool",
@@ -863,9 +863,9 @@
    "run": 1,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 123.2,
-   "correctedAfter": 7.7901951669999985,
-   "age": 0.2087866250000019
+   "seconds": 65.8,
+   "correctedAfter": 7.713141541999997,
+   "age": 0.3912601249999952
   },
   {
    "way": "events",
@@ -874,8 +874,8 @@
    "run": 1,
    "right": true,
    "cause": "vacuum_leak",
-   "seconds": 29.4,
-   "age": 0.1476298339999964
+   "seconds": 29.5,
+   "age": 0.12771908300000234
   },
   {
    "way": "events",
@@ -884,9 +884,9 @@
    "run": 1,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 60.2,
-   "correctedAfter": 11.054893000000003,
-   "age": 0.16291441699999964
+   "seconds": 61.8,
+   "correctedAfter": 12.990870959,
+   "age": 0.14785191600000047
   },
   {
    "way": "events",
@@ -895,9 +895,9 @@
    "run": 1,
    "right": true,
    "cause": "slipping_clutch",
-   "seconds": 63.5,
-   "correctedAfter": 11.752401834000004,
-   "age": 0.14016116600000217
+   "seconds": 67.6,
+   "correctedAfter": 13.912824208999998,
+   "age": 0.1124846249999969
   },
   {
    "way": "events",
@@ -906,9 +906,9 @@
    "run": 1,
    "right": true,
    "cause": "cooling_fan",
-   "seconds": 100.8,
-   "correctedAfter": 13.560553166999998,
-   "age": 0.13569579199999993
+   "seconds": 102.7,
+   "correctedAfter": 15.537280542000001,
+   "age": 0.1437966670000037
   },
   {
    "way": "events",
@@ -917,9 +917,9 @@
    "run": 1,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 63.9,
-   "correctedAfter": 11.501069457999998,
-   "age": 0.12196458300000046
+   "seconds": 72.1,
+   "correctedAfter": 13.306303499999995,
+   "age": 0.13480033300000827
   },
   {
    "way": "stream",
@@ -929,7 +929,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 28.5,
-   "age": 0.32259283399999816
+   "age": 0.3388713749999983
   },
   {
    "way": "stream",
@@ -939,8 +939,8 @@
    "right": true,
    "cause": "weak_fuel_pump",
    "seconds": 60.6,
-   "correctedAfter": 7.008207458999998,
-   "age": 0.317194666999999
+   "correctedAfter": 7.064402125000001,
+   "age": 0.23275333300000156
   },
   {
    "way": "stream",
@@ -950,8 +950,8 @@
    "right": true,
    "cause": "slipping_clutch",
    "seconds": 60.6,
-   "correctedAfter": 7.723680417000003,
-   "age": 0.2895332500000052
+   "correctedAfter": 7.753635750000002,
+   "age": 0.28896749999999827
   },
   {
    "way": "stream",
@@ -961,8 +961,8 @@
    "right": true,
    "cause": "cooling_fan",
    "seconds": 92.7,
-   "correctedAfter": 6.323623334000003,
-   "age": 0.27703616699999145
+   "correctedAfter": 10.269296917,
+   "age": 0.2818198749999965
   },
   {
    "way": "stream",
@@ -971,9 +971,9 @@
    "run": 1,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 120.8,
-   "correctedAfter": 7.232807249999998,
-   "age": 0.2907541670000029
+   "seconds": 68.6,
+   "correctedAfter": 7.249354916000004,
+   "age": 0.23419154200000136
   },
   {
    "way": "resource",
@@ -983,7 +983,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 28.5,
-   "age": 0.5367869159999996
+   "age": 0.5216170830000024
   },
   {
    "way": "resource",
@@ -993,8 +993,8 @@
    "right": true,
    "cause": "weak_fuel_pump",
    "seconds": 60.6,
-   "correctedAfter": 9.601211750000003,
-   "age": 0.43491233300000154
+   "correctedAfter": 9.652703207999998,
+   "age": 0.4121300829999939
   },
   {
    "way": "resource",
@@ -1004,8 +1004,8 @@
    "right": true,
    "cause": "slipping_clutch",
    "seconds": 64.6,
-   "correctedAfter": 10.114337458000001,
-   "age": 0.40272991700000205
+   "correctedAfter": 10.150578832999999,
+   "age": 0.4118185419999989
   },
   {
    "way": "resource",
@@ -1015,8 +1015,8 @@
    "right": true,
    "cause": "cooling_fan",
    "seconds": 92.7,
-   "correctedAfter": 6.432008499999997,
-   "age": 0.37814962499999183
+   "correctedAfter": 10.465255291000002,
+   "age": 0.38408320799999984
   },
   {
    "way": "resource",
@@ -1025,9 +1025,9 @@
    "run": 1,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 68.6,
-   "correctedAfter": 9.724249959000002,
-   "age": 0.5036023749999998
+   "seconds": 64.6,
+   "correctedAfter": 9.654770125000002,
+   "age": 0.41420066699999936
   },
   {
    "way": "realtime",
@@ -1037,7 +1037,7 @@
    "right": true,
    "cause": "vacuum_leak",
    "seconds": 28.4,
-   "age": 0.4378884160000016
+   "age": 0.25510933300000005
   },
   {
    "way": "realtime",
@@ -1047,8 +1047,8 @@
    "right": true,
    "cause": "weak_fuel_pump",
    "seconds": 76.6,
-   "correctedAfter": 6.415289415999999,
-   "age": 0.31048549999999864
+   "correctedAfter": 10.635020666999997,
+   "age": 0.3244868329999946
   },
   {
    "way": "realtime",
@@ -1057,9 +1057,9 @@
    "run": 1,
    "right": true,
    "cause": "slipping_clutch",
-   "seconds": 64.5,
-   "correctedAfter": 10.129285375,
-   "age": 0.3059624579999891
+   "seconds": 64.6,
+   "correctedAfter": 10.063349250000007,
+   "age": 0.3284656659999925
   },
   {
    "way": "realtime",
@@ -1069,8 +1069,8 @@
    "right": true,
    "cause": "cooling_fan",
    "seconds": 92.6,
-   "correctedAfter": 10.448412417,
-   "age": 0.28659091600000863
+   "correctedAfter": 10.292545500000001,
+   "age": 0.29764975000000504
   },
   {
    "way": "realtime",
@@ -1079,9 +1079,9 @@
    "run": 1,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 68.6,
-   "correctedAfter": 9.839438083000001,
-   "age": 0.40053245899999723
+   "seconds": 64.6,
+   "correctedAfter": 9.576486666999998,
+   "age": 0.3226958339999939
   },
   {
    "way": "tool",
@@ -1091,8 +1091,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 37.938944917,
-   "age": 0.14768166700001473
+   "correctedAfter": 37.76082266600001,
+   "age": 0.14331895799999472
   },
   {
    "way": "tool",
@@ -1102,8 +1102,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 57.198966917,
-   "age": 0.14689591699999838
+   "correctedAfter": 56.94594708399998,
+   "age": 0.14324895900000456
   },
   {
    "way": "tool",
@@ -1113,8 +1113,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 34.69784354199999,
-   "age": 0.17147708400000283
+   "correctedAfter": 34.90249583300001,
+   "age": 0.27876716699999804
   },
   {
    "way": "tool",
@@ -1124,8 +1124,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 37.90680408300001,
-   "age": 0.13987524999998868
+   "correctedAfter": 37.84624095800001,
+   "age": 0.2800646249999943
   },
   {
    "way": "tool",
@@ -1135,8 +1135,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 31.905714875000005,
-   "age": 0.14087999999998146
+   "correctedAfter": 32.002512041999985,
+   "age": 0.1401901670000001
   },
   {
    "way": "events",
@@ -1145,8 +1145,8 @@
    "run": 0,
    "right": true,
    "cause": "vacuum_leak",
-   "seconds": 74.5,
-   "age": 0.14157708400000502
+   "seconds": 74.7,
+   "age": 0.13457712500000696
   },
   {
    "way": "events",
@@ -1156,8 +1156,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 32.025783624999995,
-   "age": 0.17240237499999012
+   "correctedAfter": 34.000337708,
+   "age": 0.16138270799999077
   },
   {
    "way": "events",
@@ -1166,9 +1166,9 @@
    "run": 0,
    "right": true,
    "cause": "slipping_clutch",
-   "seconds": 141.9,
-   "correctedAfter": 33.832861292000004,
-   "age": 0.1263865000000024
+   "seconds": 153.7,
+   "correctedAfter": 35.755955042000004,
+   "age": 0.33227741700000024
   },
   {
    "way": "events",
@@ -1178,8 +1178,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 33.785284208,
-   "age": 0.14798549999999722
+   "correctedAfter": 35.8990155,
+   "age": 0.13456658400002652
   },
   {
    "way": "events",
@@ -1188,9 +1188,9 @@
    "run": 0,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 157.3,
-   "correctedAfter": 37.42208245799999,
-   "age": 0.09622162500001252
+   "seconds": 145.4,
+   "correctedAfter": 14.946760750000001,
+   "age": 0.13013495900000294
   },
   {
    "way": "stream",
@@ -1200,8 +1200,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 37.516953125,
-   "age": 0.19872458399996162
+   "correctedAfter": 37.53429916599998,
+   "age": 0.2876138749999768
   },
   {
    "way": "stream",
@@ -1211,8 +1211,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 36.492927041,
-   "age": 0.30933737499999836
+   "correctedAfter": 36.62925779099998,
+   "age": 0.4207020000000057
   },
   {
    "way": "stream",
@@ -1222,8 +1222,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 34.58355245800002,
-   "age": 0.5033035830000046
+   "correctedAfter": 34.57909275000001,
+   "age": 0.2888089159999936
   },
   {
    "way": "stream",
@@ -1233,8 +1233,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 37.69902133299998,
-   "age": 0.2904181659999949
+   "correctedAfter": 37.72112104099999,
+   "age": 0.22033862499999657
   },
   {
    "way": "stream",
@@ -1244,8 +1244,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 31.481061166999993,
-   "age": 0.3358131250000014
+   "correctedAfter": 31.67394187499999,
+   "age": 0.31401787499998335
   },
   {
    "way": "resource",
@@ -1255,8 +1255,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 37.41724962499998,
-   "age": 0.4996111660000224
+   "correctedAfter": 37.433513708,
+   "age": 0.4010200830000059
   },
   {
    "way": "resource",
@@ -1266,8 +1266,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 36.58801741700001,
-   "age": 0.32207541700000775
+   "correctedAfter": 36.62298254099999,
+   "age": 0.39947541600000136
   },
   {
    "way": "resource",
@@ -1277,8 +1277,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 34.786697292000014,
-   "age": 0.5018566669999984
+   "correctedAfter": 34.586278666999995,
+   "age": 0.42180529200000194
   },
   {
    "way": "resource",
@@ -1288,8 +1288,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 37.705604584,
-   "age": 0.3829145000000267
+   "correctedAfter": 37.719799583,
+   "age": 0.3023687499999852
   },
   {
    "way": "resource",
@@ -1299,8 +1299,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 31.580742791000013,
-   "age": 0.4252868340000049
+   "correctedAfter": 31.471799499999992,
+   "age": 0.5866709590000028
   },
   {
    "way": "realtime",
@@ -1310,8 +1310,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 37.3243975,
-   "age": 0.5212752499999738
+   "correctedAfter": 37.45446775,
+   "age": 0.4128971669999828
   },
   {
    "way": "realtime",
@@ -1321,8 +1321,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 36.42260133399999,
-   "age": 0.2419612499999957
+   "correctedAfter": 56.43929529200001,
+   "age": 0.15060100000000176
   },
   {
    "way": "realtime",
@@ -1332,8 +1332,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 34.500329666999995,
-   "age": 0.5223196660000156
+   "correctedAfter": 34.600289583000006,
+   "age": 0.45598804199999776
   },
   {
    "way": "realtime",
@@ -1343,8 +1343,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 37.726197459000005,
-   "age": 0.4059754160000182
+   "correctedAfter": 37.740828375000014,
+   "age": 0.45481491699999665
   },
   {
    "way": "realtime",
@@ -1354,8 +1354,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 31.298099667000002,
-   "age": 0.5202019580000012
+   "correctedAfter": 31.388008667,
+   "age": 0.3169517500000154
   },
   {
    "way": "tool",
@@ -1365,8 +1365,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 17.851587417,
-   "age": 0.15063504100000102
+   "correctedAfter": 17.763678542000008,
+   "age": 0.16019962499996154
   },
   {
    "way": "tool",
@@ -1376,19 +1376,19 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 13.635932916000005,
-   "age": 0.15832941599998662
+   "correctedAfter": 13.508872082999995,
+   "age": 0.14390529200000302
   },
   {
    "way": "tool",
    "turn": 20,
    "fault": "slipping_clutch",
    "run": 1,
-   "right": false,
-   "cause": "none in time",
-   "seconds": 170,
-   "correctedAfter": 16.315888040999997,
-   "age": 0.14554483299999887
+   "right": true,
+   "cause": "slipping_clutch",
+   "seconds": 161.1,
+   "correctedAfter": 16.242239707999993,
+   "age": 0.13955479199999843
   },
   {
    "way": "tool",
@@ -1398,19 +1398,19 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 15.00338824999999,
-   "age": 0.13581437499999183
+   "correctedAfter": 15.13074225000001,
+   "age": 0.1384209999999797
   },
   {
    "way": "tool",
    "turn": 20,
    "fault": "ignition_misfire",
    "run": 1,
-   "right": false,
-   "cause": "none in time",
-   "seconds": 170,
-   "correctedAfter": 37.707945292000005,
-   "age": 0.13680991699999723
+   "right": true,
+   "cause": "ignition_misfire",
+   "seconds": 181.2,
+   "correctedAfter": 37.73086845800001,
+   "age": 0.1256989589999904
   },
   {
    "way": "events",
@@ -1419,8 +1419,8 @@
    "run": 1,
    "right": true,
    "cause": "vacuum_leak",
-   "seconds": 88.5,
-   "age": 0.10664541600000632
+   "seconds": 88.7,
+   "age": 0.1756234579999969
   },
   {
    "way": "events",
@@ -1429,9 +1429,9 @@
    "run": 1,
    "right": true,
    "cause": "weak_fuel_pump",
-   "seconds": 151.7,
-   "correctedAfter": 33.90237762499999,
-   "age": 0.147332083000002
+   "seconds": 161.6,
+   "correctedAfter": 35.812507624999995,
+   "age": 0.15745724999999666
   },
   {
    "way": "events",
@@ -1440,9 +1440,9 @@
    "run": 1,
    "right": true,
    "cause": "slipping_clutch",
-   "seconds": 136.9,
-   "correctedAfter": 26.540138999999996,
-   "age": 0.13015441700001418
+   "seconds": 139.4,
+   "correctedAfter": 28.52961687499999,
+   "age": 0.17152512500000228
   },
   {
    "way": "events",
@@ -1452,8 +1452,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 33.854188125,
-   "age": 0.1395922089999928
+   "correctedAfter": 35.805904916,
+   "age": 0.13790329199999718
   },
   {
    "way": "events",
@@ -1462,9 +1462,9 @@
    "run": 1,
    "right": true,
    "cause": "ignition_misfire",
-   "seconds": 135.9,
-   "correctedAfter": 18.09861858299999,
-   "age": 0.0824364169999896
+   "seconds": 136.2,
+   "correctedAfter": 18.263807125000007,
+   "age": 0.12887120799999963
   },
   {
    "way": "stream",
@@ -1474,8 +1474,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 37.693259458000014,
-   "age": 0.2241744999999895
+   "correctedAfter": 17.736427958999993,
+   "age": 0.32057491700001606
   },
   {
    "way": "stream",
@@ -1485,19 +1485,19 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 13.175022666999997,
-   "age": 0.23578983400000197
+   "correctedAfter": 13.193061333000005,
+   "age": 0.316868165999999
   },
   {
    "way": "stream",
    "turn": 20,
    "fault": "slipping_clutch",
    "run": 1,
-   "right": false,
-   "cause": "none in time",
-   "seconds": 170,
-   "correctedAfter": 16.07811116599999,
-   "age": 0.137897916
+   "right": true,
+   "cause": "slipping_clutch",
+   "seconds": 160.6,
+   "correctedAfter": 16.041894708000008,
+   "age": 0.18796770800000218
   },
   {
    "way": "stream",
@@ -1507,19 +1507,19 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 14.880101334000006,
-   "age": 0.4257598749999971
+   "correctedAfter": 14.891851958,
+   "age": 0.2878086670000215
   },
   {
    "way": "stream",
    "turn": 20,
    "fault": "ignition_misfire",
    "run": 1,
-   "right": false,
-   "cause": "none in time",
-   "seconds": 170,
-   "correctedAfter": 17.50602308299999,
-   "age": 0.2364846659999955
+   "right": true,
+   "cause": "ignition_misfire",
+   "seconds": 160.6,
+   "correctedAfter": 17.510210957999995,
+   "age": 0.23227962500000388
   },
   {
    "way": "resource",
@@ -1529,8 +1529,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 17.702178834000005,
-   "age": 0.22227129099999843
+   "correctedAfter": 17.73148320900001,
+   "age": 0.31775770800001624
   },
   {
    "way": "resource",
@@ -1540,19 +1540,19 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 13.175261874999997,
-   "age": 0.28880041699997605
+   "correctedAfter": 13.185042832999999,
+   "age": 0.3850554999999929
   },
   {
    "way": "resource",
    "turn": 20,
    "fault": "slipping_clutch",
    "run": 1,
-   "right": false,
-   "cause": "none in time",
-   "seconds": 170,
-   "correctedAfter": 16.104213917000003,
-   "age": 0.23709462500000456
+   "right": true,
+   "cause": "slipping_clutch",
+   "seconds": 160.6,
+   "correctedAfter": 16.000682207999997,
+   "age": 0.3914808750000134
   },
   {
    "way": "resource",
@@ -1562,19 +1562,19 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 14.795293416999993,
-   "age": 0.5160699160000135
+   "correctedAfter": 14.790792709000002,
+   "age": 0.5327111670000022
   },
   {
    "way": "resource",
    "turn": 20,
    "fault": "ignition_misfire",
    "run": 1,
-   "right": false,
-   "cause": "none in time",
-   "seconds": 170,
-   "correctedAfter": 17.493383375000004,
-   "age": 0.30063674999999535
+   "right": true,
+   "cause": "ignition_misfire",
+   "seconds": 160.6,
+   "correctedAfter": 17.502316374999996,
+   "age": 0.41698087499999303
   },
   {
    "way": "realtime",
@@ -1584,8 +1584,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 17.714457916999994,
-   "age": 0.13589683299998967
+   "correctedAfter": 17.75759137499999,
+   "age": 0.31522491699998056
   },
   {
    "way": "realtime",
@@ -1595,19 +1595,19 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 13.19611304099999,
-   "age": 0.2435656670000128
+   "correctedAfter": 13.099904374999998,
+   "age": 0.2968009999999879
   },
   {
    "way": "realtime",
    "turn": 20,
    "fault": "slipping_clutch",
    "run": 1,
-   "right": false,
-   "cause": "none in time",
-   "seconds": 170,
-   "correctedAfter": 16.11768854100001,
-   "age": 0.15329424999999475
+   "right": true,
+   "cause": "slipping_clutch",
+   "seconds": 160.6,
+   "correctedAfter": 15.958608250000005,
+   "age": 0.23826374999999445
   },
   {
    "way": "realtime",
@@ -1617,8 +1617,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 15.013866042000009,
-   "age": 0.3385575829999965
+   "correctedAfter": 14.81158854099999,
+   "age": 0.5004668750000292
   },
   {
    "way": "realtime",
@@ -1628,8 +1628,8 @@
    "right": false,
    "cause": "none in time",
    "seconds": 170,
-   "correctedAfter": 17.514170874999998,
-   "age": 0.15432508300000336
+   "correctedAfter": 17.729194875,
+   "age": 0.31470845800001257
   }
  ]
 }

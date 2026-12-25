@@ -34,12 +34,15 @@ export class SimulatedCar {
   private leanFor = 0;
   private misfires = 0;
   private dip = 0;
+  /** Off until somebody drives. A dead fan or an air leak would show by itself while the car waits for its driver. */
+  running = false;
   private readonly stored = new Set<string>();
 
   constructor(readonly fault: SimulatedFault, private readonly random: () => number = Math.random) {}
 
   press(throttle: number, brake: number) {
     this.pedals = { throttle, brake, at: performance.now() };
+    if (throttle > 0) this.running = true;
   }
 
   shift(gear: number | "auto") {
@@ -51,7 +54,7 @@ export class SimulatedCar {
 
   get cockpit(): Cockpit {
     const { gear, throttle, brake, distance } = this;
-    return { gear, automatic: this.manual === undefined, throttle, brake, distance, grade: this.grade };
+    return { gear, automatic: this.manual === undefined, throttle, brake, distance, grade: this.grade, running: this.running };
   }
 
   get moving(): boolean { return this.speed > 0.3; }
@@ -79,6 +82,7 @@ export class SimulatedCar {
   }
 
   step(dt: number) {
+    if (!this.running) return;
     this.time += dt;
     const held = performance.now() - this.pedals.at < DEAD_MAN_MS;
     this.throttle = approach(this.throttle, held ? this.pedals.throttle : 0, 14, dt);
@@ -141,6 +145,8 @@ export class SimulatedCar {
 
   /** What the engine's sensors say, before OBD-II rounds it. */
   get readings(): Record<Reading, number> {
+    // The ignition is on, so the control unit answers.
+    if (!this.running) return { rpm: 0, speed: 0, throttle: 12, load: 0, trim: 0, longTrim: 1.6, coolant: this.coolant, volts: 12.4 };
     return {
       rpm: this.rpm - this.dip + (this.random() - 0.5) * 14,
       speed: this.speed * 3.6,

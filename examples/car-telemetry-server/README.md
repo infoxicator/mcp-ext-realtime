@@ -38,7 +38,7 @@ flowchart LR
 | --- | --- |
 | `car_open` | Opens the car in the MCP App and returns its state |
 | `car_get_readings` | The state, with up to 60 seconds of readings |
-| `car_coach_driver` | Shows the driver one instruction at once, with an optional target such as 80 to 101% load for 4 s. Also corrects or replaces the last one. Refused if it repeats the target that the driver is holding |
+| `car_coach_driver` | Shows the driver one instruction at once, with an optional target such as 80 to 101% load for 6 s. Also corrects or replaces the last one. Refused if it repeats the target that the driver is holding |
 | `car_give_diagnosis` | One try for each car. Refused until the car has been driven |
 
 ## How to Run
@@ -51,7 +51,7 @@ pnpm start        # everything, then http://localhost:8080 → Feeds → Live Ca
 ### With a model
 
 1. In **Settings**, choose a model and enter its key. Turn on **Let live changes start a turn**, and set **How often** to **One after another, while it changes**. Each turn is a paid request.
-2. Open **Feeds → Live Car Diagnosis**, press **Ask the agent to find it**, click the road and drive.
+2. Open **Feeds → Live Car Diagnosis**, press **Ask the agent to find it**, click the road and hold `↑`. The engine is off until then, so that no fault shows before you drive. If live changes do not start turns yet, the chat offers to turn that on.
 3. Talk to it while you drive. What you type interrupts what the model is doing. Try "that was a gear change" or "I'm on a hill".
 
 | Key | |
@@ -81,7 +81,7 @@ Two loops work at once, because no model answers fast enough for "keep it there�
 - **A correction that comes too late is not spoken.** The agent can say "further" when you have just floored it. The server refuses an instruction that repeats the target you are holding, and the host has the voice say something only after the tool accepted it.
 - **Tones** can be turned off. Leave **Read aloud** off in a call, or you hear everything twice.
 - **Tested without OpenAI.** A stand-in played the voice service over a real WebRTC call in Chrome, and fixed rules played the model. How the real voice sounds, how soon it speaks and how it copes with road noise is not tested.
-- The other voice model in the playground, Gemini Live, takes no microphone here. Text models such as Claude have no voice in the playground: turn on **Read aloud** to hear their instructions, and type to answer.
+- **Gemini Live** takes calls too, but follows the car less closely: at most one turn every 10 seconds, and the voice speaks in each. It was tested only against a stand-in for Google's server. Text models such as Claude have no voice in the playground: turn on **Read aloud** to hear their instructions, and type to answer.
 
 ### With no key
 
@@ -115,12 +115,12 @@ We ran the same scripted mechanic and driver through five ways of following the 
 
 | Way to follow the car | Agent's turn takes 1 s | 4 s | 20 s |
 | --- | --- | --- | --- |
-| Realtime observations | 4.3 s | 9.8 s | 31 s |
-| Resource subscription | 4.3 s | 9.9 s | 32 s |
-| Event with the whole state, twice a second | 4.2 s | 7.7 s | 31 s |
-| Tool, read in every turn | 4.1 s | 7.8 s | 35 s |
-| Events for warnings, finished and missed tests | 5.9 s | 11.9 s | 34 s |
-| **Right diagnosis within 170 s** | **50 of 50 drives** | **50 of 50** | **7 of 50, all with Events** |
+| Realtime observations | 3.7 s | 10.2 s | 31 s |
+| Resource subscription | 4.3 s | 10.2 s | 32 s |
+| Event with the whole state, twice a second | 4.2 s | 7.8 s | 32 s |
+| Tool, read in every turn | 4.1 s | 8.2 s | 35 s |
+| Events for warnings, finished and missed tests | 7.8 s | 13.9 s | 36 s |
+| **Right diagnosis within 170 s** | **50 of 50 drives** | **50 of 50** | **14 of 50, 7 of them with Events** |
 
 ### What it shows (Pros)
 
@@ -130,10 +130,10 @@ We ran the same scripted mechanic and driver through five ways of following the 
 
 ### What it does not show (Cons)
 
-- **It does not prove that Events cannot do this.** With an agent that answers in 1 to 4 seconds, every way found every fault. The well-designed Events corrected the driver 1 to 4 seconds later. An Event with the whole state twice a second did as well as realtime, though it is then a stream under another name.
+- **It does not prove that Events cannot do this.** With an agent that answers in 1 to 4 seconds, every way found every fault. The well-designed Events corrected the driver 4 to 6 seconds later than the rest. An Event with the whole state twice a second did as well as realtime, though it is then a stream under another name.
 - **For the model, realtime was no better than a resource subscription**, as in the [earlier measurements](../../evidence/README.md#2b-live-state-with-no-app-and-no-media).
 - **At 20 seconds, Events did better.** The others start a turn whenever the state changed, so they were often busy with a turn that had nothing to say when the test ended. The Events agent was idle and started at once.
-- The mechanic is a script, the turn times are chosen, there are 2 drives for each fault, and one author wrote every option. The 12-second wait before "not reached" is our choice too, and it sets how late Events are.
+- The mechanic is a script, the turn times are chosen, there are 2 drives for each fault, and one author wrote every option. A test counts as "not reached" 12 seconds after it could have been done. That wait is our choice too, and so is the 6-second hold of the full-load test. Together they set how late Events are.
 - **No live voice model was tested**, here or in the comparison. One blind drive with a text model (Claude Opus 5.6, called from outside the playground, with the scripted driver) found the misfire on its first try.
 
 Run it again (about 3 minutes, in real time), or see every drive in [`results/compare.json`](results/compare.json):
@@ -149,4 +149,4 @@ pnpm --filter @mcp-realtime/car-telemetry-server compare --runs 1 --turns 1   # 
 pnpm --filter @mcp-realtime/car-telemetry-server test
 ```
 
-Checks the ELM327 replies, a link over TCP that drops and comes back, that only reading commands are sent, the two-way loop between driver and agent, the Events, and that neither the agent nor the view is told the fault, when the tones play, and that a late correction does not restart a hold.
+Checks the ELM327 replies, a link over TCP that drops and comes back, that only reading commands are sent, the two-way loop between driver and agent, the Events, and that neither the agent nor the view is told the fault, when the tones play, that nothing gives the fault away before the engine runs, and that a late correction does not restart a hold.

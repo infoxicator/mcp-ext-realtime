@@ -4,10 +4,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
 import { agentTurnRequestSchema, type AgentTurnRequest, type AgentTurnResult } from "../src/agent-protocol";
 import { FollowedSources, type Followed } from "../src/followed";
-import { invokeServerTool, probeAndConnectServer } from "../src/mcp-client";
+import { invokeServerTool, probeAndConnectServer, type ConnectedServer } from "../src/mcp-client";
 import { LiveModelBridge } from "../src/model-bridge";
 import { modelTools } from "../src/model-context";
-import type { ConsentRequest } from "../src/sources";
+import { acceptsMicrophone, type ConsentRequest } from "../src/sources";
 import { startUnseenServer, tank } from "./unseen-server";
 
 const call = (...calls: Array<[string, Record<string, unknown>]>): AgentTurnResult => ({ text: "", toolCalls: calls.map(([name, args]) => ({ id: crypto.randomUUID(), name, arguments: args })) });
@@ -17,13 +17,13 @@ async function until(check: () => unknown, what: string) {
   for (const deadline = Date.now() + 5_000; !check(); await delay(10)) if (Date.now() > deadline) assert.fail(`Timed out waiting for ${what}`);
 }
 
-async function setUp(t: TestContext, agree: (request: ConsentRequest) => boolean = () => true) {
+async function setUp(t: TestContext, agree: (request: ConsentRequest) => boolean = () => true, withheld?: (server: ConnectedServer) => string | undefined) {
   const running = await Promise.all(["lab-a", "lab-b"].map((name) => startUnseenServer({ name })));
   const servers = await Promise.all(running.map(({ url }) => probeAndConnectServer(url, () => {})));
   const asked: ConsentRequest[] = [];
   let shown: Followed[] = [];
   const followed = new FollowedSources({
-    servers: () => servers, consent: async (request) => { asked.push(request); return agree(request); }, onChange: (now) => { shown = now; },
+    servers: () => servers, consent: async (request) => { asked.push(request); return agree(request); }, onChange: (now) => { shown = now; }, withheld,
     connect: { WebSocket: WebSocket as never },
   });
   t.after(async () => {
@@ -113,4 +113,29 @@ test("a server's tool with the name of a host tool stays available under another
   const { servers } = await setUp(t);
   assert.ok(modelTools(servers.slice(0, 1), ["visit_tank"]).has("lab-a__visit_tank"));
   assert.ok(modelTools(servers.slice(0, 1)).has("visit_tank"));
+});
+
+test("what the user paused cannot be read through the history either", async (t) => {
+  let paused = false;
+  const { followed, shown } = await setUp(t, undefined, ({ name }) => paused && name === "lab-a" ? "The user paused it." : undefined);
+  const second = `lab-b/${tank.id}`;
+  const lookBack = (source: string) => followed.tools().find(({ name }) => name === "look_back")!.call({ source });
+  await followed.follow(tank.id);
+  await followed.follow(second);
+  await until(() => shown().every(({ history }) => history.kinds.length), "both");
+  assert.match((await lookBack(tank.id)).text, /Brine is 40%/);
+  const running = lookBack(tank.id);
+  paused = true;
+  for (const result of [await running, await lookBack(tank.id)]) assert.deepEqual(result, { text: "The user paused it.", images: [], isError: true });
+  assert.match((await lookBack(second)).text, /Brine is 40%/, "Another server is not paused");
+  paused = false;
+  assert.match((await lookBack(tank.id)).text, /Brine is 40%/);
+});
+
+test("the microphone is offered only where the connection carries sound", () => {
+  const source = { id: "table", title: "Table", profiles: ["webrtc", "websocket"], media: [{ kind: "audio", direction: "host-to-server" }] } as const;
+  const offered = { ...source, profiles: [...source.profiles], media: [...source.media] };
+  assert.equal(acceptsMicrophone(offered), true);
+  assert.equal(acceptsMicrophone(offered, "websocket"), false);
+  assert.equal(acceptsMicrophone({ ...offered, profiles: ["websocket"] }), false);
 });

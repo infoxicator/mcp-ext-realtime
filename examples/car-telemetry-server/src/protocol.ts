@@ -103,6 +103,8 @@ export interface Cockpit {
   brake: number;
   distance: number;
   grade: number;
+  /** The engine is off until the driver first accelerates. */
+  running: boolean;
 }
 
 export type CarMessage =

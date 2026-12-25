@@ -211,7 +211,7 @@ function BrowserApp() {
       {active && videoReady && issue && <div className="issue" role="status">{issue}</div>}
       <footer>
         <button type="button" disabled={testingCsp} onClick={() => void testCsp()}>
-          Test CSP (<code>connect-src 'none'</code>) Exfil
+          Test the sandbox
         </button>
         {!testingCsp && lastCspTest && <span role="status" className={lastCspTest.blocked ? "blocked" : "issue"} title={lastCspTest.detail}>
           {lastCspTest.blocked ? "Direct fetch and WebSocket blocked" : "A direct connection succeeded"}
