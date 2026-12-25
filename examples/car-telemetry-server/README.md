@@ -38,7 +38,7 @@ flowchart LR
 | --- | --- |
 | `car_open` | Opens the car in the MCP App and returns its state |
 | `car_get_readings` | The state, with up to 60 seconds of readings |
-| `car_coach_driver` | Shows the driver one instruction at once, with an optional target such as 80 to 101% load for 4 s. Also corrects or replaces the last one. Refused if it repeats the target that the driver is holding |
+| `car_coach_driver` | Shows the driver one instruction at once, with an optional target such as 80 to 101% load for 6 s. Also corrects or replaces the last one. Refused if it repeats the target that the driver is holding |
 | `car_give_diagnosis` | One try for each car. Refused until the car has been driven |
 
 ## How to Run
@@ -115,12 +115,12 @@ We ran the same scripted mechanic and driver through five ways of following the 
 
 | Way to follow the car | Agent's turn takes 1 s | 4 s | 20 s |
 | --- | --- | --- | --- |
-| Realtime observations | 4.3 s | 9.8 s | 31 s |
-| Resource subscription | 4.3 s | 9.9 s | 32 s |
-| Event with the whole state, twice a second | 4.2 s | 7.7 s | 31 s |
-| Tool, read in every turn | 4.1 s | 7.8 s | 35 s |
-| Events for warnings, finished and missed tests | 5.9 s | 11.9 s | 34 s |
-| **Right diagnosis within 170 s** | **50 of 50 drives** | **50 of 50** | **7 of 50, all with Events** |
+| Realtime observations | 3.7 s | 10.2 s | 31 s |
+| Resource subscription | 4.3 s | 10.2 s | 32 s |
+| Event with the whole state, twice a second | 4.2 s | 7.8 s | 32 s |
+| Tool, read in every turn | 4.1 s | 8.2 s | 35 s |
+| Events for warnings, finished and missed tests | 7.8 s | 13.9 s | 36 s |
+| **Right diagnosis within 170 s** | **50 of 50 drives** | **50 of 50** | **14 of 50, 7 of them with Events** |
 
 ### What it shows (Pros)
 
@@ -130,10 +130,10 @@ We ran the same scripted mechanic and driver through five ways of following the 
 
 ### What it does not show (Cons)
 
-- **It does not prove that Events cannot do this.** With an agent that answers in 1 to 4 seconds, every way found every fault. The well-designed Events corrected the driver 1 to 4 seconds later. An Event with the whole state twice a second did as well as realtime, though it is then a stream under another name.
+- **It does not prove that Events cannot do this.** With an agent that answers in 1 to 4 seconds, every way found every fault. The well-designed Events corrected the driver 4 to 6 seconds later than the rest. An Event with the whole state twice a second did as well as realtime, though it is then a stream under another name.
 - **For the model, realtime was no better than a resource subscription**, as in the [earlier measurements](../../evidence/README.md#2b-live-state-with-no-app-and-no-media).
 - **At 20 seconds, Events did better.** The others start a turn whenever the state changed, so they were often busy with a turn that had nothing to say when the test ended. The Events agent was idle and started at once.
-- The mechanic is a script, the turn times are chosen, there are 2 drives for each fault, and one author wrote every option. The 12-second wait before "not reached" is our choice too, and it sets how late Events are.
+- The mechanic is a script, the turn times are chosen, there are 2 drives for each fault, and one author wrote every option. A test counts as "not reached" 12 seconds after it could have been done. That wait is our choice too, and so is the 6-second hold of the full-load test. Together they set how late Events are.
 - **No live voice model was tested**, here or in the comparison. One blind drive with a text model (Claude Opus 5.6, called from outside the playground, with the scripted driver) found the misfire on its first try.
 
 Run it again (about 3 minutes, in real time), or see every drive in [`results/compare.json`](results/compare.json):

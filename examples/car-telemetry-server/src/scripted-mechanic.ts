@@ -15,7 +15,7 @@ export type Action =
 const tests = {
   drive: { text: "Drive normally, at about 50 km/h.", target: { signal: "speed", min: 40, max: 60, seconds: 3 } },
   idle: { text: "Stop and let the engine idle.", target: { signal: "speed", min: 0, max: 1, seconds: 4 } },
-  pull: { text: "Third gear. From 40 km/h, press the accelerator to the floor.", target: { signal: "load", min: 80, max: 101, seconds: 4 } },
+  pull: { text: "Third gear. From 40 km/h, press the accelerator to the floor.", target: { signal: "load", min: 80, max: 101, seconds: 6 } },
   stand: { text: "Stop again and wait. I am watching the temperature.", target: { signal: "speed", min: 0, max: 1, seconds: 35 } },
 } as const satisfies Record<string, { text: string; target: Target }>;
 type Test = keyof typeof tests;
@@ -103,19 +103,31 @@ export class ScriptedMechanic {
     const loaded = rows.filter(({ load }) => load >= 80);
     return found("vacuum_leak", rows.filter(({ speed, trim }) => speed < 3 && trim >= 14), 6, ({ trim }) => `Fuel trim is +${trim}% at idle`)
       ?? found("weak_fuel_pump", loaded.filter(({ trim, speed }) => trim >= 10 && speed > 15), 4, ({ trim }) => `Fuel trim climbs to +${trim}% at full load only`)
-      ?? found("ignition_misfire", loaded.filter(({ drop }) => drop >= 110), 5, ({ drop }) => `The engine speed drops by up to ${drop} rpm at full load`)
+      ?? found("ignition_misfire", loaded.filter((row) => row.drop >= 110 && this.steady(row)), 4, ({ drop }) => `The engine speed drops by up to ${drop} rpm at full load`)
       ?? found("slipping_clutch", this.slipping(rows), 4, ({ ratio }) => `The engine turns ${ratio} rpm per km/h at full load, more than in the same gear before`)
       ?? found("cooling_fan", rows.filter(({ speed, coolant }) => speed < 3 && coolant >= 103), 2, ({ coolant }) => `Coolant reaches ${coolant} C standing still, and is normal on the move`);
   }
 
-  /** Full load, with the engine turning faster than the same gear gives at light load around then. A gear change is a bigger step. */
-  private slipping(rows: Row[]): Row[] {
-    return rows.filter((row) => {
-      if (row.load < 80 || !row.ratio) return false;
-      const light = rows.filter(({ t, load, ratio }) => ratio && load < 75 && Math.abs(t - row.t) < 8).map(({ ratio }) => ratio);
-      // A gear is a ratio that several lines share. One line alone can be the middle of a gear change.
-      return light.some((gear) => light.filter((other) => Math.abs(other / gear - 1) < 0.02).length >= 2
-        && row.ratio / gear > 1.07 && row.ratio / gear < 1.22);
-    });
+  /** In one gear, before and after. The engine speed drops at every gear change, and that is no misfire. */
+  private steady({ t, ratio }: Row): boolean {
+    return [t - 0.5, t + 0.5].every((near) => Math.abs((this.rows.get(near)?.ratio ?? NaN) / ratio - 1) < 0.1);
   }
+
+  /** Full load, with the engine turning faster than the same gear gives at light load. A gear change is a bigger step, and a shorter one. */
+  private slipping(rows: Row[]): Row[] {
+    // A gear is a ratio that stays the same for a second and a half.
+    const gears = inARow(rows, ({ load, ratio }, first) => load < 75 && Math.abs(ratio / first.ratio - 1) < 0.02, 3).map(({ ratio }) => ratio);
+    return inARow(rows, (row) => row.load >= 80 && gears.some((gear) => row.ratio / gear > 1.07 && row.ratio / gear < 1.22), 4);
+  }
+}
+
+/** The lines that fit, where at least `count` of them follow each other. */
+function inARow(rows: Row[], fits: (row: Row, first: Row) => boolean, count: number): Row[] {
+  const runs: Row[][] = [];
+  for (const row of rows) {
+    const run = runs.at(-1);
+    if (run?.length && row.t - run.at(-1)!.t === 0.5 && fits(row, run[0])) run.push(row);
+    else runs.push(fits(row, row) ? [row] : []);
+  }
+  return runs.filter((run) => run.length >= count).flat();
 }
