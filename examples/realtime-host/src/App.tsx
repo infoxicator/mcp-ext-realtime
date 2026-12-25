@@ -42,6 +42,7 @@ import {
 } from "./mcp-client";
 import {
   AUTOMATIC_INTERVAL_MS,
+  isCallProvider,
   LiveModelBridge,
   modelModes,
   type LiveCallState,
@@ -145,7 +146,6 @@ export function App() {
   }, [modelSettings]);
   const apiKey = resolveApiKey(keyProvider);
   const model = modelSettings[provider]?.model ?? "";
-  const astraSettings = modelSettings["openai-astra-webrtc"];
   const astraKeyInput = resolveApiKey("openai-astra-webrtc");
   const astraKey = astraKeyInput.trim();
   const [enableMic, setEnableMic] = useState(true);
@@ -273,7 +273,7 @@ export function App() {
   useEffect(() => {
     modelBridgeRef.current?.configure({
       provider, apiKey: modelApiKey, model: provider === "mock-astra" ? "" : model,
-      autoReact, autoIntervalMs, enableMic: provider === "openai-astra-webrtc" && enableMic, serverKeyReady, scripted: envProviders.scripted,
+      autoReact, autoIntervalMs, enableMic: isCallProvider(provider) && enableMic, serverKeyReady, scripted: envProviders.scripted,
     });
   }, [provider, modelApiKey, model, autoReact, autoIntervalMs, enableMic, serverKeyReady, envProviders.scripted]);
 
@@ -635,20 +635,11 @@ export function App() {
       bridge.endLiveCall();
       return;
     }
-    setProvider("openai-astra-webrtc");
-    if (!astraKey && !envProviders.openaiConfigured) {
+    // Gemini takes calls only straight from the browser, so the server's key does not help there.
+    if (!modelApiKey.trim() && (provider === "gemini-live-ws" || !serverKeyReady)) {
       setOpenPopover("call-key");
       return;
     }
-    bridge.configure({
-      provider: "openai-astra-webrtc",
-      apiKey: astraKey,
-      model: astraSettings?.model ?? "",
-      autoReact,
-      autoIntervalMs,
-      enableMic,
-      serverKeyReady: envProviders.openaiConfigured,
-    });
     bridge.startLiveCall();
   };
 
@@ -692,7 +683,7 @@ export function App() {
   const stateFrom = modelState && STATE_WAY_LABELS[modelState.way];
   const receiving = [activeVideoStream && "video", activeAudioStream && "audio", observed && `live state (${stateFrom})`,
     activeSession && appDataFrom === activeSession && "app data"].filter((part) => typeof part === "string");
-  const sharedWithModel = modelShare(provider, { state: Boolean(observed), video: Boolean(activeVideoStream), audio: Boolean(activeAudioStream), callLive: callState === "live" });
+  const sharedWithModel = modelShare(provider, { state: Boolean(observed), video: Boolean(activeVideoStream), audio: Boolean(activeAudioStream), callLive: callState === "live", micInUse: callLocked && enableMic });
   const title = (live.status === "idle" ? activeApp?.title : live.source.title) ?? "MCP App";
   const selectedKey = keyProvider === "openai-astra-webrtc" ? astraKeyInput : apiKey;
   const settingsServerKeyReady = keyProvider === "openai-astra-webrtc" ? envProviders.openaiConfigured : serverKeyReady;
@@ -704,7 +695,7 @@ export function App() {
     : callState === "ending" ? "Ending Call…" : "Start Call";
   /** What the person has to do before a model can go on with what an App asked for. */
   const nextStep = live.status !== "open" ? null : provider === "mock-astra" && !envProviders.scripted ? "model" : modelState && !autoReact && sharing ? "follow" : null;
-  const showModelStatus = modelStatus !== "Ready" && modelStatus !== "Live call · Speak to Astra";
+  const showModelStatus = modelStatus !== "Ready" && !modelStatus.startsWith("Live call · Speak to");
 
   const handleNewChat = useCallback(() => {
     modelBridgeRef.current?.clearChat(true);
@@ -718,7 +709,8 @@ export function App() {
     setView(nextView);
   };
 
-  const showAstraCallControl = provider === "openai-astra-webrtc" || callLocked;
+  const showCallControl = isCallProvider(provider) || callLocked;
+  const callName = provider === "gemini-live-ws" ? "Gemini" : "Astra";
   const composerPlaceholder = provider === "openai-astra-webrtc"
     ? "Ask Astra or type a message…"
     : `Message ${modelLabels[provider].short}…`;
@@ -774,7 +766,7 @@ export function App() {
                   model={model}
                   serverKeyReady={settingsServerKeyReady}
                   callLocked={callLocked}
-                  missingCallKey={openPopover === "call-key" && provider === "openai-astra-webrtc" && !astraKey}
+                  missingCallKey={openPopover === "call-key" && !modelApiKey.trim()}
                   enableMic={enableMic}
                   autoReact={autoReact}
                   autoIntervalMs={autoIntervalMs}
@@ -883,7 +875,7 @@ export function App() {
 
             <ModelFeed entries={modelFeed} visible={view === "chat"} emptyTitle={callState === "live" ? "You’re on a call" : "Start a conversation"}
               emptyMessage={callState === "live"
-                ? (enableMic ? "Speak to Astra or type a message." : "Type a message to Astra.")
+                ? (enableMic ? `Speak to ${callName} or type a message.` : `Type a message to ${callName}.`)
                 : feedAttached ? "Ask about what is live, or what you see on the stage." : "Open a live feed, choose a model, or type a message."}
             />
 
@@ -997,7 +989,7 @@ export function App() {
                       )}
                     </div>
 
-                    {showAstraCallControl && (
+                    {showCallControl && (
                       <div className="call-controls">
                         <button type="button" className={`button call-button ${callLocked ? "end" : "start"}`}
                           disabled={callState === "ending"} onClick={handleToggleLiveCall}>
@@ -1129,13 +1121,14 @@ function LiveState({ source, content }: { source?: RealtimeSource; content: Obse
   );
 }
 
-function modelShare(provider: ModelProviderKind, { state, video, audio, callLive }: { state: boolean; video: boolean; audio: boolean; callLive: boolean }): string {
+function modelShare(provider: ModelProviderKind, { state, video, audio, callLive, micInUse }: { state: boolean; video: boolean; audio: boolean; callLive: boolean; micInUse: boolean }): string {
   if (provider === "openai-astra-webrtc" && !callLive) return "nothing until you call";
   const live = provider === "openai-astra-webrtc" || provider === "gemini-live-ws";
   const parts = [
     state && "live state",
     video && provider !== "mock-astra" && (provider === "openai-astra-webrtc" ? "video" : live ? "1 fps video" : "video frames"),
-    audio && provider === "gemini-live-ws" && "audio",
+    // It takes one sound, and in a call that is the user's voice.
+    audio && provider === "gemini-live-ws" && !micInUse && "audio",
   ].filter(Boolean);
   if (!parts.length) return "nothing yet";
   return `${parts.join(", ")}${live ? "" : " when it runs"}`;

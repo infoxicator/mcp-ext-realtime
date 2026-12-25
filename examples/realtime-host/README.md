@@ -63,7 +63,7 @@ flowchart LR
 | **GPT-6.3 Astra Live** (WebRTC) | Direct remote WebRTC video `addTrack` + bidirectional voice + tools | `OPENAI_API_KEY` env var or Settings UI |
 | **Anthropic Claude** (`claude-opus-5-6`, `claude-sonnet-4-5`) | Video frames + live state + tools | `ANTHROPIC_API_KEY` env var or Settings UI |
 | **Gemini Agent** (`gemini-4-neon`, `gemini-2.5-pro`, `gemini-2.5-flash`) | Video frames + live state + tools | `GEMINI_API_KEY` env var or Settings UI |
-| **Gemini Live** (`gemini-4-live`, WebSocket) | 1 fps video + audio + live state | Browser `GEMINI_API_KEY` in Settings UI |
+| **Gemini Live** (`gemini-4-live`, WebSocket) | Voice call or typed chat, 1 fps video + live state + tools. In a call with a microphone it does not get the source's sound, because it takes one sound only | Browser `GEMINI_API_KEY` in Settings UI |
 
 ## How to Run
 

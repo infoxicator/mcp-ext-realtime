@@ -81,7 +81,7 @@ Two loops work at once, because no model answers fast enough for "keep it thereâ
 - **A correction that comes too late is not spoken.** The agent can say "further" when you have just floored it. The server refuses an instruction that repeats the target you are holding, and the host has the voice say something only after the tool accepted it.
 - **Tones** can be turned off. Leave **Read aloud** off in a call, or you hear everything twice.
 - **Tested without OpenAI.** A stand-in played the voice service over a real WebRTC call in Chrome, and fixed rules played the model. How the real voice sounds, how soon it speaks and how it copes with road noise is not tested.
-- The other voice model in the playground, Gemini Live, takes no microphone here. Text models such as Claude have no voice in the playground: turn on **Read aloud** to hear their instructions, and type to answer.
+- **Gemini Live** takes calls too, but follows the car less closely: at most one turn every 10 seconds, and the voice speaks in each. It was tested only against a stand-in for Google's server. Text models such as Claude have no voice in the playground: turn on **Read aloud** to hear their instructions, and type to answer.
 
 ### With no key
 
