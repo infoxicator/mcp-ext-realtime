@@ -7,7 +7,7 @@
   --border: #2a3244;
   --secondary: #a4afc5;
   --accent: #66e4d6;
-  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }

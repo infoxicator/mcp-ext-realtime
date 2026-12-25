@@ -75,6 +75,7 @@ h2 { font-size: 15px; font-weight: 640; }
   font: 11px/1.2 var(--mono);
   white-space: nowrap;
 }
+.pill[class*="process-"] { text-transform: capitalize; }
 .connection i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .online, .nominal, .process-running { color: #88e8be; background: #152a25; border-color: #285246; }
 .fault { color: #ffc59a; background: #35231b; border-color: #644229; }

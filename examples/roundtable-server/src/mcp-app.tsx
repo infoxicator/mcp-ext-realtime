@@ -57,7 +57,11 @@ const NOT_DONE: Record<string, string> = {
   busy: "another agent was first", replaced: "it chose something else", withdrawn: "it took that back", left: "it lost its connection",
 };
 const APPROVAL = "Yes, go ahead.";
-const colour = (id: number) => `c${id % 6}`;
+/** An agent of the demo keeps its colour from the start page. The others share the rest. */
+const colour = ({ id, name }: { id: number; name?: string }) => {
+  const agent = DEMO_AGENTS.findIndex((demo) => demo === name);
+  return `c${agent < 0 ? [0, 1, 5][id % 3] : agent + 2}`;
+};
 const seconds = (ms?: number) => ms === undefined ? "–" : ms < 1_000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 
 function App() {
@@ -193,7 +197,7 @@ function App() {
       {!running && (
         <section className="start" aria-label="Start">
           <ul className="cast">
-            {DEMO_AGENTS.map((name, i) => <li key={name} className={colour(i + 2)}><span className="face">{name.slice(0, 1)}</span><span><b>{name}</b><small>{KNOWS[name]}</small></span></li>)}
+            {DEMO_AGENTS.map((name, id) => <li key={name} className={colour({ id, name })}><span className="face">{name.slice(0, 1)}</span><span><b>{name}</b><small>{KNOWS[name]}</small></span></li>)}
           </ul>
           <Choice label="Who plays the agents?" value={setup.brains}
             options={(Object.keys(ANSWERS) as Brains[]).map((brains) => [brains, ANSWERS[brains].label(view)])}
@@ -215,7 +219,7 @@ function App() {
           <div className="top">
             <ul className="people">
               {state?.participants.map((participant) => (
-                <li key={participant.id} className={`${colour(participant.id)} ${speaking.has(participant.id) ? "speaking" : ""}`}>
+                <li key={participant.id} className={`${colour(participant)} ${speaking.has(participant.id) ? "speaking" : ""}`}>
                   <span className="face">{participant.name.slice(0, 1)}</span>
                   <b>{participant.name}</b>
                   {participant.kind === "agent" && !running && (
@@ -234,7 +238,7 @@ function App() {
           <p className="now" role="status">{now}</p>
           <div className="turns" aria-live="polite">
             {turns.map((turn) => (
-              <article key={turn.key} className={`${colour(turn.from)} ${turn.done ? "" : "open"} ${turn.from === you ? "mine" : ""}`}>
+              <article key={turn.key} className={`${colour({ id: turn.from, name: people[turn.from]?.name })} ${turn.done ? "" : "open"} ${turn.from === you ? "mine" : ""}`}>
                 <b>{people[turn.from]?.name ?? "Someone"}</b>
                 <p>
                   {turn.text || (turn.done && !turn.cut ? "(spoke, not written down)" : "")}
