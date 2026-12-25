@@ -256,7 +256,7 @@ compare realtime with tools, subscriptions, Events and server history on the sam
 
 ### MCP Client Inspector & CSP Exfil Proof
 
-![MCP Client Inspector showing all 11 online servers, CSP enforcement, and wire logs](docs/screenshots/host-playground-inspector.png)
+![MCP Client Inspector showing the servers, the sources and tools of one of them, and the protocol trace](docs/screenshots/host-playground-inspector.png)
 
 ---
 

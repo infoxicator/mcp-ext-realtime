@@ -72,8 +72,9 @@ const END_REASONS: Record<EndReason, string> = {
   source_ended: "The source ended",
 };
 
-export const acceptsMicrophone = (source: RealtimeSource) =>
-  Boolean(source.media?.some(({ kind, direction }) => kind === "audio" && direction === "host-to-server"));
+/** Only WebRTC carries sound to the server. A WebSocket has messages only. */
+export const acceptsMicrophone = (source: RealtimeSource, profile = source.profiles[0]) =>
+  profile === "webrtc" && Boolean(source.media?.some(({ kind, direction }) => kind === "audio" && direction === "host-to-server"));
 
 /** The realtime connection the host owns. There is one at a time, and opening another replaces it. */
 export class SourceController {
@@ -128,7 +129,7 @@ export class SourceController {
       if (!source) throw new Error(`${server.name} does not offer the source "${sourceId}".`);
       if (options.confirm && !await this.options.consent({ kind: "connect", server, source }, signal)) return undefined;
       signal.throwIfAborted();
-      if (!stateOnly && acceptsMicrophone(source) && await this.options.consent({ kind: "microphone", server, source }, signal)) {
+      if (!stateOnly && acceptsMicrophone(source, options.profile) && await this.options.consent({ kind: "microphone", server, source }, signal)) {
         microphone = await this.options.getMicrophone().catch((error: unknown) => {
           this.options.onNotice?.(`The microphone is not shared: ${error instanceof Error ? error.message : String(error)}`);
           return undefined;

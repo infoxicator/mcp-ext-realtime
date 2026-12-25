@@ -3,6 +3,7 @@ import type { RealtimeSource } from "@mcp-realtime/ext-realtime/protocol";
 import { Activity, ArrowUpRight, Plus, RefreshCw, ShieldAlert, ShieldCheck, Video, X } from "lucide-react";
 import { useLayoutEffect, useRef, type FormEvent } from "react";
 import type { ConnectedServer, WireLogEntry } from "./mcp-client";
+import { ToolRunner } from "./ToolRunner";
 
 export interface CspProofState {
   tested: boolean;
@@ -42,7 +43,7 @@ interface McpInspectorProps {
   onOpenSource: (server: ConnectedServer, descriptor: RealtimeSource, profile: Profile) => void;
   onCloseSource: () => void;
   onViewApp: () => void;
-  onCallTool: (server: ConnectedServer, toolName: string) => void;
+  onCallTool: (server: ConnectedServer, toolName: string, args: Record<string, unknown>) => void;
 }
 
 export function McpInspector({
@@ -105,9 +106,8 @@ export function McpInspector({
                     <span className={`status-dot ${server.status}`} aria-hidden="true" />
                     <span className="server-name">
                       <strong>{server.name}</strong>
-                      <span className="muted">{server.url}</span>
+                      <span className="muted">{server.status === "online" ? server.url.replace(/^https?:\/\//, "") : "Offline"}</span>
                     </span>
-                    <span className="server-status muted">{server.status === "online" ? "Online" : "Offline"}</span>
                   </button>
                 ))}
               </div>
@@ -117,60 +117,60 @@ export function McpInspector({
                 <button type="submit" className="button secondary" disabled={isRefreshing}><Plus size={14} /> Add</button>
               </form>
             </section>
+          </div>
 
+          <div className="inspector-column">
             <section className="inspector-panel">
-              <h2>Advertised Sources</h2>
+              <div className="section-heading">
+                <h2>{selectedServer?.name ?? "No server selected"}</h2>
+                {selectedServer?.status === "online" && <span className="muted">version {selectedServer.version}</span>}
+              </div>
               {!selectedServer || selectedServer.status === "offline" ? (
                 <p className="inspector-note">{selectedServer?.error ?? "Select an online server."}</p>
-              ) : selectedServer.sources.length === 0 ? (
-                <p className="inspector-note">This server advertises no sources.</p>
-              ) : (
+              ) : <>
+                <h3>Live sources</h3>
+                {selectedServer.sources.length === 0 && <p className="inspector-note">{selectedServer.supportsRealtime ? "It offers none now." : "This server does not use the realtime extension."}</p>}
                 <div className="source-list">
                   {selectedServer.sources.map((source) => (
                     <article key={`${selectedServer.url}:${source.id}`} className="source-card">
-                      <h3>{source.title}</h3>
-                      {source.description && <p>{source.description}</p>}
-                      <div className="source-id">
-                        <code>{source.id}</code>
-                        {source.media && <span>{source.media.map(({ kind, direction }) => `${kind} ${direction}`).join(" · ")}</span>}
+                      <div>
+                        <h4>{source.title}</h4>
+                        {source.description && <p>{source.description}</p>}
+                        <div className="source-id">
+                          <code>{source.id}</code>
+                          {source.media && <span>{source.media.map(({ kind, direction }) => `${kind} ${direction === "host-to-server" ? "in" : "out"}`).join(" · ")}</span>}
+                        </div>
                       </div>
                       <div className="button-row">
                         {source.profiles.map((profile) => (
                           <button key={profile} type="button" className="button secondary"
                             onClick={() => onOpenSource(selectedServer, source, profile)}>
                             {profile === "webrtc" ? <Video size={14} /> : <Activity size={14} />}
-                            Open {profile.toUpperCase()}
+                            Open over {profile === "webrtc" ? "WebRTC" : "WebSocket"}
                           </button>
                         ))}
                       </div>
                     </article>
                   ))}
                 </div>
-              )}
+                <h3>Tools</h3>
+                {selectedServer.tools.length
+                  ? <ToolRunner key={selectedServer.url} tools={selectedServer.tools} result={toolResult} onCall={(name, args) => onCallTool(selectedServer, name, args)} />
+                  : <p className="inspector-note">No tools available.</p>}
+              </>}
             </section>
 
             <section className="inspector-panel">
-              <h2>Stateless MCP Tools</h2>
-              {selectedServer?.tools.length ? (
-                <div className="button-row">
-                  {selectedServer.tools.map((tool) => (
-                    <button key={tool.name} type="button" className="button tool-chip" title={tool.description}
-                      disabled={toolResult?.status === "running"} onClick={() => onCallTool(selectedServer, tool.name)}>
-                      {tool.name}
-                    </button>
-                  ))}
-                </div>
-              ) : <p className="inspector-note">No tools available.</p>}
+              <h2>Protocol trace</h2>
+              <WireTrace logs={wireLogs} visible={visible} />
             </section>
-          </div>
 
-          <div className="inspector-column">
             <section className="inspector-panel">
               <div className="section-heading">
-                <h2>Sandbox CSP Proof</h2>
+                <h2>App sandbox</h2>
                 <span className={`csp-state ${cspProof.blocked ? "safe" : "unsafe"}`}>
                   {cspProof.blocked ? <ShieldCheck size={15} /> : <ShieldAlert size={15} />}
-                  {cspProof.tested ? (cspProof.blocked ? "Verified" : "Check failed") : "Enforced"}
+                  {cspProof.tested ? (cspProof.blocked ? "Tested" : "Test failed") : "Not tested yet"}
                 </span>
               </div>
               <p><code>{connectPolicy}</code></p>
@@ -180,23 +180,6 @@ export function McpInspector({
                   Fetch {cspProof.fetchBlocked ? "blocked" : "allowed"} · WebSocket {cspProof.wsBlocked ? "blocked" : "allowed"}
                 </p>
               )}
-            </section>
-
-            <section className="inspector-panel">
-              <h2>Protocol Wire Trace</h2>
-              <WireTrace logs={wireLogs} visible={visible} />
-            </section>
-
-            <section className="inspector-panel tool-result" aria-live="polite">
-              <h2>Tool Result</h2>
-              {toolResult ? (
-                <>
-                  <code>{toolResult.name}</code>
-                  {toolResult.status === "running" && <p className="inspector-note">Running tool…</p>}
-                  {toolResult.status === "error" && <p className="inline-error">{toolResult.message}</p>}
-                  {toolResult.status === "done" && <pre>{JSON.stringify(toolResult.value, null, 2)}</pre>}
-                </>
-              ) : <p className="inspector-note">Run a tool to inspect its response.</p>}
             </section>
           </div>
         </div>

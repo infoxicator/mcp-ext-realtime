@@ -58,7 +58,7 @@ flowchart LR
 
 | Provider | Vision / Media | Setup |
 | --- | --- | --- |
-| **Mock (Zero-Key)** *(default)* | Live state only; calls any tool you name (e.g. `doc_get_state`, `disco_apply_patch {"bpm":128}`) | Works out of the box, no API key needed |
+| **Mock (no key, not a model)** *(default)* | Live state only; calls any tool you name (e.g. `doc_get_state`, `disco_apply_patch {"bpm":128}`) | Works out of the box, no API key needed |
 | **OpenAI Agent** (`gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.1-sol`) | Video frames + live state + tools | `OPENAI_API_KEY` env var or Settings UI |
 | **GPT-6.3 Astra Live** (WebRTC) | Direct remote WebRTC video `addTrack` + bidirectional voice + tools | `OPENAI_API_KEY` env var or Settings UI |
 | **Anthropic Claude** (`claude-opus-5-6`, `claude-sonnet-4-5`) | Video frames + live state + tools | `ANTHROPIC_API_KEY` env var or Settings UI |

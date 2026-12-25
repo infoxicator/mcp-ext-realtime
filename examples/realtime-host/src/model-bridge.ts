@@ -249,6 +249,11 @@ export class LiveModelBridge {
     return !this.sharing && this.live?.server.url === server.url;
   }
 
+  /** Why the model gets nothing from this server now, or undefined if it does. */
+  withheld(server: ConnectedServer): string | undefined {
+    return this.isPaused(server) ? this.pausedText() : undefined;
+  }
+
   /** The servers or their tools changed. */
   updateTools(): void {
     this.astra?.updateTools();
