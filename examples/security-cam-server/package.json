@@ -5,7 +5,7 @@
   "description": "Demo 1 (WebRTC): Remote Security Cam MCP Server + MCP App viewer for 'Connect to my security cam feed and tell me what you see' (GPT-6.3 Astra / Gemini Live).",
   "scripts": {
     "build:ui": "INPUT=mcp-app.html vite build",
-    "build:server": "tsc -p tsconfig.server.json",
+    "build:server": "tsc -p tsconfig.server.json && cp -R assets/* dist/assets/",
     "build": "pnpm run build:ui && pnpm run build:server",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",

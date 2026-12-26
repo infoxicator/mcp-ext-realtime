@@ -1,0 +1,72 @@
+{
+  "van": {
+    "width": 1058,
+    "height": 663,
+    "y": 0
+  },
+  "box": {
+    "width": 161,
+    "height": 120,
+    "y": 663
+  },
+  "visitor0": {
+    "width": 172,
+    "height": 356,
+    "y": 783
+  },
+  "visitor1": {
+    "width": 175,
+    "height": 355,
+    "y": 1139
+  },
+  "visitor2": {
+    "width": 177,
+    "height": 355,
+    "y": 1494
+  },
+  "visitor3": {
+    "width": 178,
+    "height": 355,
+    "y": 1849
+  },
+  "visitor4": {
+    "width": 180,
+    "height": 355,
+    "y": 2204
+  },
+  "van-lit": {
+    "width": 1058,
+    "height": 663,
+    "y": 2559
+  },
+  "box-lit": {
+    "width": 161,
+    "height": 120,
+    "y": 3222
+  },
+  "visitor0-lit": {
+    "width": 172,
+    "height": 356,
+    "y": 3342
+  },
+  "visitor1-lit": {
+    "width": 175,
+    "height": 355,
+    "y": 3698
+  },
+  "visitor2-lit": {
+    "width": 177,
+    "height": 355,
+    "y": 4053
+  },
+  "visitor3-lit": {
+    "width": 178,
+    "height": 355,
+    "y": 4408
+  },
+  "visitor4-lit": {
+    "width": 180,
+    "height": 355,
+    "y": 4763
+  }
+}
