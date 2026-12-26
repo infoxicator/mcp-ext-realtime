@@ -11,7 +11,9 @@ import {
 } from "./protocol.js";
 import { Cues, Tones } from "./cues.js";
 import { Dial, number, TargetGauge } from "./instruments.js";
-import { drawRoad, Travel } from "./road.js";
+import { driverView, fallback, type CameraMode } from "./driver-view.js";
+import { component } from "./engine-view.js";
+import { Travel } from "./road.js";
 import { Strips } from "./strips.js";
 import "./styles.css";
 
@@ -87,6 +89,19 @@ function CarDiagnosis() {
   const cues = useRef(new Cues(tones.current.play));
   const canvas = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<Status | null>(null);
+  const view = useRef<ReturnType<typeof driverView>>(null);
+  const [webgl, setWebgl] = useState(false);
+  const [mode, setMode] = useState<CameraMode>("Chase");
+  const answer = status?.car.kind === "simulated" ? status.finding?.answer : undefined;
+  useEffect(() => {
+    const stage = driverView(canvas.current!);
+    view.current = stage;
+    setWebgl(Boolean(stage));
+    return () => stage?.close();
+  }, []);
+  useEffect(() => {
+    if (!answer && mode === "X-ray") setMode("Chase");
+  }, [answer, mode]);
   const [aloud, setAloud] = useState(false);
   const [beeps, setBeeps] = useState(true);
   const [notice, setNotice] = useState("");
@@ -199,17 +214,9 @@ function CarDiagnosis() {
         send({ type: "car:pedals", throttle, brake });
       }
       const target = canvas.current;
-      const context = target?.getContext("2d");
-      if (target && context) {
-        const scale = Math.min(2, window.devicePixelRatio || 1);
-        const [width, height] = [target.clientWidth, target.clientHeight];
-        if (target.width !== Math.round(width * scale) || target.height !== Math.round(height * scale)) {
-          target.width = Math.round(width * scale);
-          target.height = Math.round(height * scale);
-        }
-        context.setTransform(scale, 0, 0, scale, 0, 0);
-        drawRoad(context, width, height, travel.current.advance(connected ? seconds : 0));
-      }
+      const road = travel.current.advance(connected && !status?.finding ? seconds : 0);
+      if (view.current) view.current.draw(road, mode, answer);
+      else if (target) fallback(target, road);
       if (now - drawnAt > 100) {
         drawnAt = now;
         redraw((count) => count + 1);
@@ -217,7 +224,7 @@ function CarDiagnosis() {
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [connected, simulated, send]);
+  }, [connected, simulated, send, mode, answer, status?.finding]);
 
   const instruction = status?.instruction?.status === "active" ? status.instruction : null;
   const finding = status?.finding;
@@ -302,6 +309,11 @@ function CarDiagnosis() {
     <main>
       <section className="windscreen" aria-label="The road ahead">
         <canvas ref={canvas} aria-hidden="true" />
+        {webgl && <div className="view-switch" role="group" aria-label="Driver view">
+          {(["Chase", "Cockpit", "X-ray"] as const).map(name => name === "X-ray" && !answer ? null :
+            <button type="button" key={name} aria-pressed={mode === name} onClick={() => setMode(name)}>{name}</button>)}
+        </div>}
+        {answer && mode === "X-ray" && <div className="part-name">{component[answer]}</div>}
         <div className="overlay">
           <div className={`call ${finding ? "found" : instruction ? "active" : ""}`} aria-live="polite">{card()}</div>
           {notice && <p className="notice" role="status">{notice}<button type="button" aria-label="Dismiss" onClick={() => setNotice("")}>×</button></p>}
@@ -323,7 +335,7 @@ function CarDiagnosis() {
           <div className="lamps">
             {simulated && <span title="The agent cannot see the gear, because OBD-II does not report it."><b className="gear">{cockpit.current ? cockpit.current.gear || "N" : "–"}</b>{cockpit.current?.automatic === false ? "Manual" : "Automatic"}</span>}
             <span className={status?.codes.length ? "lit" : ""}><CircleAlert size={16} aria-hidden="true" />{status?.codes.length ? status.codes.map((code) => CODES[code] ? `${code}, ${CODES[code]}` : code).join("; ") : "Engine light off"}</span>
-            <span className={(now?.coolant ?? 0) >= 110 ? "lit hot" : ""}><Thermometer size={16} aria-hidden="true" />{number(now?.coolant)} °C</span>
+            <span className={(now?.coolant ?? 0) >= 103 ? "lit hot" : ""}><Thermometer size={16} aria-hidden="true" />{number(now?.coolant)} °C</span>
           </div>
           {simulated && <div className="pedals">
             <Pedal name="Brake" depth={cockpit.current?.brake ?? 0} onTouch={(depth) => { feet.current.touch("brake", canDrive ? depth : undefined); }} />

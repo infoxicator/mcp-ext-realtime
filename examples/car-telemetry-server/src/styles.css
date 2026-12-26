@@ -129,3 +129,25 @@ footer [aria-pressed="true"] { border-color: rgba(255, 180, 84, .6); color: var(
   .strips { grid-template-columns: minmax(0, 1fr); }
   footer .csp { margin-left: 0; }
 }
+
+.view-switch, .part-name {
+  position: absolute; z-index: 2; right: 18px; top: 16px; display: flex; padding: 3px;
+  background: #080e17e8; border: 1px solid #ffffff24; border-radius: 11px;
+}
+.view-switch button { background: transparent; color: #b7c9dc; border-color: transparent; min-height: 30px; }
+.view-switch button[aria-pressed=true] { color: #fff; background: #35485d; }
+.part-name { top: auto; bottom: 20px; padding: 9px 14px; align-items: center; gap: 9px; }
+.part-name::before { content: ""; height: 9px; width: 9px; border-radius: 50%; background: #ff622b; }
+@media (min-width: 860px) {
+  .overlay { align-items: flex-start; }
+  .call { width: min(37%,440px); text-align: left; padding: 15px 18px; }
+  .call strong { font-size: clamp(18px, 1.8vw, 23px); }
+  .answers { width: 37%; justify-content: flex-start; }
+  .choices { justify-content: flex-start; }
+}
+@media (max-width: 859px) {
+  .overlay { padding-top: 60px; }
+  .windscreen { min-height: 610px; }
+  .view-switch { top: 10px; }
+  .part-name { bottom: 4px; }
+}
