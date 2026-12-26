@@ -157,6 +157,9 @@ importers:
       react-dom:
         specifier: ^19.2.0
         version: 19.3.1(react@19.3.1)
+      werift:
+        specifier: ^0.22.0
+        version: 0.22.9(supports-color@8.1.1)
       zod:
         specifier: ^4.2.0
         version: 4.6.7
@@ -164,6 +167,9 @@ importers:
       '@mcp-realtime/state-compare':
         specifier: workspace:*
         version: link:../../packages/state-compare
+      '@mcp-realtime/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
       '@modelcontextprotocol/client':
         specifier: ^2.6.0
         version: 2.6.0

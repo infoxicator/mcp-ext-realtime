@@ -1,10 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { act, done, opened } from "@mcp-realtime/demo-state";
-import { RealtimeRegistry } from "@mcp-realtime/ext-realtime/server";
+import { RealtimeRegistry, type RealtimeServerConnection } from "@mcp-realtime/ext-realtime/server";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
+import { MediaStreamTrack, type RTCPeerConnection } from "werift";
 import { z } from "zod";
+import { CarVideoRenderer } from "./src/car-sim-video.js";
+import { captureCarStill, startCarVideo, type CarCameraSource } from "./src/car-video.js";
 import { Drive, KEPT_SECONDS, type DriveOptions } from "./src/drive.js";
 import { APP_URI, CAR_SOURCE, CAR_STATE_URI, causes, causeSchema, READINGS_EVENT, targetSchema, TEST_EVENT, WARNING_EVENT } from "./src/protocol.js";
 
@@ -13,11 +16,16 @@ export const SERVER_NAME = "car-telemetry-server";
 const source = {
   id: CAR_SOURCE,
   title: "Live Car Diagnosis",
-  description: "A car while someone drives it: engine speed, load, fuel trim and more, what the driver is asked to do, and when they feel the fault.",
+  description: "Live video of the car and its dashboard alongside engine telemetry, driver instructions, and when the driver feels the fault.",
   stateResource: CAR_STATE_URI,
 };
 
-export function createCarServer(options: Pick<DriveOptions, "link" | "fault" | "random"> = {}) {
+export interface CarServerOptions extends Pick<DriveOptions, "link" | "fault" | "random"> {
+  camera?: CarCameraSource;
+}
+
+export function createCarServer(options: CarServerOptions = {}) {
+  const camera: CarCameraSource = options.camera ?? { kind: "sim" };
   const registry = new RealtimeRegistry();
   const events = new EventsExtension({ defaultNextPollMs: 1_000 });
   const warning = events.registerEvent(WARNING_EVENT, {
@@ -44,8 +52,55 @@ export function createCarServer(options: Pick<DriveOptions, "link" | "fault" | "
     onWarning: (data) => void warning.emit({ data }),
     onTestFinished: (data) => void testFinished.emit({ data }),
   });
-  registry.registerSource({ ...source, profiles: ["websocket"], data: ["observations", "app"] }, {
-    ...drive.handlers, describeState: () => [{ type: "text", text: drive.describe() }],
+
+  const stillRenderer = new CarVideoRenderer();
+  const videoSessions = new Map<string, { start: () => void; stop: () => Promise<void> }>();
+
+  function attachVideo(connection: RealtimeServerConnection, peer: RTCPeerConnection) {
+    const track = new MediaStreamTrack({ kind: "video" });
+    peer.addTransceiver(track, { direction: "sendonly" });
+    const renderer = new CarVideoRenderer();
+    let video: ReturnType<typeof startCarVideo> | undefined;
+    const fail = (error: Error) => {
+      if (connection.signal.aborted) return;
+      console.error(`[${SERVER_NAME}] video: ${error.message}`);
+      void connection.end("source_ended");
+    };
+    return {
+      start() {
+        video = startCarVideo(camera, track, () => renderer.render(drive.videoState()), connection.signal, fail);
+        video.catch(fail);
+      },
+      async stop() {
+        track.stop();
+        await video?.then((stopVideo) => stopVideo(), () => undefined);
+      },
+    };
+  }
+
+  registry.registerSource({
+    ...source,
+    profiles: ["webrtc", "websocket"],
+    media: [{ kind: "video", direction: "server-to-host" }],
+    data: ["observations", "app"],
+  }, {
+    describeState: () => [{ type: "text", text: drive.describe() }],
+    onPeer(connection, peer) {
+      videoSessions.set(connection.connectionId, attachVideo(connection, peer));
+    },
+    onConnect(connection) {
+      videoSessions.get(connection.connectionId)?.start();
+      drive.handlers.onConnect?.(connection);
+    },
+    onApp(connection, payload) {
+      drive.handlers.onApp?.(connection, payload);
+    },
+    async onClose(connection) {
+      const session = videoSessions.get(connection.connectionId);
+      videoSessions.delete(connection.connectionId);
+      drive.handlers.onClose?.(connection);
+      await session?.stop();
+    },
   });
 
   function createServer(): McpServer {
@@ -55,12 +110,27 @@ export function createCarServer(options: Pick<DriveOptions, "link" | "fault" | "
 
     registerAppTool(server, "car_open", {
       title: "Open the car",
-      description: "Open the live view of the car that the user drives, and read its state. Do this first. Then find the fault by asking the "
-        + "driver for one short test at a time, and watch the live readings while they do it.",
+      description: "Open the live video and telemetry view of the car that the user drives, and read its state. Do this first. Then find the fault by asking the "
+        + "driver for one short test at a time, and watch the live video and readings while they do it.",
       inputSchema: z.object({}),
       ...readOnly,
       _meta: { ui: { resourceUri: APP_URI } },
     }, async () => opened(source, drive.describe()));
+
+    server.registerTool("car_get_snapshot", {
+      title: "See the car now",
+      description: "Get one current picture from the car's cockpit & windscreen camera alongside its live state.",
+      inputSchema: z.object({}),
+      ...readOnly,
+    }, async () => {
+      const picture = await captureCarStill(camera, () => stillRenderer.render(drive.videoState()));
+      return {
+        content: [
+          { type: "text", text: drive.describe() },
+          { type: "image", data: picture.toString("base64"), mimeType: "image/jpeg" },
+        ],
+      };
+    });
 
     server.registerTool("car_get_readings", {
       title: "Read the car",

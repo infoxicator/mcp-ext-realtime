@@ -3,6 +3,7 @@ import type { RealtimeServerConnection, RealtimeSourceHandlers } from "@mcp-real
 import type { Duplex } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
 import { Elm327, openLink, poll, type Readings } from "./elm327.js";
+import type { CarVideoFrameState } from "./car-sim-video.js";
 import {
   causes, driverCommandSchema, signals, simulatedFaults,
   type CarInfo, type CarMessage, type Cause, type DriverCommand, type Finding, type Instruction, type Sample, type SimulatedFault, type Target,
@@ -82,6 +83,8 @@ export class Drive {
   finding: Finding | null = null;
   private hot = false;
   private driven = 0;
+  private obdDistance = 0;
+  private misfireFlashUntil = 0;
   private text = "";
   private describedAt = -Infinity;
   private reading?: AbortController;
@@ -145,6 +148,8 @@ export class Drive {
     this.finding = null;
     this.hot = false;
     this.driven = 0;
+    this.obdDistance = 0;
+    this.misfireFlashUntil = 0;
     this.startedAt = performance.now();
     if (!this.options.link) {
       const random = this.options.random ?? Math.random;
@@ -206,6 +211,10 @@ export class Drive {
     if (old > 0) this.samples.splice(0, old);
     const elapsed = previous ? Math.min(1, sample.t - previous.t) : 0;
     if ((sample.speed ?? 0) > 3) this.driven += elapsed;
+    this.obdDistance += ((sample.speed ?? 0) / 3.6) * elapsed;
+    if (previous?.rpm != null && sample.rpm != null && previous.rpm - sample.rpm > 120 && (sample.load ?? 0) > 65) {
+      this.misfireFlashUntil = performance.now() + 350;
+    }
 
     const hot = (sample.coolant ?? 0) >= HOT || (this.hot && (sample.coolant ?? 0) > HOT - 5);
     if (hot && !this.hot) this.options.onWarning?.({ kind: "overheating", second: this.round(), detail: `Coolant ${number(sample.coolant)} C` });
@@ -317,6 +326,26 @@ export class Drive {
   get rate(): number {
     const recent = this.samples.slice(-40);
     return recent.length > 1 ? (recent.length - 1) / Math.max(0.001, recent.at(-1)!.t - recent[0].t) : 0;
+  }
+
+  /** Current visual snapshot of the car for the live WebRTC video feed (never exposes gear or hidden fault). */
+  videoState(): CarVideoFrameState {
+    const now = this.samples.at(-1);
+    const cockpit = this.car?.cockpit;
+    return {
+      speed: now?.speed ?? 0,
+      rpm: now?.rpm ?? 0,
+      throttle: now?.throttle ?? 0,
+      brake: cockpit?.brake ?? 0,
+      load: now?.load ?? 0,
+      coolant: now?.coolant ?? 88,
+      distance: cockpit?.distance ?? this.obdDistance,
+      grade: cockpit?.grade ?? 0,
+      running: cockpit ? cockpit.running : (now?.rpm ?? 0) > 100,
+      codes: this.codes,
+      misfireFlash: performance.now() < this.misfireFlashUntil ? 1 : 0,
+      second: this.second,
+    };
   }
 
   /** What the driver sees and says, and the last ten seconds of the car. */

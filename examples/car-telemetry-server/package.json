@@ -22,10 +22,12 @@
     "lucide-react": "^0.511.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "werift": "^0.22.0",
     "zod": "^4.2.0"
   },
   "devDependencies": {
     "@mcp-realtime/state-compare": "workspace:*",
+    "@mcp-realtime/testing": "workspace:*",
     "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^22.10.0",
     "@types/react": "^19.2.2",

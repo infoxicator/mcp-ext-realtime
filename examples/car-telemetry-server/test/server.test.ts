@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { openHost, sameState, serve, textOf, until } from "@mcp-realtime/demo-state/testing";
+import { assertVideo, serve as serveMedia } from "@mcp-realtime/testing";
 import { EventsClientExtension } from "@modelcontextprotocol/client/ext/events";
 import { createCarServer } from "../server.js";
 import { ScriptedMechanic } from "../src/scripted-mechanic.js";
@@ -139,4 +140,31 @@ test("the scripted mechanic tells gear changes from a misfire and from a slippin
   assert.equal(found([...light, ...shifts]), undefined);
   assert.equal(found([...light, ...pull(220, 47)]), "ignition_misfire");
   assert.equal(found([...light, ...pull(0, 56)]), "slipping_clutch");
+});
+
+test("the car streams live WebRTC video alongside telemetry and returns JPEG snapshots", async (t) => {
+  const { registry, createServer, close } = createCarServer({ fault: "cooling_fan" });
+  t.after(close);
+  const server = await serveMedia(t, { registry, createMcpServer: createServer });
+  const host = await server.host();
+  const opened = await host.call("car_open");
+  const feed = await host.follow(opened);
+  assert.ok(feed.source.profiles.includes("webrtc"));
+  assert.deepEqual(feed.source.media, [{ kind: "video", direction: "server-to-host" }]);
+  await assertVideo(feed);
+
+  const snap = async () => {
+    const { content } = await host.call("car_get_snapshot");
+    const image = (content as Array<{ type: string; data?: string }>).find(({ type }) => type === "image");
+    return Buffer.from(image!.data!, "base64");
+  };
+  const parked = await snap();
+  assert.equal(parked.readUInt16BE(0), 0xffd8, "snapshot must be a valid JPEG");
+
+  const press = pedals(t, (cmd) => feed.connection.sendApp(cmd));
+  press(0.8);
+  await until(() => /Now: [2-9]\d km\/h/.test(feed.observations.at(-1) ?? ""), "the car to accelerate", 10_000);
+  const moving = await snap();
+  assert.equal(moving.readUInt16BE(0), 0xffd8);
+  assert.notDeepEqual(moving, parked, "the video snapshot must reflect the moving car");
 });
