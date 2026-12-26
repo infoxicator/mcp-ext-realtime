@@ -11,6 +11,7 @@ import {
   type OpsCommand, type OpsEvent, type OpsMessage, type OpsStatus,
   type ProcessOutput, type ProcessState, type TelemetryTick,
 } from "./ops-protocol.js";
+import { Reactor } from "./reactor.js";
 import { LiveTerminal } from "./live-terminal.js";
 import type { TerminalLink } from "@mcp-realtime/terminal-profile";
 import { PTY_SOURCE } from "./pty-protocol.js";
@@ -291,6 +292,7 @@ function LiveOps() {
           <span className="pill rate"><Activity size={14} aria-hidden="true" />{hertz}</span>
         </div>
         <div className="metrics">
+          {attached?.sourceId === TELEMETRY_SOURCE && <Reactor tick={latest} status={status} connected={connected} />}
           <MetricCard title="Reactor temperature" id="temperature" icon={Thermometer} value={latest?.tempC} unit="°C" history={history} series={temperatureSeries} max={110} threshold={TEMPERATURE_THRESHOLD} detail={latest ? `${latest.rpm.toLocaleString()} rpm` : undefined} />
           <MetricCard title="CPU / Load" id="cpu" icon={Cpu} value={latest?.cpuPercent} unit="%" history={history} series={cpuSeries} max={100} detail={latest ? `${latest.loadPercent}% load` : undefined} />
           <MetricCard title="Memory" id="memory" icon={HardDrive} value={latest?.memPercent} unit="%" history={history} series={memorySeries} max={100} />

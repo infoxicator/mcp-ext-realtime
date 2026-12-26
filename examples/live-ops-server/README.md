@@ -8,7 +8,11 @@ A real interactive **PTY terminal**, a simulated **20 Hz reactor**, and a shared
 ![Live Ops interactive terminal running ANSI Monitor in the Host Playground](../../docs/screenshots/live-ops-server.png)
 
 ### Live Ops Reactor Telemetry (20 Hz + Threshold Events)
-![Live Ops reactor telemetry running in the Host Playground](../../docs/screenshots/live-ops-reactor.png)
+![Reactor at high temperature with the six-second telemetry history](../../docs/screenshots/live-ops-reactor.png)
+
+The reactor view builds a pressure vessel locally with [Three.js (MIT)](THREE-LICENSE.txt). Its geometry and steam textures are original and bundled inline. Load controls the core brightness, the colour reaches red at the 88 °C threshold, and the relief vents open progressively above 65 °C. Turbine speed follows RPM at reduced visual speed. E-STOP closes the shield and extinguishes the core immediately, even before the next cooling sample arrives.
+
+The readings and controls remain available without WebGL 2. Reduced motion freezes the turbine and vapour animation. The terminal and job views do not mount the reactor.
 
 ## How It Works
 
