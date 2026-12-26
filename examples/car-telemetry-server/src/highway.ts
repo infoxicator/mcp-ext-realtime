@@ -1,4 +1,5 @@
 import * as T from "three";
+import { conifers } from "./trees.js";
 import { coupe } from "./coupe.js";
 import type { Travel } from "./road.js";
 
@@ -19,13 +20,13 @@ const asphalt=`
     float x=p.x-bend(m)+bend(metres)+z*heading+1.75;
     float side=abs(x);
     float dist=length(p.xz);
-    float noise=grain(vec2(x,m)*64.)*.31+grain(vec2(x,m)*18.)*.17;
+    float noise=grain(vec2(x,m)*64.)*.17+grain(vec2(x,m)*18.)*.17;
     float beam=smoothstep(2.,7.,z)*exp(-max(0.,z-14.)*.046)*lamps;
     float cone=1.-smoothstep(.42,1.,abs(abs(p.x)-.76)/max(.3,1.+z*.32));
     float pool=exp(-length(vec2(x-2.85,mod(m+18.,36.)-18.))*.32);
-    vec3 lighting=vec3(.113,.14,.192)+vec3(.43,.438,.454)*cone*beam+pool*vec3(.55,.35,.17);
+    vec3 lighting=vec3(.094,.118,.165)+vec3(.49,.514,.522)*cone*beam+pool*vec3(.55,.35,.17);
     float shoulder=smoothstep(3.55,3.67,side);
-    vec3 surface=mix(vec3(.69,.7,.76),vec3(.19,.29,.26),shoulder);
+    vec3 surface=mix(vec3(.69,.7,.76),vec3(.31,.38,.36),shoulder);
     float aa=min(.19,.01+fwidth(x));
     float marking=1.-smoothstep(.034,.06+aa,abs(side-3.34));
     if(mod(m,12.)<4.) marking+=1.-smoothstep(.046,.068+aa,side);
@@ -70,13 +71,10 @@ export function highway(){
   scene.add(new T.Mesh(new T.SphereGeometry(325,32,24),new T.ShaderMaterial({vertexShader,fragmentShader:sky,side:T.BackSide})));
 
   const transform=new T.Object3D();
-  const pine=new T.ConeGeometry(1,1,10,5);
-  const coords=pine.attributes.position;
-  for(let i=0;i<coords.count;i++){
-    const scale=.8+.42*hash(i);
-    coords.setXYZ(i,coords.getX(i)*scale,coords.getY(i)+.08*hash(i+1),coords.getZ(i)*scale);
-  }
-  pine.computeVertexNormals();
+  // Cross two cutout planes per conifer so the forest retains depth on bends.
+  const needles=new T.CanvasTexture(conifers()[2].dark);
+  needles.colorSpace=T.SRGBColorSpace;
+  const pine=new T.PlaneGeometry(1,1);
   function batch(geometry:T.BufferGeometry,material:T.Material,count:number){
     const mesh=new T.InstancedMesh(geometry,material,count);
     mesh.frustumCulled=false;
@@ -85,10 +83,24 @@ export function highway(){
   }
   const box=new T.BoxGeometry();
   const steel=new T.MeshPhongMaterial({color:0x596777});
-  const trees=batch(pine,new T.MeshLambertMaterial({color:0x0c2225}),1800);
+  const trees=batch(pine,new T.MeshBasicMaterial({map:needles,side:T.DoubleSide,alphaTest:.32}),900);
   const trunks=batch(box,new T.MeshLambertMaterial({color:0x201a1b}),450);
   const poles=batch(box,steel,160);
   const strips=batch(box,new T.MeshBasicMaterial({color:0xffc48a}),100);
+  const halos=batch(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
+    transparent:true,blending:T.AdditiveBlending,depthWrite:false,
+    vertexShader:`
+      varying vec2 v;
+      void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}
+    `,
+    fragmentShader:`
+      varying vec2 v;
+      void main(){
+        float r=length(v-.5);
+        gl_FragColor=vec4(1.,.622,.248,.57*pow(max(0.,1.-2.*r),3.));
+      }
+    `,
+  }),10);
   const oncoming=new T.Group();
   for(const k of [-1,1]){
     const lamp=new T.Mesh(new T.SphereGeometry(.142,10,8),new T.MeshBasicMaterial({color:0xffedce}));
@@ -96,7 +108,7 @@ export function highway(){
     oncoming.add(lamp);
   }
   scene.add(oncoming);
-  const batches=[trees,trunks,poles,strips];
+  const batches=[trees,trunks,poles,strips,halos];
   function put(mesh:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,d:number,angle=0){
     transform.position.set(x,y,-z);
     transform.rotation.y=angle;
@@ -123,10 +135,8 @@ export function highway(){
         const x=center(z)+k*(5.65+hash(seed)*21);
         const h=4+hash(seed+9)*12;
         put(trunks,x,h*.23,z,.245,h*.46,.26);
-        for(let l=0;l<4;l++){
-          const w=h*(.166-l*.028);
-          put(trees,x,h*(.35+l*.162),z,w,h*.48,w,seed+l);
-        }
+        put(trees,x,h*.5,z,h*.54,h,1,seed);
+        put(trees,x,h*.5,z,h*.54,h,1,seed+Math.PI/2);
       }
       for(let i=-1;i<=29;i++){
         const id=Math.floor(distance/6)+i, z=id*6-distance;
@@ -139,6 +149,7 @@ export function highway(){
           put(poles,x+.51,3.82,z,.09,7.64,.09);
           put(poles,x-.465,7.61,z,2.04,.082,.086);
           put(strips,x-1.226,7.53,z,.703,.109,.274);
+          put(halos,x-1.226,7.49,z-.18,6.6,6.6,1);
         }
       }
     }
@@ -149,13 +160,15 @@ export function highway(){
     camera.aspect=aspect;
     camera.fov=cockpit?61:aspect<1.4?55:39;
     if(cockpit){
-      camera.position.set(-.32,1.31+bob,.045);
-      camera.lookAt(-.24,1.135+grade*3,-5);
+      camera.position.set(-.32,1.32+bob,.069);
+      camera.lookAt(-.24,1.097+grade*3,-5);
     }else{
       camera.position.set(1.48,2.48+bob,7.38);
       camera.lookAt(0,1.02+grade*3,-1.68);
     }
+    if(aspect>1.75) camera.setViewOffset(1000*aspect,1000,-aspect*(cockpit?55:112),0,1000*aspect,1000);
+    else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   }
-  return {camera,scene,render};
+  return {camera,scene,render,needles};
 }

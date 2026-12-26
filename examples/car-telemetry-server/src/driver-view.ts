@@ -35,12 +35,13 @@ export function driverView(canvas: HTMLCanvasElement) {
     close(){
       observer.disconnect();
       for(const stage of [route,engine]) stage?.scene.traverse(o=>{
-        if(o instanceof T.Mesh){
+        if(o instanceof T.Mesh || o instanceof T.GridHelper){
           o.geometry.dispose();
           o.material.dispose();
           if(o instanceof T.InstancedMesh)o.dispose();
         }
       });
+      route.needles.dispose();
       renderer.dispose();
     },
   };

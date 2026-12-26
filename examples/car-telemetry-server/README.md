@@ -6,7 +6,7 @@ You drive a car with a fault. The agent watches the engine 20 times a second, te
 
 It reads a **real car** through an OBD-II adapter, or a **simulated car** that you drive with the arrow keys.
 
-![The agent corrects the driver in the middle of a full-throttle test](../../docs/screenshots/car-telemetry-server.png)
+![Chase camera with a live speed target and telemetry](../../docs/screenshots/car-telemetry-server.png)
 
 **Why it only works while you drive.** Each fault shows only under its own conditions. A parked car hides nearly all of them, and two of them store the same code (`P0171`):
 
@@ -150,3 +150,11 @@ pnpm --filter @mcp-realtime/car-telemetry-server test
 ```
 
 Checks the ELM327 replies, a link over TCP that drops and comes back, that only reading commands are sent, the two-way loop between driver and agent, the Events, and that neither the agent nor the view is told the fault, when the tones play, that nothing gives the fault away before the engine runs, and that a late correction does not restart a hold.
+
+## Driver cameras
+
+**Chase** follows the car from behind. **Cockpit** brings the camera inside the windscreen. The local view uses the existing speed and distance interpolation, grade and brake inputs, a seven-metre road and the same bend profile as the simulated VP8 camera. The coolant lamp follows the video at 103 °C. The separate server warning still uses its existing 110 °C threshold. Selecting a view does not change the agent's video or JPEG snapshot source.
+
+After a simulated diagnosis, **X-ray** highlights the component associated with the simulator's answer, including when the proposed diagnosis was wrong. A real OBD-II drive has no known answer. The engine is a schematic of the affected systems, not a repair diagram.
+
+The App bundles [Three.js (MIT)](THREE-LICENSE.txt). The vehicle body, engine, road shaders and roadside geometry are original to this example. The forest uses the existing procedural spruce textures. Without WebGL 2 the App keeps its original canvas windscreen.

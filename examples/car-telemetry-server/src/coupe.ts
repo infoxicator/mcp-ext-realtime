@@ -45,7 +45,14 @@ export function coupe(scene:T.Scene) {
     [1.87,.97,.17,.98,.85],[2.12,.91,.24,.936,.77]],paint);
   shell([[-1.26,.79,.768,.84,.68],[-.52,.807,.816,1.34,.619],[-.21,.811,.83,1.409,.635],
     [.48,.826,.85,1.4,.62],[1.47,.84,.877,1.026,.689],[1.61,.78,.894,.966,.66]],glass);
-  block(body,paint,0,1.384,.104,1.29,.061,.975,.03);
+  block(body,paint,0,1.382,.104,1.322,.062,1.016,.031);
+  block(body,trim,0,1.343,.617,1.195,.044,.036,.015);
+  block(body,lens,0,1.343,.64,.408,.022,.013,.005);
+  for(let j=0;j<8;j++){
+    block(body,trim,0,1.324-j*.04,.659+j*.105,1.19+j*.023,.005,.009);
+  }
+  block(body,trim,0,.985,2.079,1.789,.038,.16,.017);
+  block(body,paint,0,.592,2.171,1.704,.051,.056,.025);
   block(body,paint,0,.573,2.073,1.828,.689,.188,.088);
   block(body,trim,0,.74,2.154,1.796,.217,.092,.044);
   block(body,paint,0,.949,2.057,1.787,.052,.21,.023);
@@ -56,8 +63,17 @@ export function coupe(scene:T.Scene) {
   block(body,alloy,0,.513,2.201,.463,.122,.014,.006);
   for(let i=-3;i<=3;i++) block(body,trim,.054*i,.515,2.21,.029,.063,.008);
   for(let i=-3;i<=3;i++) block(body,trim,i*.125,.203,2.188,.025,.146,.119);
+  const brakeGlow=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{power:{value:1}},
+    vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 v;uniform float power;
+      void main(){gl_FragColor=vec4(1.,.033,.008,power*pow(max(0.,1.-length(v-.5)*2.),2.5));}`,
+  });
   const wheels:T.Group[]=[];
   for(const k of [-1,1]) {
+    const bloom=new T.Mesh(new T.PlaneGeometry(1.13,.64),brakeGlow);
+    bloom.position.set(k*.691,.767,2.24);
+    body.add(bloom);
     const pillar=block(body,paint,.697*k,1.166,.998,.115,.096,1.243,.046);
     pillar.rotation.x=.395;
     pillar.rotation.y=k*.096;
@@ -88,10 +104,18 @@ export function coupe(scene:T.Scene) {
   }
   // The wheel and coaming sit inside the near plane of the chase camera.
   block(cabin,trim,0,.898,-.88,2,.277,.67,.092);
-  block(cabin,paint,0,.969,-1.47,1.85,.077,1.43,.037).rotation.x=-.062;
+  block(cabin,glass,0,.874,-1.47,1.85,.077,1.43,.037).rotation.x=-.084;
+  block(cabin,trim,-.315,1.031,-.833,.77,.147,.412,.069);
+  block(cabin,trim,.08,1.66,-.772,.036,.24,.062,.015);
+  for(let i=0;i<14;i++) block(cabin,glass,.32+i*.025,.992,-.533,.016,.084,.032);
+  for(let i=0;i<2;i++) {
+    const dial=new T.Mesh(new T.TorusGeometry(.098,.003,6,40),beam);
+    dial.position.set(-.448+.26*i,.932,-.607);
+    cabin.add(dial);
+  }
   const steering=new T.Group();
   cabin.add(steering);
-  steering.position.set(-.32,1.027,-.485);
+  steering.position.set(-.32,.964,-.554);
   const ring=new T.Mesh(new T.TorusGeometry(.221,.022,12,56),trim);
   steering.add(ring);
   block(steering,alloy,0,0,0,.434,.033,.036,.012);
@@ -105,8 +129,9 @@ export function coupe(scene:T.Scene) {
   return {body,update(cockpit:boolean,distance:number,braking:boolean,lamps:boolean,turn:number){
     body.visible=!cockpit;
     cabin.visible=cockpit;
-    steering.rotation.z=-turn*2.7;
+    steering.rotation.z=-turn*.59;
     for(const wheel of wheels) wheel.rotation.x=-distance/.345;
+    brakeGlow.uniforms.power.value=braking?1.26:lamps?.58:0;
     tail.color.set(braking?0xff9682:lamps?0xff2b21:0x771019);
   }};
 }
