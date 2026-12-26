@@ -19,11 +19,13 @@
     "@mcp-realtime/ext-realtime": "workspace:*",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modelcontextprotocol/server": "^2.6.0",
+    "three": "^0.180.0",
     "zod": "^4.2.0"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^22.10.0",
+    "@types/three": "^0.180.0",
     "concurrently": "^9.2.1",
     "tsx": "^4.20.3",
     "typescript": "^5.9.3",

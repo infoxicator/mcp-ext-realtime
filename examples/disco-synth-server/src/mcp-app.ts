@@ -194,7 +194,7 @@ function renderEvent(event: SynthEvent): void {
 }
 
 const visualizer = new DiscoVisualizer(element<HTMLCanvasElement>("visualizer"), () => ({
-  tick: clock.visualTick(), playing: Boolean(clock.clock?.playing), energy: audio.energy(), visuals: arrangement.visuals,
+  tick: clock.visualTick(), playing: Boolean(clock.clock?.playing), energy: audio.energy(), arrangement,
 }), syncDeck);
 
 function sync(): void {

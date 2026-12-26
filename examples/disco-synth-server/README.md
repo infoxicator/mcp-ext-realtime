@@ -4,7 +4,7 @@
 
 A shared four-bar disco groove and live 3D studio where the **server owns the musical clock**. Each connected MCP App synthesizes audio locally with **Web Audio** inside its `connect-src 'none'` sandbox, so only musical state, beat pulses, and queued bar-boundary transitions travel over the wire — never raw audio.
 
-![Disco Studio running in the MCP Realtime Host Playground](../../docs/screenshots/disco-synth-server.png)
+![Disco Studio with the Neon Tunnel scene](../../docs/screenshots/disco-synth-server.png)
 
 ## How It Works
 
@@ -85,3 +85,9 @@ pnpm smoke:disco
 ### Against (Cons)
 - The clock is for the App, not the model. The model changes the groove a few times a minute, and a tool call or a subscription is quick enough for that.
 - One person listening alone needs no server clock.
+
+## Stage rendering
+
+The App bundles [Three.js (MIT)](THREE-LICENSE.txt) and builds all geometry and shaders locally. No remote models or textures are required. The four scenes use an octagonal tunnel, concentric rings around the mirror ball, a wireframe planet and star grid, or a triangular laser fan. The original canvas visualizer remains available when WebGL 2 is unavailable.
+
+The same fractional sixteenth-note clock that drives the deck sets the dancers' steps and a four-bar camera arc. Kick hits light the tiles, bass moves the speaker cones and hips, claps lift the arms, and tambourine accents pulse the mirror ball. The chord root shifts the floor pattern, with chords and lead notes lighting the portals. Effects and measured energy shape the haze. Reduced motion holds the camera, poses and light sweeps steady while the transport continues.
