@@ -41,7 +41,7 @@ export function driverView(canvas: HTMLCanvasElement) {
           if(o instanceof T.InstancedMesh)o.dispose();
         }
       });
-      route.needles.dispose();
+      route.disposeTextures();
       renderer.dispose();
     },
   };

@@ -111,7 +111,8 @@ export function createCarServer(options: CarServerOptions = {}) {
     registerAppTool(server, "car_open", {
       title: "Open the car",
       description: "Open the live video and telemetry view of the car that the user drives, and read its state. Do this first. Then find the fault by asking the "
-        + "driver for one short test at a time, and watch the live video and readings while they do it.",
+        + "driver for one short test at a time, and watch the live video and readings while they do it. "
+        + "Use the road visible in the video to decide whether to pause a test. Resume only when conditions allow.",
       inputSchema: z.object({}),
       ...readOnly,
       _meta: { ui: { resourceUri: APP_URI } },

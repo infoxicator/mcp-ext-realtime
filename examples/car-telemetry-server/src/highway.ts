@@ -2,6 +2,7 @@ import * as T from "three";
 import { conifers } from "./trees.js";
 import { coupe } from "./coupe.js";
 import type { Travel } from "./road.js";
+import { roadSprite, type RoadSprite } from "./road-sprites.js";
 
 type Road = ReturnType<Travel["advance"]>;
 const bend=(m:number)=>11*Math.sin(m/210)+5*Math.sin(m/83);
@@ -108,6 +109,26 @@ export function highway(){
     oncoming.add(lamp);
   }
   scene.add(oncoming);
+  const sceneryTextures = new Map<RoadSprite, T.DataTexture>();
+  const scenery = {
+    "speed-sign": new T.Mesh(new T.PlaneGeometry(), new T.MeshBasicMaterial({ alphaTest: 0.45, fog: false })),
+    deer: new T.Mesh(new T.PlaneGeometry(), new T.MeshBasicMaterial({ alphaTest: 0.45, fog: false })),
+  };
+  scene.add(...Object.values(scenery));
+
+  function textureFor(sprite: RoadSprite): T.DataTexture {
+    const cached = sceneryTextures.get(sprite);
+    if (cached) return cached;
+    const texture = new T.DataTexture(sprite.pixels, sprite.width, sprite.height);
+    texture.colorSpace = T.SRGBColorSpace;
+    texture.flipY = true;
+    texture.magFilter = T.LinearFilter;
+    texture.minFilter = T.LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.needsUpdate = true;
+    sceneryTextures.set(sprite, texture);
+    return texture;
+  }
   const batches=[trees,trunks,poles,strips,halos];
   function put(mesh:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,d:number,angle=0){
     transform.position.set(x,y,-z);
@@ -155,6 +176,16 @@ export function highway(){
     }
     for(const mesh of batches)mesh.instanceMatrix.needsUpdate=true;
     oncoming.position.set(center(road.oncoming)-1.75,0,-road.oncoming);
+    scenery["speed-sign"].visible = scenery.deer.visible = false;
+    for (const object of road.roadObjects) {
+      const mesh = scenery[object.kind];
+      const sprite = roadSprite(object);
+      mesh.visible = true;
+      if (!mesh.material.map) mesh.material.needsUpdate = true;
+      mesh.material.map = textureFor(sprite);
+      mesh.scale.set(sprite.metresWide, sprite.metresTall, 1);
+      mesh.position.set(center(object.z) + 1.75 + object.x, sprite.metresTall / 2, -object.z);
+    }
     amber.intensity=.7+2.2*Math.exp(-Math.abs((distance+18)%36-18)*.244);
     const bob=Math.min(1,speed/12)*Math.sin(distance*.95)*.007;
     camera.aspect=aspect;
@@ -170,5 +201,11 @@ export function highway(){
     else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   }
-  return {camera,scene,render,needles};
+  return {
+    camera, scene, render,
+    disposeTextures() {
+      needles.dispose();
+      for (const texture of sceneryTextures.values()) texture.dispose();
+    },
+  };
 }

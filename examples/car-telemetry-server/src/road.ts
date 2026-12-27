@@ -1,4 +1,6 @@
 import type { Cockpit } from "./protocol.js";
+import { RoadScenery, type RoadObject } from "./road-scenery.js";
+import { roadSprite, type RoadSprite } from "./road-sprites.js";
 import { conifers, hash, type Sprite } from "./trees.js";
 
 /**
@@ -6,7 +8,28 @@ import { conifers, hash, type Sprite } from "./trees.js";
  * Everything is placed by the distance driven, so it moves exactly as fast as the car. Drawn here, because the sandbox loads nothing.
  */
 
-interface Scene { distance: number; speed: number; grade: number; braking: boolean; lamps: boolean; oncoming: number }
+interface Scene {
+  distance: number;
+  speed: number;
+  grade: number;
+  braking: boolean;
+  lamps: boolean;
+  oncoming: number;
+  roadObjects: RoadObject[];
+}
+
+const cutouts = new WeakMap<RoadSprite, HTMLCanvasElement>();
+
+function cutout(sprite: RoadSprite): HTMLCanvasElement {
+  const cached = cutouts.get(sprite);
+  if (cached) return cached;
+  const canvas = document.createElement("canvas");
+  canvas.width = sprite.width;
+  canvas.height = sprite.height;
+  canvas.getContext("2d")!.putImageData(new ImageData(sprite.pixels, sprite.width, sprite.height), 0, 0);
+  cutouts.set(sprite, canvas);
+  return canvas;
+}
 
 const ROAD_M = 7;
 const HALF = ROAD_M / 2;
@@ -78,7 +101,7 @@ function cloudBands(): HTMLCanvasElement {
   return clouds;
 }
 
-export function drawRoad(context: CanvasRenderingContext2D, width: number, height: number, { distance, speed, grade, braking, lamps, oncoming }: Scene): void {
+export function drawRoad(context: CanvasRenderingContext2D, width: number, height: number, { distance, speed, grade, braking, lamps, oncoming, roadObjects }: Scene): void {
   if (width < 2 || height < 2) return;
   const bob = speed > 1 ? (Math.sin(distance * 0.9) + Math.sin(distance * 2.3) * 0.5) * 0.0006 * Math.min(1, speed / 15) : 0;
   const horizon = height * (0.46 - grade * 1.6 + (braking ? 0.006 : 0) + bob);
@@ -336,6 +359,14 @@ export function drawRoad(context: CanvasRenderingContext2D, width: number, heigh
   context.fillStyle = mist;
   context.fillRect(0, horizon - height * 0.07, width, height * 0.13);
 
+  for (const object of roadObjects) {
+    const [x, y] = at(object.x, 0, object.z);
+    const sprite = roadSprite(object);
+    const w = sprite.metresWide * focal / object.z;
+    const h = sprite.metresTall * focal / object.z;
+    context.drawImage(cutout(sprite), x - w / 2, y - h, w, h);
+  }
+
   // The bonnet, which catches a little of the sky, and the dark edge of the glass.
   const shake = speed > 1 ? Math.sin(distance * 2.1) * 0.5 : 0;
   const lip = height * 0.93 + shake;
@@ -360,7 +391,10 @@ export function drawRoad(context: CanvasRenderingContext2D, width: number, heigh
 
 /** The scene between two ticks, so that 20 readings a second look smooth. A real car reports no distance, so it is added up from the speed. */
 export class Travel {
+  private readonly scenery = new RoadScenery();
   private distance = 0;
+  private second = 0;
+  private simulated = false;
   private speed = 0;
   private grade = 0;
   private braking = false;
@@ -368,10 +402,13 @@ export class Travel {
   /** How far ahead the next car the other way is. */
   private oncoming = 700;
 
-  update(speed: number | null, cockpit?: Cockpit): void {
+  update(speed: number | null, second: number, cockpit?: Cockpit): void {
     this.speed = (speed ?? 0) / 3.6;
+    this.second = second;
+    this.simulated = Boolean(cockpit);
     this.braking = (cockpit?.brake ?? 0) > 0.1;
     if (!cockpit) return;
+    this.scenery.update(cockpit.distance, speed ?? 0, second);
     this.lamps = cockpit.running;
     // Far off means another car. Otherwise close the gap without a visible jump.
     const gap = cockpit.distance - this.distance;
@@ -381,10 +418,12 @@ export class Travel {
 
   advance(seconds: number): Scene {
     const passed = Math.min(seconds, 0.1);
+    this.second += passed;
     this.distance += this.speed * passed;
     this.oncoming -= (this.speed + 19) * passed;
     if (this.oncoming < 0) this.oncoming = 500 + 900 * Math.random();
     const { distance, speed, grade, braking, lamps, oncoming } = this;
-    return { distance, speed, grade, braking, lamps, oncoming };
+    const roadObjects = this.simulated ? this.scenery.objects(distance, this.second) : [];
+    return { distance, speed, grade, braking, lamps, oncoming, roadObjects };
   }
 }

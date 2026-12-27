@@ -123,12 +123,13 @@ function CarDiagnosis() {
           if (last && message.sample.t < last.t) {
             samples.current = [];
             instructions.current = [];
+            travel.current = new Travel();
           }
           samples.current.push(message.sample);
           if (samples.current.length > KEPT) samples.current.shift();
           cues.current.tick(message.sample);
           cockpit.current = message.cockpit;
-          travel.current.update(message.sample.speed, message.cockpit);
+          travel.current.update(message.sample.speed, message.sample.t, message.cockpit);
           break;
         }
         case "car:status":

@@ -6,6 +6,9 @@
  * Intentionally omits the gear (OBD-II does not report it) and never reveals the hidden fault.
  */
 
+import type { RoadObject } from "./road-scenery.js";
+import { roadSprite, type RoadSprite } from "./road-sprites.js";
+
 export const WIDTH = 640;
 export const HEIGHT = 360;
 export const FPS = 15;
@@ -30,6 +33,7 @@ export interface CarVideoFrameState {
   codes: readonly string[];
   misfireFlash: number;
   second: number;
+  roadObjects: RoadObject[];
 }
 
 const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
@@ -191,6 +195,24 @@ function drawText(buf: Buffer, text: string, x: number, y: number, scale: number
       }
     }
     cursor += 6 * scale;
+  }
+}
+
+function drawRoadSprite(buf: Buffer, sprite: RoadSprite, x: number, y: number, scale: number, fog: number) {
+  const width = sprite.metresWide * scale;
+  const height = sprite.metresTall * scale;
+  const left = x - width / 2;
+  const top = y - height;
+  for (let row = Math.max(0, Math.ceil(top)); row < Math.min(WINDSCREEN_H, y); row++) {
+    const sourceRow = Math.floor((row - top) * sprite.height / height) * sprite.width;
+    for (let col = Math.max(0, Math.ceil(left)); col < Math.min(WIDTH, left + width); col++) {
+      const i = (sourceRow + Math.floor((col - left) * sprite.width / width)) * 4;
+      if (!sprite.pixels[i + 3]) continue;
+      const r = mixChannel(sprite.pixels[i], FOG[0], fog);
+      const g = mixChannel(sprite.pixels[i + 1], FOG[1], fog);
+      const b = mixChannel(sprite.pixels[i + 2], FOG[2], fog);
+      setPixel(buf, col, row, r, g, b);
+    }
   }
 }
 
@@ -411,6 +433,11 @@ export class CarVideoRenderer {
         drawCircleFilled(buf, lx, my, 4 + 1.1 * sz, 255, 238, 206, 0.55 * glowA, WINDSCREEN_H);
         drawCircleFilled(buf, lx, my, Math.max(1.5, 0.2 * sz), 255, 252, 244, 0.95, WINDSCREEN_H);
       }
+    }
+
+    for (const object of state.roadObjects) {
+      const [x, y] = project(object.x, 0, object.z);
+      drawRoadSprite(buf, roadSprite(object), x, y, focal / object.z, haze(object.z) * 0.65);
     }
 
     // 7. Curved bonnet/hood at bottom of windscreen

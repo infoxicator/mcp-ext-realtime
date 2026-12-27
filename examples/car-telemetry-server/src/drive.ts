@@ -4,6 +4,7 @@ import type { Duplex } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
 import { Elm327, openLink, poll, type Readings } from "./elm327.js";
 import type { CarVideoFrameState } from "./car-sim-video.js";
+import { RoadScenery } from "./road-scenery.js";
 import {
   causes, driverCommandSchema, signals, simulatedFaults,
   type CarInfo, type CarMessage, type Cause, type DriverCommand, type Finding, type Instruction, type Sample, type SimulatedFault, type Target,
@@ -84,6 +85,7 @@ export class Drive {
   private hot = false;
   private driven = 0;
   private obdDistance = 0;
+  private scenery = new RoadScenery();
   private misfireFlashUntil = 0;
   private text = "";
   private describedAt = -Infinity;
@@ -149,6 +151,7 @@ export class Drive {
     this.hot = false;
     this.driven = 0;
     this.obdDistance = 0;
+    this.scenery = new RoadScenery();
     this.misfireFlashUntil = 0;
     this.startedAt = performance.now();
     if (!this.options.link) {
@@ -221,7 +224,9 @@ export class Drive {
     this.hot = hot;
     this.followTarget(sample, elapsed);
 
-    this.broadcast({ type: "car:tick", sample, cockpit: this.car?.cockpit });
+    const cockpit = this.car?.cockpit;
+    if (cockpit) this.scenery.update(cockpit.distance, sample.speed ?? 0, sample.t);
+    this.broadcast({ type: "car:tick", sample, cockpit });
     // Nobody hears of a parked simulated car that nobody drives.
     if (performance.now() - this.describedAt >= DESCRIBE_MS && !this.abandoned) this.describeNow();
   }
@@ -332,6 +337,7 @@ export class Drive {
   videoState(): CarVideoFrameState {
     const now = this.samples.at(-1);
     const cockpit = this.car?.cockpit;
+    const second = this.second;
     return {
       speed: now?.speed ?? 0,
       rpm: now?.rpm ?? 0,
@@ -344,7 +350,8 @@ export class Drive {
       running: cockpit ? cockpit.running : (now?.rpm ?? 0) > 100,
       codes: this.codes,
       misfireFlash: performance.now() < this.misfireFlashUntil ? 1 : 0,
-      second: this.second,
+      second,
+      roadObjects: cockpit ? this.scenery.objects(cockpit.distance, second) : [],
     };
   }
 

@@ -153,6 +153,8 @@ Checks the ELM327 replies, a link over TCP that drops and comes back, that only 
 
 ## Driver cameras
 
+The simulated road has temporary 40 or 50 km/h limits followed by an 80 km/h sign. A deer crosses between the signs and keeps moving if the driver stops. The signs and deer appear in the road views, live video and JPEG snapshots. Engine readings and diagnostic events carry no road-object information.
+
 **Chase** follows the car from behind. **Cockpit** brings the camera inside the windscreen. The local view uses the existing speed and distance interpolation, grade and brake inputs, a seven-metre road and the same bend profile as the simulated VP8 camera. The coolant lamp follows the video at 103 °C. The separate server warning still uses its existing 110 °C threshold. Selecting a view does not change the agent's video or JPEG snapshot source.
 
 After a simulated diagnosis, **X-ray** highlights the component associated with the simulator's answer, including when the proposed diagnosis was wrong. A real OBD-II drive has no known answer. The engine is a schematic of the affected systems, not a repair diagram.
