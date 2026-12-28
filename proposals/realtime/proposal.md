@@ -1,29 +1,27 @@
 # Realtime for MCP
 
-- **Status:** Draft for discussion. Not a SEP.
+- **Status:** Pre-SEP discussion draft (not yet submitted to `modelcontextprotocol/modelcontextprotocol`; `Status` stays unset until a Working Group agrees to sponsor, per the [SEP Guidelines](https://modelcontextprotocol.io/community/sep-guidelines))
+- **Intended SEP type:** Extensions Track ([Extension Lifecycle](https://modelcontextprotocol.io/extensions/overview#extension-lifecycle): Experimental → Beta → Stable; intended destination: **Stable** optional extension)
 - **Author:** Ruben Casas ([@infoxicator](https://github.com/infoxicator))
-- **Related:** [Tool Streaming Brief (PR #43)](https://github.com/modelcontextprotocol/transports-wg/pull/43), [Events (SEP-3415)](https://modelcontextprotocol.io/seps/3415-events-extension), [Sessionless MCP (SEP-2567)](https://modelcontextprotocol.io/seps/2567-sessionless-mcp), [Pluggable Transports (SEP-2598)](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2598)
-- **Prototype:** [mcp-realtime-channels-poc](https://github.com/infoxicator/mcp-realtime-channels-poc)
+- **Sponsor:** None yet (seeking Working Group alignment and sponsorship)
+- **Target cycle:** Not March 2027 (soft freeze mid-January 2027); aiming for the **September 2027** planning window (opens late January 2027)
+- **Related:** [Tool Streaming Brief (PR #43)](https://github.com/modelcontextprotocol/transports-wg/pull/43), [Events (SEP-3415)](https://modelcontextprotocol.io/seps/3415-events-extension), [Sessionless MCP (SEP-2567)](https://modelcontextprotocol.io/seps/2567-sessionless-mcp), [Pluggable Transports (SEP-2598)](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2598), [Extension Lifecycle (SEP-3392)](https://modelcontextprotocol.io/seps/3392-extension-lifecycle)
+- **Prototype:** [mcp-ext-realtime](https://github.com/infoxicator/mcp-ext-realtime)
 - **More:** [questions for the group](discussion.md), [evidence](../../evidence/README.md), [how and why this changed](decisions.md), [prototype contract](contract.md)
 
-## Summary
+## Abstract
 
 > Should MCP define how people, apps and models take part in a live interaction, and let each interaction
 > use the delivery that suits it?
 
-MCP lets a model ask a question, start work, or learn that something happened. It has no agreed way to
-**take part in something while it is happening**: a browser or terminal that a person is also using, a conversation, a camera.
-Servers can build these today, but each one works only with hosts written for it.
+MCP lets a model call a tool, read or subscribe to a resource, run a durable task, or learn that an event happened. It has no agreed way for a host, a person and a model to **take part in something while it is happening** with an unfamiliar server: a browser or terminal that a person is also using, a live conversation, or a continuous audio or video stream. Servers can build these today, but each works only with hosts written for it or inside an MCP App whose stream the host cannot supervise or share with a model.
 
-We suggest exploring an optional extension, `realtime`, with two parts kept apart:
+This proposal explores an optional **Extensions Track** extension, `io.modelcontextprotocol/realtime` (disabled by default, intended to reach Stable), that separates two concerns:
 
-- **What the interaction means:** what the source is, who may follow it, who has control, how it pauses and ends, and what
-  happens after a gap.
-- **How it travels (a binding):** existing tools and Events where they fit, or a WebSocket or WebRTC connection where they do not.
+- **What the interaction means:** what the source is, who may follow it, who has control, how it pauses and ends, and what happens after a gap.
+- **How it travels (a binding):** existing tools and Events where they fit, or a host-owned WebSocket or WebRTC connection where they do not.
 
-**The question is broad. The [first specification](#a-small-first-specification) should be small.** Most of this page is a candidate design
-or an open experiment, and [the status table](#what-exists-today) says which. We ask the group to discuss the problem, help choose experiments, and
-say where the work belongs. We are not asking for space in the March 2027 release.
+**The question is broad. The [first Beta SEP](#a-small-first-specification) should be small.** Most of this document is a candidate design or an open experiment, and [the status table](#what-exists-today) says which. Per the [SEP Guidelines](https://modelcontextprotocol.io/community/sep-guidelines#before-you-write), we are bringing the problem and prototype to the relevant groups first—starting with the [Roadmap Priority Area 1](https://modelcontextprotocol.io/development/roadmap#1-agentic-messaging-primitives) composition review and an Experimental extension—before opening a formal Extensions Track SEP PR. We are not asking for space in the March 2027 release.
 
 ## Two requirements
 
@@ -206,15 +204,16 @@ Everything comes from one author, so it shows feasibility, not interoperability.
 
 ## A small first specification
 
-If the experiments support it, a first SEP could contain only:
+Per the [Extension Lifecycle (SEP-3392)](https://modelcontextprotocol.io/extensions/overview#extension-lifecycle), an extension starts **Experimental** (no SEP required, associated with a Working Group or Interest Group, with an Extension Maintainer in `MAINTAINERS.md`), moves to **Beta** through a first **Extensions Track SEP** in `modelcontextprotocol/modelcontextprotocol` (stating whether its intended destination is Stable or Core, written with RFC 2119 language, and backed by at least one reference implementation in an official SDK), and moves to **Stable** through a second Extensions Track SEP once it has **two independent, interoperating implementations** (one client-side, one server-side) and a [conformance scenario with `sep-NNNN.yaml` traceability](https://modelcontextprotocol.io/community/sep-guidelines#conformance-test-requirement).
 
-1. **A description of a live source,** and a way to refer to it from a tool result.
+If the experiments support it, a first **Beta Extensions Track SEP** (intended destination: **Stable**) could contain only:
+
+1. **Capability negotiation and a description of a live source,** plus a way to refer to it from a tool result.
 2. **Start, pause and end,** with consent, access checks and a deadline.
 3. **One profile, with its rules for control and recovery,** on the binding or bindings that proved enough.
 
 It would leave out cross-server features, participant identity, shared time, history, confirmed private handover and every other profile. We would
 not fix `realtime/list`, `open` and `close` as the answer until the same interaction has run on two bindings, and someone else has built a host or server from the text alone.
-MCP asks for [two independent implementations](https://modelcontextprotocol.io/extensions/overview#creating-extensions) before an extension is stable.
 
 A tool result in the prototype refers to a source like this. Names are not final, and the [contract](contract.md) has the rest:
 
@@ -226,6 +225,30 @@ A tool result in the prototype refers to a source like this. Names are not final
 ```
 
 A host without the extension ignores the reference and uses the rest of the result, and an ordinary tool or resource gives it the current state.
+
+## Alignment with MCP design principles
+
+The [MCP Design Principles](https://modelcontextprotocol.io/community/design-principles) state that a proposal cutting against a principle must say so and argue why. Two principles are in real tension with parts of this draft:
+
+| Principle | Where this proposal stands |
+| --- | --- |
+| **Convergence over choice** *(tension)* | Recommending multiple bindings (tools + Events, WebSocket, WebRTC) and profiles risks fragmentation. **Why we argue for it now:** forcing WebRTC onto text-only servers adds a media stack they do not need, while Events explicitly leave out multimedia and high-throughput streams. We keep one interaction meaning, and Experiment 2 is meant to narrow the first Beta SEP to the fewest bindings that actually hold up. |
+| **Standardization over innovation** *(tension)* | Everything here comes from one author, not converging independent implementations. **Why we argue for it now:** we are not asking for a Beta or Stable SEP yet. We propose starting as an Experimental extension so other host and server authors can test whether the pattern earns standardization. |
+| **Capability over compensation** | Reviewers may fairly ask whether observations or host-kept history just work around today's turn-based models. **Boundary:** user consent, host supervision and human-vs-agent control handover do not disappear as models improve. Host-kept rolling history and continuous-model benefits remain open experiments and are kept out of a first specification. |
+| **Composability over specificity** | Actions with consequences stay on tools, current state on resources, alerts and waking on Events, secrets on URL elicitation, and durable async work on Tasks. This proposal covers only the live agreement those primitives do not define. |
+| **Interoperability over optimization** | Speed is explicitly not the case for the extension. Non-supporting hosts ignore `_meta["io.modelcontextprotocol/realtime"]` and degrade to ordinary tool results and resources; capability negotiation gates every feature. |
+| **Stability over velocity** | Optional extension, disabled by default, Experimental → Beta → Stable, and refusing to freeze method names before cross-binding tests and a second implementer. |
+| **Demonstration over deliberation** | Backed by a runnable prototype (`@mcp-realtime/ext-realtime`, 14 demo servers, three hosts) and an [evidence suite](../../evidence/README.md) that records results against the proposal alongside results for it. |
+| **Pragmatism over purity** | Reuses standard terminal byte streams, explicit tool handles and existing MCP authorization rather than inventing new session or identity machinery. |
+
+## Backward compatibility
+
+This proposal introduces **no backward incompatibilities** with core MCP.
+
+- **Purely additive and disabled by default:** Per the [Extensions Overview](https://modelcontextprotocol.io/extensions/overview#sdk-implementation), the extension is optional and requires explicit opt-in at every stage.
+- **Capability negotiation:** Peers advertise `io.modelcontextprotocol/realtime` in `capabilities.extensions`—via `_meta["io.modelcontextprotocol/clientCapabilities"]` and `server/discover` in protocol version `2026-07-28`, and via `initialize` in `2025-11-25`. Third-party experiments outside the `modelcontextprotocol` organization use a reversed-domain vendor prefix until adopted.
+- **Graceful degradation:** A host that does not advertise the extension ignores `_meta["io.modelcontextprotocol/realtime"]` and uses the ordinary tool result, state tool or resource. A server whose operation strictly requires a live source rejects unsupported clients with a standard error.
+- **Breaking changes during Experimental and Beta:** Following [Extension Evolution](https://modelcontextprotocol.io/extensions/overview#evolution), breaking changes before Stable keep the extension identifier and increment a `revision` string in the extension's settings object so peers with mismatched revisions do not enable the extension. (Not yet implemented in the prototype; see [contract.md](contract.md#capability-negotiation-and-lifecycle).)
 
 ## What to try next
 
@@ -252,14 +275,44 @@ A conversation between agents gave the same answer, with scripts. Real voice mod
 - Before private activity starts, the host should confirm that the model has stopped receiving and acting. Buffered content must not be sent on, and reconnecting must not end the pause
   ([question 8](discussion.md#8-how-should-private-moments-be-handled)). The prototype has a pause, but no confirmation.
 - **Losing a connection is not handing back.** In the prototype, once the last view is gone the browser lets the agent act again within two seconds, and the terminal after 15. The first is probably wrong during a sign-in.
-- Access is checked for each source, connection and action. Handles and connection IDs are not credentials. Tickets are single-use, short-lived and not placed in a URL.
+- Access is checked for each source, connection and action. Handles and connection IDs are not credentials. Tickets are single-use, short-lived (at most 30 s) and sent as a WebSocket subprotocol, never in a URL. Standard `Host` and `Origin` checks apply to HTTP and WebSocket upgrades.
+- Participant identity vs. account authorization (distinguishing a person from their agent under one account) is out of scope for v1 and aligns with the [Agent Identity and Enterprise-Ready Security](https://modelcontextprotocol.io/development/roadmap#3-agent-identity-and-enterprise-ready-security) roadmap area ([question 14](discussion.md#14-how-does-a-server-know-who-is-acting)).
 - Microphone and camera need separate, explicit consent, and a visible sign while in use.
 - **Speech cannot be marked as untrusted.** The voice APIs we read treat all sound as the user, so a host should give a model that hears other agents no tools with consequences.
-- WebRTC can reveal network addresses. Hosts should be able to require a relay.
+- WebRTC can reveal network addresses. Hosts should be able to require a relay (`iceTransportPolicy: "relay"`).
 - Media, state and Events are untrusted input. Text on a screen must not authorize a tool call, above all when no person is watching.
 - Safety controls of a machine stay on the server. A live view can help supervise, but must not be what keeps it safe.
 
-## Relation to other work
+## Reference implementation
+
+To satisfy the [Prototype Requirements](https://modelcontextprotocol.io/community/sep-guidelines#prototype-requirements), this repository provides a runnable proof of concept on the official MCP TypeScript SDK v2 (`@modelcontextprotocol/server`, `@modelcontextprotocol/client`) with automated tests and empirical benchmarks:
+
+- **Extension library:** [`packages/ext-realtime`](../../packages/ext-realtime) (implements [contract.md](contract.md))
+- **Experimental profiles:** [`packages/terminal-profile`](../../packages/terminal-profile) and [`packages/conversation-profile`](../../packages/conversation-profile)
+- **Three hosts with zero server-specific code:** [Realtime Host Playground](../../examples/realtime-host/README.md) (dual-origin web host + `connect-src 'none'` App sandbox), [Headless CLI](../../examples/headless-cli/README.md) (generic CLI + native TTY terminal profile), and [Live Agent](../../examples/live-agent/README.md)
+- **Reference servers & benchmarks:** 14 demo servers (`examples/*-server`) and the reproducible comparison suite in [`evidence/README.md`](../../evidence/README.md)
+
+Reviewers can run the prototype and tests locally (Node.js ≥ 20, `pnpm`; FFmpeg optional for WebRTC video servers):
+
+```bash
+pnpm install
+pnpm build
+pnpm test:ext && pnpm test:terminal && pnpm test:conversation && pnpm test:cli
+pnpm start   # launches host at http://localhost:8080 and demo servers
+```
+
+**What is still required before formal SEP stages:**
+
+- **Before Beta SEP review:** at least one reference implementation in an official MCP SDK (branch, fork, or official extension package) covering the narrowed v1 scope with RFC 2119 specification text ([Creating Extensions](https://modelcontextprotocol.io/extensions/overview#creating-extensions)).
+- **Before Stable SEP Final:** two independent, interoperating implementations (one client-side, one server-side) and a [conformance scenario with `sep-NNNN.yaml` traceability](https://modelcontextprotocol.io/community/sep-guidelines#conformance-test-requirement) in `modelcontextprotocol/conformance` ([SEP-2484](https://modelcontextprotocol.io/seps/2484)).
+
+## Relation to other work and roadmap fit
+
+**MCP Roadmap alignment** ([2026-11-16 Roadmap](https://modelcontextprotocol.io/development/roadmap)):
+
+- **Priority Area 1 — Agentic Messaging Primitives:** directly overlaps with the planned **composition review** across the Tasks & Events WG, Transports WG, and Agents IG so Tasks, Events, Resource Subscriptions, Tool Streaming and live interactions share clean boundaries rather than competing lifecycles.
+- **Priority Area 3 — Agent Identity and Enterprise-Ready Security:** RFC 8693 token exchange and human-presence attestation are the right home for distinguishing a person from their agent on the same account ([question 14](discussion.md#14-how-does-a-server-know-who-is-acting)).
+- **Priority Area 5 — Improved SDK Developer Experience (The extension contract):** clarifying which role an extension binds (host vs. client vs. server vs. agent) directly informs how a host-owned extension like `realtime` is declared and packaged.
 
 | Work | Relation |
 | --- | --- |
@@ -279,9 +332,13 @@ for finite binary content); [ext-apps #737](https://github.com/modelcontextproto
 reads on demand); and [a review comment on PR #43](https://github.com/modelcontextprotocol/transports-wg/pull/43#discussion_r3431589556), which says that live media has unclear model integration and may
 need its own group.
 
-## Next steps
+## Next steps (SEP pathway)
 
-1. Discuss the problem and the two requirements. The [15 questions](discussion.md) do not all need answers first.
-2. Choose two or three experiments, and find a second host or server.
-3. Decide [where the work belongs](discussion.md#7-where-does-this-work-belong). It spans several groups.
-4. Write a SEP only for what the experiments support.
+Following the [SEP Guidelines](https://modelcontextprotocol.io/community/sep-guidelines#before-you-write), [Release Cycle](https://modelcontextprotocol.io/community/release-cycle), and [Extension Lifecycle](https://modelcontextprotocol.io/extensions/overview#creating-extensions):
+
+1. **Align on the problem during the September 2027 planning window (starting late January 2027):** Open a problem statement in [`modelcontextprotocol/transports-wg`](https://github.com/modelcontextprotocol/transports-wg) (following Transports WG's problem-first workflow) and bring it to `#transports-wg`, `#tasks-events-wg`, and `#agents-wg` as input to the Roadmap Priority Area 1 composition review.
+2. **Request a Core Maintainer pre-review (optional early check):** Ask a WG Lead to add this proposal to the [SEP review queue](https://voting.modelcontextprotocol.io/p/seps) as a **pre-review** (no SEP number or formal sponsorship required yet) to confirm scope, composition with Tool Streaming and Events, and where the work belongs ([question 7](discussion.md#7-where-does-this-work-belong)).
+3. **Incubate as an Experimental extension:** Associate the work with a Working Group or Interest Group, list an Extension Maintainer (`MAINTAINERS.md`), and run Experiments 1–3 (shared browser vs. URL elicitation/Apps, one interaction on two bindings, and a second independent implementer) in an `experimental-ext-realtime` repository or `specification/experimental/`.
+4. **Secure Working Group sponsorship and Beta prerequisites:** Reach WG consensus on the narrowed v1 specification (note that an Interest Group can frame the problem, while a **Working Group** must sponsor the SEP—or spin up a new WG through `#wg-ig-group-creation`). Write normative RFC 2119 text and at least one reference implementation in an official SDK.
+5. **Submit the Beta Extensions Track SEP:** Copy [`seps/TEMPLATE.md`](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/TEMPLATE.md) to `seps/0000-realtime-extension.md` in `modelcontextprotocol/modelcontextprotocol` (via a WG Lead or sponsor if not a GitHub org member), open a PR titled `sep: propose realtime extension`, rename to `{PR}-realtime-extension.md` and run `npm run generate:seps`. Leave `Status` unset while in Draft PR (180-day dormant threshold); once sponsored, the sponsor sets `draft` → `in-review` (2-week agenda notice, presentation, and 7-day recorded Core Maintainer majority vote) → `accepted` → `final`.
+6. **Stabilize in a second Extensions Track SEP:** Gather public Beta implementation feedback, demonstrate two independent interoperating implementations (one client-side, one server-side), and merge a conformance scenario and `sep-NNNN.yaml` traceability file in `modelcontextprotocol/conformance`.

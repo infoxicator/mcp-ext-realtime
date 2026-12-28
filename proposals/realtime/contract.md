@@ -28,6 +28,15 @@ binding is `profile` here. Interaction handles, control generations, participant
 No aliases for the old names. "Channel" stays only where it is another technology's term,
 such as a WebRTC data channel.
 
+## Capability negotiation and lifecycle
+
+Following the [MCP Extensions Overview](https://modelcontextprotocol.io/extensions/overview#negotiation):
+
+- The extension is optional and disabled by default; both client and server opt in by advertising `io.modelcontextprotocol/realtime` under `capabilities.extensions`.
+- In protocol version `2026-07-28`, clients advertise it in `_meta["io.modelcontextprotocol/clientCapabilities"].extensions` and servers in `server/discover` (`result.capabilities.extensions`). In `2025-11-25`, both advertise it in `initialize`. The prototype supports both through `@modelcontextprotocol/server` and `@modelcontextprotocol/client`.
+- The prototype currently advertises an empty settings object (`{}`). Per [Extension Evolution](https://modelcontextprotocol.io/extensions/overview#evolution), once published as an Experimental or Beta extension, any breaking change SHOULD add or increment a `revision` string in the settings object, and a peer that receives an unknown `revision` MUST NOT enable the extension. (Not yet implemented in this prototype.)
+- Hosts that do not negotiate the extension ignore `_meta["io.modelcontextprotocol/realtime"]` and degrade gracefully to ordinary tool results, state tools, and resources.
+
 ## Source
 
 ```ts
