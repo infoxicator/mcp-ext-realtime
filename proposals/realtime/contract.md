@@ -35,7 +35,7 @@ Following the [MCP Extensions Overview](https://modelcontextprotocol.io/extensio
 - The extension is optional and disabled by default; both client and server opt in by advertising `io.modelcontextprotocol/realtime` under `capabilities.extensions`.
 - In protocol version `2026-07-28`, clients advertise it in `_meta["io.modelcontextprotocol/clientCapabilities"].extensions` and servers in `server/discover` (`result.capabilities.extensions`). In `2025-11-25`, both advertise it in `initialize`. The prototype supports both through `@modelcontextprotocol/server` and `@modelcontextprotocol/client`.
 - The prototype currently advertises an empty settings object (`{}`). Per [Extension Evolution](https://modelcontextprotocol.io/extensions/overview#evolution), once published as an Experimental or Beta extension, any breaking change SHOULD add or increment a `revision` string in the settings object, and a peer that receives an unknown `revision` MUST NOT enable the extension. (Not yet implemented in this prototype.)
-- Hosts that do not negotiate the extension ignore `_meta["io.modelcontextprotocol/realtime"]` and degrade gracefully to ordinary tool results, state tools, and resources.
+- Hosts that do not support the extension ignore `_meta["io.modelcontextprotocol/realtime"]` and degrade gracefully to ordinary tool results, state tools, and resources. *(Prototype gap: when a server does not advertise `realtime` but still returns that `_meta` key, the prototype host attempts to open it and appends a connection failure note to the tool result.)*
 
 ## Source
 
