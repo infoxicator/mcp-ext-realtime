@@ -6,6 +6,8 @@ import { McpServer, type AuthInfo } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { actions, cursor, RESOURCE_URI, shapeId, SOURCE_ID, STATE_URI } from "./src/canvas-protocol.js";
 import { CanvasState } from "./src/canvas-state.js";
+import { CanvasVideo } from "./src/canvas-video.js";
+import { canvasOrigin, hostedCanvasApp } from "./src/hosted-canvas.js";
 
 export const SERVER_NAME = "tldraw-mcp-server";
 const appPath = new URL(import.meta.url.endsWith(".ts") ? "./dist/mcp-app.html" : "./mcp-app.html", import.meta.url);
@@ -16,11 +18,27 @@ const source = {
   stateResource: STATE_URI,
 };
 
-export function createCanvasServer() {
+export interface CanvasServerOptions {
+  /** The App shows the canvas page hosted there. Otherwise the App contains the canvas. */
+  canvasUrl?: string;
+  /** Offers the canvas as live video too, over WebRTC. Needs Chrome or Chromium, and FFmpeg. */
+  video?: boolean;
+}
+
+export function createCanvasServer({ canvasUrl, video: offersVideo = false }: CanvasServerOptions = {}) {
+  const hosted = canvasUrl ? canvasOrigin(canvasUrl) : undefined;
   const registry = new RealtimeRegistry();
   const canvas = new CanvasState(() => registry.stateChanged(SOURCE_ID));
 
-  registry.registerSource({ ...source, profiles: ["websocket"], data: ["observations", "app"] }, {
+  const video = offersVideo ? new CanvasVideo(canvas) : undefined;
+
+  registry.registerSource({
+    ...source, data: ["observations", "app"],
+    // The editor needs no video, so a WebSocket stays the default.
+    profiles: video ? ["websocket", "webrtc"] : ["websocket"],
+    ...(video && { media: [{ kind: "video", direction: "server-to-host" }] }),
+  }, {
+    onPeer: video?.addViewer,
     describeState: () => [{ type: "text", text: canvas.describe() }],
     onConnect: (connection) => canvas.connect(connection.connectionId, connection.caller, (event) => connection.sendApp(event)),
     onApp: ({ connectionId }, payload) => canvas.receive(connectionId, payload),
@@ -89,10 +107,15 @@ export function createCanvasServer() {
     registerAppResource(server, "Live tldraw canvas", RESOURCE_URI, {
       mimeType: RESOURCE_MIME_TYPE,
     }, async () => ({
-      contents: [{ uri: RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: await readFile(appPath, "utf8") }],
+      contents: [{
+        uri: RESOURCE_URI,
+        mimeType: RESOURCE_MIME_TYPE,
+        text: hosted ? hostedCanvasApp(hosted) : await readFile(appPath, "utf8"),
+        ...(hosted && { _meta: { ui: { csp: { frameDomains: [hosted] } } } }),
+      }],
     }));
     return server;
   }
 
-  return { canvas, registry, createServer };
+  return { canvas, registry, createServer, close: async () => video?.close() };
 }

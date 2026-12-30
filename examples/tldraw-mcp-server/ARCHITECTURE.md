@@ -32,5 +32,8 @@ toolbar shows the measured round trip of a local edit.
 Models act with tools, which use flat shape descriptions and simple IDs that the server turns into native records. The model
 reads one text description of the canvas, which feeds both the `tldraw://canvas/state` resource and the observations.
 
+For video, the server opens `canvas-video.html` in a headless Chrome. It is the same editor without its UI, on a loopback address with
+a random key, and it only receives changes. `PageVideo` from `browser-kvm-server` encodes it as VP8 for each WebRTC connection.
+
 Drawing, text, groups, frames and arrow bindings are shared. Media imports, embeds, more pages and persistence are outside
 this local demo.

@@ -5,6 +5,8 @@ import { resolveServerWebRtcConfig, sanitizeSdpForRemoteTurn, waitForWeriftIceGa
 import { DATA_CHANNEL_LABEL } from "./protocol.js";
 
 const CONNECT_TIMEOUT_MS = 15_000;
+/** The most that Chrome sends in one message. `werift` takes messages of any size, but tells hosts to stop at 64 KB. */
+const MAX_MESSAGE_BYTES = 262_144;
 
 /**
  * Answers a host's offer. The connection follows the peer: it opens with the host's data channel and
@@ -93,7 +95,10 @@ export async function answerOffer(options: {
     }
     const answer = peer.localDescription?.sdp;
     if (connection.signal.aborted || !answer) throw new Error("The connection closed before it was answered.");
-    return { answer: sanitizeSdpForRemoteTurn(answer, hasTurn), connection };
+    return {
+      answer: sanitizeSdpForRemoteTurn(answer, hasTurn).replace(/^a=max-message-size:\d+/m, `a=max-message-size:${MAX_MESSAGE_BYTES}`),
+      connection,
+    };
   } catch (error) {
     await connection.close();
     throw error;

@@ -16,7 +16,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -184,6 +184,16 @@ const DEMOS = {
   car_open: () => act("car_coach_driver", { text: mark }),
 };
 
+/** The hosted tldraw canvas, from this computer's build and with its real headers. Nothing is loaded from the internet. */
+function hostedCanvas() {
+  const folder = path.join(extension, "../../examples/tldraw-mcp-server");
+  const headers = readFileSync(path.join(folder, "hosted/_headers"), "utf8").matchAll(/^ +([\w-]+): (.+)$/gm);
+  return {
+    contentType: "text/html; charset=utf-8", body: readFileSync(path.join(folder, "dist/mcp-app.html")),
+    headers: Object.fromEntries([...headers].map(([, name, value]) => [name.toLowerCase(), value])),
+  };
+}
+
 /** Opens a browser with the extension and the stand-in, checks each of these demos there, and then runs `more`. */
 async function inBrowser(appTools, more) {
   if (!appTools.length) return;
@@ -196,13 +206,15 @@ async function inBrowser(appTools, more) {
     ],
   });
   const pages = new Map();
+  /** The other sites that an App may show in a frame, by the App's address. */
+  const frameDomains = new Map();
   await browser.route("https://chatgpt.com/**", (route) => route.fulfill({
     contentType: "text/html; charset=utf-8", body: CHATGPT,
     headers: { "content-security-policy": "default-src 'self' 'unsafe-inline' blob: data:; connect-src 'self'; frame-src https://*.oaiusercontent.com" },
   }));
   await browser.route("https://*.web-sandbox.oaiusercontent.com/**", (route) => route.fulfill({
     contentType: "text/html; charset=utf-8", body: pages.get(route.request().url()),
-    headers: { "content-security-policy": "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src blob: data:; worker-src blob:; connect-src 'none'; frame-src 'self' blob: data:" },
+    headers: { "content-security-policy": "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src blob: data:; worker-src blob:; connect-src 'none'; frame-src 'self' blob: data: " + (frameDomains.get(route.request().url()) ?? []).join(" ") },
   }));
 
   const page = await browser.newPage();
@@ -251,10 +263,13 @@ async function inBrowser(appTools, more) {
       const result = await act(name);
       const { sourceId } = result._meta["io.modelcontextprotocol/realtime"];
       const source = sources.find(({ id }) => id === sourceId);
-      const { contents: [{ text: html }] } = await mcp("resources/read", { uri: tool._meta.ui.resourceUri });
+      const { contents: [{ text: html, _meta }] } = await mcp("resources/read", { uri: tool._meta.ui.resourceUri });
+      const framed = _meta?.ui?.csp?.frameDomains ?? [];
       const url = `https://mcp-endpoint-${index}.web-sandbox.oaiusercontent.com/?app=${name}`;
-      // Both ways a host can put an App in its own frame
-      pages.set(url, sandbox(html, process.env.WRITTEN ? false : index % 2 === 0));
+      // Both ways a host can put an App in its own frame. The hosted canvas only allows a frame that has an address
+      pages.set(url, sandbox(html, process.env.WRITTEN || framed.length ? false : index % 2 === 0));
+      frameDomains.set(url, framed);
+      for (const domain of framed) await browser.route(`${domain}/**`, (route) => route.fulfill(hostedCanvas()));
       await page.evaluate(([name, result, url]) => window.openApp(name, result, url), [name, result, url]);
 
       await until("the panel asks the user", async () => (await text("#signal-text")).includes(source.title));
@@ -273,6 +288,14 @@ async function inBrowser(appTools, more) {
         const picture = await voicePicture();
         return picture?.range > 60 && picture.frames > 2 && (await text("#badge-text")).includes(`Sending ${expected}`);
       });
+      if (framed.length) {
+        const canvas = page.frames().find((frame) => framed.includes(new URL(frame.url() || "about:blank").origin));
+        await until("the canvas in the hosted frame shows the change", () => canvas.getByText(mark).first().isVisible());
+        await until("the hosted canvas is live", async () => (await canvas.locator(".connection").textContent()).startsWith("Live"));
+        // Without a valid license for its own domain, tldraw removes the editor after five seconds.
+        await pause(6_000);
+        assert.ok(await canvas.locator(".tl-canvas").isVisible(), "tldraw accepts its license in the hosted frame");
+      }
       console.log(`OK  ${name}: App, live state${source.media ? " and pictures" : ""} for the model, a change by a tool, and ${expected} for Voice (${((Date.now() - begun) / 1000).toFixed(1)} s)`);
     } catch (error) {
       failures.push(name);

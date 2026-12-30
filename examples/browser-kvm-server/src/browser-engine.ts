@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
-import { FPS, requirePoint, VIEWPORT, viewportPoint, type Command, type Cursor } from "./protocol.js";
+import { requirePoint, VIEWPORT, viewportPoint, type Command, type Cursor } from "./protocol.js";
 import { managedProcess } from "./process.js";
 
 export type BrowserPage = { url: string; title: string; canGoBack: boolean; canGoForward: boolean };
@@ -249,7 +249,6 @@ export async function openChromium(
       (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId;
     const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
     const send = <Result = unknown>(method: string, params?: object) => cdp.send<Result>(method, params, sessionId);
-    let nextFrame = 0;
     let popupUrl: string | undefined;
     const blankPopups = new Set<string>();
     // The feed shows one tab, so a page that opens another tab continues in this one.
@@ -278,11 +277,8 @@ export async function openChromium(
       if (source !== sessionId || !params || signal.aborted) return;
       if (method === "Page.screencastFrame") {
         void send("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
-        const now = performance.now();
-        if (now >= nextFrame && typeof params.data === "string") {
-          nextFrame = now + 1000 / FPS / 2;
-          onFrame(Buffer.from(params.data, "base64"));
-        }
+        // Every one, because the page may not change again after the last.
+        if (typeof params.data === "string") onFrame(Buffer.from(params.data, "base64"));
       }
       if (method === "Page.loadEventFired" || method === "Page.navigatedWithinDocument" ||
           (method === "Page.frameNavigated" && !(params.frame as { parentId?: string }).parentId)) onPageChange();

@@ -11,7 +11,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
+import { parseArgs, parseEnv } from "node:util";
 import { DEFAULT_DEMO_SERVERS } from "@mcp-realtime/ext-realtime/protocol";
 import { Gateway } from "./gateway.js";
 import { withoutShell } from "./policy.js";
@@ -65,10 +65,13 @@ const demos = DEMOS
 const unbuilt = demos.filter(({ folder }) => existsSync(`${folder}mcp-app.html`) && !existsSync(`${folder}dist/mcp-app.html`));
 if (unbuilt.length) await fail(`Build the Apps first, with: pnpm build:demos (missing: ${unbuilt.map(({ id }) => id).join(", ")})`);
 
+/** A demo's own settings, which Git ignores. */
+const settings = (folder: string) => existsSync(`${folder}.env.local`) ? parseEnv(readFileSync(`${folder}.env.local`, "utf8")) : {};
+
 for (const { id, port, folder } of demos) {
   // Not through pnpm, which would leave the server running when this stops.
   const child = spawn(process.execPath, ["--import", "tsx", "main.ts"], {
-    cwd: folder, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, PORT: String(port), PUBLIC_URL: "", DIRECT_VIEW_URL: "" },
+    cwd: folder, stdio: ["ignore", "ignore", "pipe"], env: { ...settings(folder), ...process.env, PORT: String(port), PUBLIC_URL: "", DIRECT_VIEW_URL: "" },
   });
   children.push(child);
   child.stderr!.on("data", (chunk: Buffer) => process.stderr.write(`[${id}] ${chunk}`));

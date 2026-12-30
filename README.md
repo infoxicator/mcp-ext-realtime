@@ -73,8 +73,8 @@ We actively test **whether existing MCP features already solve each task** inste
 ### Prerequisites
 
 - **Node.js >= 20** (`>= 22.12` for `tldraw-mcp-server`) and **pnpm**
-- **FFmpeg** with `libvpx` (required by the WebRTC video servers: `security-cam`, `browser-kvm`, `nasa-video`, `tokyo-traffic`, `watering-hole`)
-- **Chrome or Chromium** (optional; enables the real remote browser in `browser-kvm-server`)
+- **FFmpeg** with `libvpx` (required by the WebRTC video servers: `security-cam`, `browser-kvm`, `nasa-video`, `tokyo-traffic`, `watering-hole`, and the optional video of `tldraw`)
+- **Chrome or Chromium** (optional; enables the real remote browser in `browser-kvm-server`, and the video of `tldraw-mcp-server`)
 - **`python3` and `/bin/bash`** (macOS / Linux; required by the interactive PTY in `live-ops-server`)
 
 ### Build & Run Everything
@@ -130,7 +130,7 @@ Set environment variables before `pnpm start` or enter keys directly in the Host
 | **[Live Ops](examples/live-ops-server/README.md)** | `3103` | WebSocket + Events | `ops-pty` (`terminal`), `ops-telemetry`, `ops-process` | `live-ops://<view>/state` | **Comparison showcase** (PTY + 20 Hz charts vs. Events + subscriptions) | [README](examples/live-ops-server/README.md) |
 | **[Live Car Diagnosis](examples/car-telemetry-server/README.md)** | `3113` | WebSocket + Events | `car-telemetry` | `car-telemetry://drive/state` | **Strong for a live agent, mixed for the transport** (the agent corrects the driver mid-test; fast turns matter more than how the data arrives) | [README](examples/car-telemetry-server/README.md) |
 | **[Collaborative Whiteboard](examples/collab-canvas-server/README.md)** | `3102` | WebSocket | `collab-canvas` | `collab-canvas://board/state` | **App-driven** (high-frequency drags/pointers; model works via tools + sub) | [README](examples/collab-canvas-server/README.md) |
-| **[Live tldraw Canvas](examples/tldraw-mcp-server/README.md)** | `3107` | WebSocket | `tldraw-live-canvas` | `tldraw://canvas/state` | **App-driven** (offline `<Tldraw />` ink & cursors; zero host tldraw code) | [README](examples/tldraw-mcp-server/README.md) |
+| **[Live tldraw Canvas](examples/tldraw-mcp-server/README.md)** | `3107` | WebSocket, or WebRTC (VP8 + DC) | `tldraw-live-canvas` | `tldraw://canvas/state` | **App-driven** (offline `<Tldraw />` ink & cursors; zero host tldraw code) | [README](examples/tldraw-mcp-server/README.md) |
 | **[Disco Studio](examples/disco-synth-server/README.md)** | `3109` | WebSocket | `disco-synth-studio` | `disco://studio/state` | **App-driven** (server musical clock + local Web Audio; model uses tools) | [README](examples/disco-synth-server/README.md) |
 | **[Live Documents](examples/live-doc-server/README.md)** | `3110` | WebSocket | `live-crdt-doc` | `live-doc://documents/state` | **App-driven** (Yjs CRDT + live carets; model edits via tools) | [README](examples/live-doc-server/README.md) |
 | **[NASA Video & ISS](examples/nasa-video-server/README.md)** | `3104` | WebRTC (VP8 + DC) | `nasa-live-video` | `nasa-video://state` | **Weak example** (mostly recorded archive; honest counter-example) | [README](examples/nasa-video-server/README.md) |
@@ -182,7 +182,7 @@ Every screenshot below was captured directly from the live running playground (`
       <a href="examples/collab-canvas-server/README.md"><img src="docs/screenshots/collab-canvas-server.png" alt="Collaborative Whiteboard"/></a>
     </td>
     <td width="50%">
-      <strong><a href="examples/tldraw-mcp-server/README.md">Live tldraw Canvas (:3107 · WebSocket)</a></strong><br/>
+      <strong><a href="examples/tldraw-mcp-server/README.md">Live tldraw Canvas (:3107 · WebSocket or WebRTC)</a></strong><br/>
       Real offline <code>&lt;Tldraw /&gt;</code> inside <code>connect-src 'none'</code> with Agent cursor.<br/><br/>
       <a href="examples/tldraw-mcp-server/README.md"><img src="docs/screenshots/tldraw-mcp-server.png" alt="Live tldraw Canvas"/></a>
     </td>
