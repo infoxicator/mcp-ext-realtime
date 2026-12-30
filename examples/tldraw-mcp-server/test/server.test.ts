@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { canStreamPages } from "@mcp-realtime/browser-kvm-server/page-video";
 import { sameState, serve, textOf, until } from "@mcp-realtime/demo-state/testing";
+import { assertVideo, serve as serveMedia } from "@mcp-realtime/testing";
 import { createCanvasServer } from "../server.js";
-import type { CanvasEvent, ClientMessage } from "../src/canvas-protocol.js";
+import { RESOURCE_URI, type CanvasEvent, type ClientMessage } from "../src/canvas-protocol.js";
 import { createFocusedShape } from "../src/focused-shapes.js";
 
 const start = (t: TestContext) => {
@@ -89,4 +91,27 @@ test("the whole flow works with no realtime connection", async (t) => {
   assert.match(textOf(await ada.call("tldraw_get_shapes", { shapeIds: ["box"] })), /"x":5,"y":6/);
   assert.ok(!(await ada.call("tldraw_clear_canvas", { revision: 1 })).isError);
   await state.until(/Shapes: none[^]*ada deleted rectangle "Launch"/);
+});
+
+test("with a hosted canvas, the App shows that page and declares its domain", async (t) => {
+  const { registry, createServer } = createCanvasServer({ canvasUrl: "https://canvas.example.com/" });
+  const { host } = await serve(t, { registry, createMcpServer: createServer });
+  const { contents: [app] } = await (await host("ada")).client.readResource({ uri: RESOURCE_URI });
+  assert.deepEqual(app?._meta, { ui: { csp: { frameDomains: ["https://canvas.example.com"] } } });
+  assert.match((app as { text: string }).text, /const origin = "https:\/\/canvas\.example\.com";/);
+  assert.throws(() => createCanvasServer({ canvasUrl: "http://canvas.example.com" }), /https/);
+});
+
+test("the canvas is also live video, over WebRTC", { skip: await canStreamPages() ? false : "needs Chrome and FFmpeg" }, async (t) => {
+  const { registry, createServer, close } = createCanvasServer({ video: true });
+  const { host } = await serveMedia(t, { registry, createMcpServer: createServer, onShutdown: close });
+  const ada = await host();
+  const opened = await ada.call("connect_tldraw_canvas");
+  const live = await ada.follow(opened, [], "webrtc");
+  assert.deepEqual(live.source.media, [{ kind: "video", direction: "server-to-host" }]);
+  await ada.call("tldraw_apply_actions", { revision: 0, actions: [box] });
+  await live.bothSay(/rectangle "Launch"/);
+  await assertVideo(live);
+  assert.ok((live.app as CanvasEvent[]).some(({ type }) => type === "tldraw:patch"), "The editor's changes use the same connection");
+  assert.equal((await ada.follow(opened)).connection.profile, "websocket", "A host that needs no video gets none");
 });

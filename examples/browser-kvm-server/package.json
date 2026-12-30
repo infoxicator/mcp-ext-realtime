@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Interactive remote browser with host-owned WebRTC video and input.",
+  "exports": {
+    "./page-video": {
+      "types": "./dist/src/page-video.d.ts",
+      "default": "./dist/src/page-video.js"
+    }
+  },
   "scripts": {
     "build:ui": "INPUT=mcp-app.html vite build",
     "build:server": "tsc -p tsconfig.server.json",

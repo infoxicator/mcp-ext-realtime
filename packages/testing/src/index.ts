@@ -58,14 +58,14 @@ export async function openHost(t: TestContext, url: string, account = "ada", rea
   const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args });
 
   /** Follows the reference in a tool result, the way a host does: with no knowledge of the server. */
-  async function follow(result: ToolResult, tracks: MediaStreamTrack[] = []) {
+  async function follow(result: ToolResult, tracks: MediaStreamTrack[] = [], profile?: "webrtc" | "websocket") {
     const reference = getRealtimeReference(result);
     if (!reference) throw new Error("The tool result does not refer to a source.");
     const source = (await listSources(client)).find(({ id }) => id === reference.sourceId);
     if (!source) throw new Error(`Source ${reference.sourceId} is not listed.`);
     const packets: Record<string, RtpPacket[]> = { audio: [], video: [] };
     const connection = await connectSource(client, source, {
-      params: reference.params, tracks: tracks as never, WebSocket: WebSocket as never,
+      profile, params: reference.params, tracks: tracks as never, WebSocket: WebSocket as never,
       createPeer: () => {
         const peer = new RTCPeerConnection({ bundlePolicy: "max-bundle", codecs: { audio: [useOPUS()], video: [useVP8()] } });
         peer.onTrack.subscribe((track) => track.onReceiveRtp.subscribe((packet) => { packets[track.kind].push(packet); }));

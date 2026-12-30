@@ -1,0 +1,5 @@
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'unsafe-inline' blob: data:; img-src data: blob:; font-src data: blob:; worker-src blob:; connect-src https://cdn.tldraw.com; base-uri 'none'; form-action 'none'; frame-ancestors https://chatgpt.com https://*.web-sandbox.oaiusercontent.com http://localhost:* http://127.0.0.1:*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex

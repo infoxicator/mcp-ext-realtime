@@ -7,15 +7,17 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "build:ui": "NODE_ENV=production INPUT=mcp-app.html vite build",
+    "build:ui": "NODE_ENV=production INPUT=mcp-app.html vite build && NODE_ENV=production INPUT=canvas-video.html vite build",
     "build:server": "tsc -p tsconfig.server.json",
+    "build:canvas": "pnpm run build:ui && mkdir -p dist/hosted && cp dist/mcp-app.html dist/hosted/index.html && cp hosted/_headers dist/hosted/_headers",
     "build": "pnpm run build:ui && pnpm run build:server",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
     "start": "tsx main.ts",
-    "dev": "concurrently \"INPUT=mcp-app.html vite build --watch\" \"tsx --watch main.ts\""
+    "dev": "concurrently \"INPUT=mcp-app.html vite build --watch\" \"INPUT=canvas-video.html vite build --watch\" \"tsx --watch main.ts\""
   },
   "dependencies": {
+    "@mcp-realtime/browser-kvm-server": "workspace:*",
     "@mcp-realtime/demo-state": "workspace:*",
     "@mcp-realtime/ext-realtime": "workspace:*",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
@@ -29,6 +31,7 @@
     "zod": "^4.2.0"
   },
   "devDependencies": {
+    "@mcp-realtime/testing": "workspace:*",
     "@types/node": "^22.10.0",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",

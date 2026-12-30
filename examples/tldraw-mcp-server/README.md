@@ -1,6 +1,6 @@
 # Live tldraw Canvas (`tldraw-mcp-server`)
 
-> **Port:** `3107` · **Transport:** WebSocket (`/realtime/ws`) · **Source ID:** `tldraw-live-canvas` · **State Resource:** `tldraw://canvas/state` · **MCP App:** `ui://tldraw/mcp-app.html`
+> **Port:** `3107` · **Transport:** WebSocket (`/realtime/ws`), or WebRTC with video · **Source ID:** `tldraw-live-canvas` · **State Resource:** `tldraw://canvas/state` · **MCP App:** `ui://tldraw/mcp-app.html`
 
 The real **`<Tldraw />`** drawing editor running completely offline inside a tamper-proof `connect-src 'none'` MCP App sandbox, shared live by people in the App and models acting through stateless MCP tools. See [ARCHITECTURE.md](ARCHITECTURE.md) for a deep dive and comparison with the official tldraw MCP App.
 
@@ -33,11 +33,21 @@ flowchart LR
 - **The state** lists the shapes (the 60 changed most recently on a large canvas), what each person has selected, and the changes of the last five minutes with who made them. The resource `tldraw://canvas/state` and the observations on `tldraw-live-canvas` carry the exact same text.
 - Freehand ink is listed as a `draw` shape with a position: text does not say what it depicts. Everyone who can reach the server sees the whole canvas.
 
+### Live video
+
+The canvas is also a live screen, like the [shared browser](../browser-kvm-server/README.md): VP8 video over WebRTC, 960 x 600 at 12 frames a second. A host such as [ChatGPT with our extension](../../extensions/chatgpt-channels-polyfill/README.md) shows it to a model that sees video, so ink is no longer only "a `draw` shape".
+
+- **How:** the server has the shapes and no pictures. While someone watches, it opens the same tldraw editor in a headless Chrome on this computer, and FFmpeg encodes that page. All viewers share it, and it closes with the last one.
+- **What it shows:** the whole drawing and everyone's pointers, without the editor's buttons. It zooms out as the drawing grows, so it is not the part that you have zoomed in to.
+- **What it needs:** Chrome or Chromium, and FFmpeg with `libvpx`. Without them, the server says so when it starts, and offers the WebSocket only.
+- **One limit:** over WebRTC, one edit can be at most 256 KB, which is a few hundred shapes at once. The WebSocket has no such limit, and stays the default.
+
 ## How to Run
 
 ### Prerequisites
 
 - **Node.js 22.12 or later**
+- **Chrome or Chromium, and FFmpeg** with `libvpx` (optional, for the live video)
 
 ### Standalone
 
@@ -46,6 +56,34 @@ pnpm build:ext && pnpm --filter @mcp-realtime/tldraw-mcp-server dev
 ```
 
 Or run with the Host Playground (`pnpm start`) and open **http://localhost:8080** → **Feeds** → **Live tldraw canvas**.
+
+### License key
+
+tldraw needs no key on `localhost`. On any other HTTPS host without a valid key, the editor goes blank after five seconds. Put yours in `examples/tldraw-mcp-server/.env.local`, which Git ignores, and build again:
+
+```bash
+VITE_TLDRAW_LICENSE_KEY=tldraw-...
+```
+
+The key is built into the App, so anyone who opens the App can read it. tldraw checks it against the domain of the page that the editor runs on. That is the **host's sandbox**, not this server. In ChatGPT it is a subdomain of `web-sandbox.oaiusercontent.com`.
+
+### Host the canvas on your own domain
+
+If your key does not cover the host's sandbox, put the canvas page on a domain that it does cover. The App is then a small page that shows yours in a frame, and passes the messages between it and the host. The MCP server and the drawing stay where they are.
+
+1. Allow the hosts that may show the page, in `frame-ancestors` of `hosted/_headers`. ChatGPT and `localhost` are there.
+2. Build the page, and publish the folder `dist/hosted` on any static host that reads `_headers`. On Cloudflare, use a Pages project if another company runs your domain's DNS, because a Worker cannot use such a domain. `wrangler pages project create` may make a Worker, so create the project with Cloudflare's API (`POST /accounts/<id>/pages/projects`). Add your domain to the project before you add its CNAME record. Then:
+   ```bash
+   pnpm --filter @mcp-realtime/tldraw-mcp-server build:canvas
+   # From a folder outside this repository, which wrangler would take for a project
+   npx wrangler pages deploy <repository>/examples/tldraw-mcp-server/dist/hosted --project-name <project> --branch main
+   ```
+3. Add its address to `.env.local`, and restart `pnpm chatgpt`:
+   ```bash
+   TLDRAW_CANVAS_URL=https://tldraw.example.com
+   ```
+
+`pnpm chatgpt` reads this setting, and the Host Playground does not: `localhost` needs no key. Publish the page again after you change the App or `canvas-protocol.ts`. The page may connect to `cdn.tldraw.com` only, where tldraw counts the use of its licenses. For ChatGPT's plugin directory, OpenAI asks you to justify a frame.
 
 ### Headless CLI
 
