@@ -39,7 +39,7 @@ These runs loaded `page-hook.js` into the page directly. The packaged extension,
 | "Open the tldraw canvas" | "Draw our login flow" |
 | "Open the ops console and start the deploy wizard" | Answer its question in the App, or let ChatGPT do it |
 | "Open the shared browser" | "Go to example.com", and take over with your mouse |
-| "Open the disco studio" | Press **Start Audio**, then **Share live music with Voice** in the panel during a Voice call. |
+| "Open the disco studio" | Press **Start Audio**, then **Share live music with Voice** in the panel during a Voice call. **The music does not work in ChatGPT yet**; [use the test host](../../examples/disco-synth-server/README.md#let-chatgpt-voice-hear-the-groove). |
 | "Open the live document" | Write in it while ChatGPT edits |
 | "Connect the NASA, Tokyo traffic or watering hole camera" | Ask what is in the picture |
 | Live audio has no App: choose `motor-sound` in the panel | **Share sound with Voice**, and ask what is wrong with the motor |
@@ -65,7 +65,7 @@ Voice takes sound and video, but no text, so the extension draws the state into 
 - **Pause** stops the state, pictures, video and sound for ChatGPT, and you still see the source. It does **not** stop ChatGPT's own tool calls, which can read the same state. The remote browser and terminal demos have their own controls to keep the model out.
 - **Let live changes start a turn** sends a message for you when the state changes, at most every 3 or 10 seconds. It is off by default, and waits while you type or ChatGPT answers. Each one counts as a message on your plan.
 - **With my microphone** is the only way your microphone reaches a source.
-- **Share live music with Voice** streams the Disco Studio mix for the current Voice call. **Stop sharing music** ends the stream. **Speaker volume** in the App controls your own playback independently.
+- **Share live music with Voice** ([not working in ChatGPT yet](../../examples/disco-synth-server/README.md#let-chatgpt-voice-hear-the-groove)) streams the Disco Studio mix for the current Voice call. **Stop sharing music** ends the stream. **Speaker volume** in the App controls your own playback independently.
 - While sharing the studio, the panel shows whether it is waiting for samples, receiving a quiet mix, or sending music. A receiver report confirms audio reached the Voice connection. It measures packet delivery.
 - **Share sound with Voice** does the same for a source with sound of its own. Muting your microphone in ChatGPT does not stop it.
 - **Add live state**, **Add picture** and **Add last 9 s** put them in the message you are writing, as text or pictures. They work without an App.

@@ -44,6 +44,9 @@ Use **Speaker volume** to adjust or mute your playback. It applies to your studi
 
 ### Let ChatGPT Voice hear the groove
 
+> [!WARNING]
+> **Not working in ChatGPT yet.** Disco Studio's music did not work when tested in the real ChatGPT, and the cause is not known yet. The automated check passes, but it uses a stand-in for chatgpt.com. Until this is fixed, use the [test host](#standalone). The steps below are how it is meant to work.
+
 Open Disco Studio in ChatGPT using the [MCP Channels extension](../../extensions/chatgpt-channels-polyfill/README.md). Connect the App, press **Start Audio**, and start a ChatGPT Voice call. Choose **Share live music with Voice** in the MCP Channels panel. The extension sends the studio mix even when your speakers are muted. Use **Stop sharing music** to end the stream while staying in the call. Pausing or disconnecting the source in the panel also ends sharing.
 
 ### Try a Multi-Change Prompt
