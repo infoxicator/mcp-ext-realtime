@@ -9,9 +9,10 @@ import { serve, textOf, until, type ToolResult } from "@mcp-realtime/testing";
 import { OpusReceiver, RATE, wav } from "../src/audio.js";
 import type { Computer } from "../src/computer.js";
 import { CrackleDetector } from "../src/crackle.js";
+import { extensionId } from "../src/extension.js";
 import { EVERYTHING, Mac } from "../src/mac.js";
 import { Player } from "../src/player.js";
-import { createEarsServer } from "../server.js";
+import { ALLOWED_ORIGINS, createEarsServer } from "../server.js";
 
 /** Each app plays one steady tone. */
 class Tones implements Computer {
@@ -36,7 +37,7 @@ class Tones implements Computer {
 async function start(t: TestContext, options: Parameters<typeof createEarsServer>[0] = {}) {
   const ears = createEarsServer(options);
   t.after(() => ears.close());
-  return serve(t, { registry: ears.registry, createMcpServer: ears.createServer });
+  return serve(t, { registry: ears.registry, createMcpServer: ears.createServer, allowedOrigins: ALLOWED_ORIGINS });
 }
 /** How much of the sound is this tone: near 1 for only the tone. */
 function tone(samples: Int16Array, pitch: number, rate: number): number {
@@ -140,20 +141,21 @@ test("only silence from an app points to the macOS permission", async (t) => {
   await feed.bothSay(/Nothing but silence so far.*System Audio Recording/);
 });
 
-test("a website cannot use the server, and a page on this computer can", async (t) => {
+test("websites and other extensions cannot use the server; a page on this computer and our extension can", async (t) => {
   const { url } = await start(t);
   const ask = (origin?: string) => fetch(`${url}/mcp`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...origin && { Origin: origin } },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "record_app", arguments: { seconds: 0.25 } } }),
   }).then(async (response) => ({ status: response.status, body: await response.text() }));
-  for (const origin of ["https://example.com", "null", "http://localhost.example.com"]) {
+  for (const origin of ["https://example.com", "null", "http://localhost.example.com", "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]) {
     const site = await ask(origin);
     assert.equal(site.status, 403, origin);
     assert.doesNotMatch(site.body, /audio/);
   }
-  const [page, program] = await Promise.all([ask("http://localhost:8080"), ask()]);
+  const [page, extension, program] = await Promise.all([ask("http://localhost:8080"), ask(`chrome-extension://${extensionId()}`), ask()]);
   assert.match(page.body, /audio\/wav/);
+  assert.match(extension.body, /audio\/wav/);
   assert.match(program.body, /audio\/wav/);
 });
 

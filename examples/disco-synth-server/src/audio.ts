@@ -74,6 +74,8 @@ export class StudioClock {
 export class DiscoAudio {
   private context: AudioContext | null = null;
   private output!: GainNode;
+  private speakers!: GainNode;
+  private speakerVolume = 1;
   private analyser!: AnalyserNode;
   private spectrum!: Uint8Array<ArrayBuffer>;
   private drums!: GainNode;
@@ -95,6 +97,25 @@ export class DiscoAudio {
 
   get unlocked(): boolean {
     return this.context?.state === "running";
+  }
+
+  setSpeakerVolume(volume: number): void {
+    this.speakerVolume = volume;
+    if (this.context) this.speakers.gain.setTargetAtTime(volume, this.context.currentTime, 0.015);
+  }
+
+  capture(onSamples: (samples: Float32Array<ArrayBuffer>, sampleRate: number) => void): (() => void) | undefined {
+    const context = this.context;
+    if (!context || context.state !== "running") return;
+    // The sandbox has connect-src 'none', so use a node that needs no worklet module fetch.
+    const tap = context.createScriptProcessor(2048, 1, 1);
+    tap.onaudioprocess = ({ inputBuffer }) => onSamples(inputBuffer.getChannelData(0).slice(), inputBuffer.sampleRate);
+    this.output.connect(tap).connect(context.destination);
+    return () => {
+      this.output.disconnect(tap);
+      tap.disconnect();
+      tap.onaudioprocess = null;
+    };
   }
 
   async unlock(): Promise<void> {
@@ -182,7 +203,9 @@ export class DiscoAudio {
     this.analyser.fftSize = 1024;
     this.analyser.smoothingTimeConstant = 0.67;
     this.spectrum = new Uint8Array(this.analyser.frequencyBinCount);
-    this.output.connect(this.analyser).connect(context.destination);
+    this.speakers = context.createGain();
+    this.speakers.gain.value = this.speakerVolume;
+    this.output.connect(this.analyser).connect(this.speakers).connect(context.destination);
     const limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -12;
     limiter.ratio.value = 6;

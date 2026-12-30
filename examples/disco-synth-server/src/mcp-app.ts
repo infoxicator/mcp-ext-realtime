@@ -31,6 +31,7 @@ const clock = new StudioClock();
 const audio = new DiscoAudio(clock);
 const connection = element("connection");
 const play = element<HTMLButtonElement>("play");
+const volume = element<HTMLInputElement>("volume");
 const bpm = element<HTMLInputElement>("bpm");
 const theme = optionList(element<HTMLSelectElement>("theme"), visualThemes);
 const preset = element<HTMLSelectElement>("preset");
@@ -58,6 +59,43 @@ let revision = -1;
 let lastStep = -1;
 let busy = false;
 let pending: QueuedChange[] = [];
+let voiceAudioAvailable = false;
+let stopVoiceCapture: (() => void) | undefined;
+const CHATGPT_ORIGIN = "https://chatgpt.com";
+
+function announceVoiceAudio(available: boolean): void {
+  if (available === voiceAudioAvailable) return;
+  voiceAudioAvailable = available;
+  if (!available) stopVoiceCapture?.();
+  window.top?.postMessage({
+    __mcpRealtime: true, type: "realtime/app-audio-ready", connectionId, available,
+  }, CHATGPT_ORIGIN);
+}
+
+function onVoiceAudioRequest({ data, source: sender, origin, ports }: MessageEvent): void {
+  const [port] = ports;
+  if (sender !== window.top || origin !== CHATGPT_ORIGIN || data?.__mcpRealtime !== true
+    || data.type !== "realtime/app-audio-start" || data.connectionId !== connectionId || !port) return;
+  stopVoiceCapture?.();
+  const disconnect = voiceAudioAvailable && audio.capture((samples, sampleRate) => {
+    port.postMessage({ samples, sampleRate }, [samples.buffer]);
+  });
+  if (!disconnect) {
+    port.postMessage(null);
+    port.close();
+    return;
+  }
+  const stop = () => {
+    if (stopVoiceCapture !== stop) return;
+    stopVoiceCapture = undefined;
+    disconnect();
+    port.postMessage(null);
+    port.close();
+  };
+  stopVoiceCapture = stop;
+  port.onmessage = stop;
+  port.addEventListener("close", stop, { once: true });
+}
 
 function showNotice(message = ""): void {
   notice.textContent = message;
@@ -121,6 +159,7 @@ function renderTransport(): void {
   connection.textContent = connected ? "Host linked" : connectionId ? "Disconnected" : "Awaiting host";
   connection.dataset.open = String(connected);
   const { playing } = arrangement.transport;
+  announceVoiceAudio(ready && audio.unlocked);
   element("play-label").textContent = busy ? "Starting…" : audio.unlocked ? (playing ? "Pause" : "Play Groove") : "Start Audio";
   play.querySelector(".play-icon")!.textContent = playing && audio.unlocked ? "❚❚" : "▶";
   element("stage-status").textContent = ready ? (playing ? (audio.unlocked ? "PLAYING" : "AUDIO LOCKED") : "PAUSED") : "AWAITING TRANSPORT";
@@ -203,6 +242,7 @@ function sync(): void {
 
 source.onAttach((info) => {
   if (info.sourceId !== SOURCE_ID || connectionId === info.connectionId) return;
+  announceVoiceAudio(false);
   connectionId = info.connectionId;
   connected = false;
   hasSnapshot = false;
@@ -258,6 +298,13 @@ source.onApp((payload) => {
 });
 
 const syncTimer = setInterval(sync, 12_000);
+window.addEventListener("message", onVoiceAudioRequest);
+const updateVolume = () => {
+  audio.setSpeakerVolume(volume.valueAsNumber / 100);
+  element("volume-value").textContent = `${volume.value}%`;
+};
+volume.addEventListener("input", updateVolume);
+updateVolume();
 play.addEventListener("click", async () => {
   if (busy) return;
   const wasUnlocked = audio.unlocked;
@@ -322,6 +369,8 @@ element<HTMLButtonElement>("test-csp").addEventListener("click", async (event) =
 
 function cleanup(): void {
   clearInterval(syncTimer);
+  announceVoiceAudio(false);
+  window.removeEventListener("message", onVoiceAudioRequest);
   source.dispose();
   visualizer.close();
   audio.close();

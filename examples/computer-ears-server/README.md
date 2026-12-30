@@ -68,14 +68,18 @@ pnpm cli --url http://localhost:3114/mcp --call record_app --args '{"app":"Spoti
 - **`Everything` leaves browsers out,** because the host's own sound would come back in a loop. To hear a browser, ask for it by name and turn the host's sound off first.
 - An app that is restarted has to be opened again.
 
+### In ChatGPT Voice
+
+With `pnpm chatgpt --computer-sound`, the [Chrome extension](../../extensions/chatgpt-channels-polyfill/README.md#computer-sound) lets ChatGPT Voice hear an app live. There the sound is mixed into your microphone's line, as Relay appears to do, because ChatGPT has no other place for it. So ChatGPT cannot tell it from your voice.
+
 ## Privacy
 
 - **Real apps are off** until you start the server with `pnpm ears` or `COMPUTER_EARS_APPS=1`.
 - **It records only while someone listens,** and up to 10 seconds after a clip so that the next can follow. It keeps 30 seconds in memory, and writes nothing to disk.
 - **A yes to one app stays with that app.** Another app ends the connection, so the host has to ask again. The hosts here show which app was asked for.
 - **`record_app` does not go through that question.** Your host's own approval of tool calls is all that guards it.
-- **Websites are refused.** Any page can send requests to `localhost`, so the MCP SDK answers other origins with a 403, and a test checks it. Other programs on your computer can still use it.
-- It listens on `127.0.0.1` only, and [`pnpm chatgpt`](../chatgpt-gateway/README.md) leaves it out because that address is public.
+- **Websites and other browser extensions are refused.** Any page can send requests to `localhost`, so the MCP SDK answers other origins with a 403, and a test checks it. Only this repository's extension may connect. Other programs on your computer can still use it.
+- It listens on `127.0.0.1` only, and [`pnpm chatgpt`](../chatgpt-gateway/README.md) never offers it at its public address.
 
 ## Show the Comparison
 

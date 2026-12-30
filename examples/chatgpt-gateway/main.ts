@@ -2,6 +2,7 @@
  * Runs the demos for ChatGPT: `pnpm chatgpt`, or `pnpm chatgpt car-telemetry live-ops` for some of them.
  *
  *   --local         no tunnel. The extension works, but ChatGPT cannot call the tools
+ *   --computer-sound   the extension can also hear the apps on this Mac. Never on the public address
  *   --allow-shell   lets ChatGPT use a shell on this computer, through the terminal demo
  *
  * `PUBLIC_URL` is the address of your own tunnel to port 3121. The demos use their own ports, 100 above the usual
@@ -13,6 +14,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 import { DEFAULT_DEMO_SERVERS } from "@mcp-realtime/ext-realtime/protocol";
+import { extensionId } from "../computer-ears-server/src/extension.js";
 import { Gateway } from "./gateway.js";
 import { withoutShell } from "./policy.js";
 import { openTunnel } from "./tunnel.js";
@@ -25,12 +27,15 @@ const STOP_TIMEOUT_MS = 8_000;
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
-  options: { local: { type: "boolean", default: false }, "allow-shell": { type: "boolean", default: false } },
+  options: {
+    local: { type: "boolean", default: false }, "allow-shell": { type: "boolean", default: false }, "computer-sound": { type: "boolean", default: false },
+  },
 });
 
 // The roundtable can start agents that use the user's own model, and this address is public. It is also not tested in ChatGPT.
-// Computer Ears can record what this computer plays, which must never be reachable from a public address.
 const DEMOS = DEFAULT_DEMO_SERVERS.filter(({ id }) => id !== "roundtable-server" && id !== "computer-ears-server");
+/** It can record what this computer plays, so it is only there on request, and only at the local address. */
+const EARS = DEFAULT_DEMO_SERVERS.filter(({ id }) => id === "computer-ears-server" && flags["computer-sound"]);
 
 const children: ChildProcess[] = [];
 let gateway: Gateway | undefined;
@@ -58,8 +63,7 @@ function fail(message: string): Promise<never> {
 
 const unknown = positionals.filter((name) => !DEMOS.some(({ id }) => id.startsWith(name)));
 if (unknown.length) await fail(`Unknown demo: ${unknown.join(", ")}. Choose from: ${DEMOS.map(({ id }) => id.replace(/-server$/, "")).join(", ")}`);
-const demos = DEMOS
-  .filter(({ id }) => !positionals.length || positionals.some((name) => id.startsWith(name)))
+const demos = [...DEMOS.filter(({ id }) => !positionals.length || positionals.some((name) => id.startsWith(name))), ...EARS]
   .map(({ id, port }) => ({ id, port: port + PORT_OFFSET, folder: fileURLToPath(new URL(`../${id}/`, import.meta.url)) }));
 
 const unbuilt = demos.filter(({ folder }) => existsSync(`${folder}mcp-app.html`) && !existsSync(`${folder}dist/mcp-app.html`));
@@ -71,7 +75,7 @@ const settings = (folder: string) => existsSync(`${folder}.env.local`) ? parseEn
 for (const { id, port, folder } of demos) {
   // Not through pnpm, which would leave the server running when this stops.
   const child = spawn(process.execPath, ["--import", "tsx", "main.ts"], {
-    cwd: folder, stdio: ["ignore", "ignore", "pipe"], env: { ...settings(folder), ...process.env, PORT: String(port), PUBLIC_URL: "", DIRECT_VIEW_URL: "" },
+    cwd: folder, stdio: ["ignore", "ignore", "pipe"], env: { ...settings(folder), ...process.env, PORT: String(port), PUBLIC_URL: "", DIRECT_VIEW_URL: "", ...(EARS.length && { COMPUTER_EARS_APPS: "1" }) },
   });
   children.push(child);
   child.stderr!.on("data", (chunk: Buffer) => process.stderr.write(`[${id}] ${chunk}`));
@@ -99,7 +103,9 @@ function addressKey(): string {
 }
 
 gateway = new Gateway({
-  upstreams: demos.map(({ id, port }) => ({ name: id, url: `http://localhost:${port}/mcp` })),
+  upstreams: demos.map(({ id, port }) => ({ name: id, url: `http://localhost:${port}/mcp`, localOnly: EARS.some((ears) => ears.id === id) })),
+  // Whoever may use this address can hear the computer.
+  extensionId: EARS.length ? extensionId() : undefined,
   policy: flags["allow-shell"] ? undefined : withoutShell,
 });
 await gateway.listen(LOCAL_PORT).catch((error: Error) => fail(error.message));
@@ -119,7 +125,7 @@ ${online.length} demos run: ${online.map(({ id }) => id.replace(/-server$/, ""))
 
   1. Load extensions/chatgpt-channels-polyfill in chrome://extensions, and refresh chatgpt.com.
      It connects to  http://localhost:${LOCAL_PORT}/mcp
-${address ? `
+${EARS.length ? "     Choose Computer sound there, and an app. ChatGPT Voice can then hear it, and the public address cannot.\n" : ""}${address ? `
   2. In https://chatgpt.com/plugins choose + > Add custom MCP server, with no authentication:
        ${address}/mcp
      For one demo with fewer tools:  ${address}/${online[0]!.id}/mcp

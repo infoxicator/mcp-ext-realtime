@@ -39,10 +39,11 @@ These runs loaded `page-hook.js` into the page directly. The packaged extension,
 | "Open the tldraw canvas" | "Draw our login flow" |
 | "Open the ops console and start the deploy wizard" | Answer its question in the App, or let ChatGPT do it |
 | "Open the shared browser" | "Go to example.com", and take over with your mouse |
-| "Open the disco studio" | "Make it cosmic italo" |
+| "Open the disco studio" | Press **Start Audio**, then **Share live music with Voice** in the panel during a Voice call. **The music does not work in ChatGPT yet**; [use the test host](../../examples/disco-synth-server/README.md#let-chatgpt-voice-hear-the-groove). |
 | "Open the live document" | Write in it while ChatGPT edits |
 | "Connect the NASA, Tokyo traffic or watering hole camera" | Ask what is in the picture |
-| Live audio has no App: choose `motor-sound` in the panel | **Let Voice hear 5 seconds**, and ask what is wrong with the motor |
+| Live audio has no App: choose `motor-sound` in the panel | **Share sound with Voice**, and ask what is wrong with the motor |
+| [The sound of an app on your Mac](#computer-sound) has no App either | Ask what the video is about |
 
 [What the gateway does](../../examples/chatgpt-gateway/README.md), and why its address must stay secret.
 
@@ -52,7 +53,7 @@ These runs loaded `page-hook.js` into the page directly. The packaged extension,
 | --- | --- | --- |
 | Live state | With your next message, through the App | As a picture of the text, beside the video if there is one |
 | Video | A picture every 3 seconds, if ChatGPT's Apps accept pictures | The video itself |
-| Sound | No | Five seconds, when you choose it |
+| Sound | No | Live, from when you share it until you stop |
 | The App | No | When you choose **Show the App to Voice**. Chrome asks to share the tab, and only the App's part on the screen is sent |
 
 Live state is marked as untrusted, and any App can get it only after you chose **Connect** for it. One source is open at a time.
@@ -64,8 +65,31 @@ Voice takes sound and video, but no text, so the extension draws the state into 
 - **Pause** stops the state, pictures, video and sound for ChatGPT, and you still see the source. It does **not** stop ChatGPT's own tool calls, which can read the same state. The remote browser and terminal demos have their own controls to keep the model out.
 - **Let live changes start a turn** sends a message for you when the state changes, at most every 3 or 10 seconds. It is off by default, and waits while you type or ChatGPT answers. Each one counts as a message on your plan.
 - **With my microphone** is the only way your microphone reaches a source.
+- **Share live music with Voice** ([not working in ChatGPT yet](../../examples/disco-synth-server/README.md#let-chatgpt-voice-hear-the-groove)) streams the Disco Studio mix for the current Voice call. **Stop sharing music** ends the stream. **Speaker volume** in the App controls your own playback independently.
+- While sharing the studio, the panel shows whether it is waiting for samples, receiving a quiet mix, or sending music. A receiver report confirms audio reached the Voice connection. It measures packet delivery.
+- **Share sound with Voice** does the same for a source with sound of its own. Muting your microphone in ChatGPT does not stop it.
 - **Add live state**, **Add picture** and **Add last 9 s** put them in the message you are writing, as text or pictures. They work without an App.
 - **Enlarge the App** asks ChatGPT for full screen.
+
+### Computer sound
+
+Voice can hear what one app on your Mac plays, live, with [Computer Ears](../../examples/computer-ears-server/README.md). It is off by default, and never on the public address:
+
+```bash
+pnpm chatgpt --computer-sound    # with the other demos
+pnpm ears                        # or alone, at http://localhost:3114/mcp
+```
+
+1. Choose **Discover**, and **Computer sound** under **Live source**.
+2. Choose the app, and **Attach to ChatGPT**. An app is only in the list while it has sound open, so play something first.
+3. Start Voice, and say: "Listen, and wait until I ask."
+4. Choose **Share … with Voice**. The same button stops it.
+
+- **ChatGPT takes the sound as yours.** The extension mixes it into your microphone's line, because Voice has no other. Words in a video can count as your request. OpenAI says that you can [ask Voice to wait](https://help.openai.com/en/articles/20001274-chatgpt-voice), and that background speech may still make it answer.
+- **A browser's sound has ChatGPT's own voice in it**, so Voice does not hear the browser while ChatGPT speaks and for 0.6 seconds after. We checked this with a real browser on a Mac: without it, its voice came back almost as loud as the music. Other apps are heard all the time.
+- **It is all of the browser's sound**, not one tab.
+- The server accepts this extension only. Chrome makes its ID from its folder, so load it from this repository, or set `CHATGPT_EXTENSION_ID`.
+- Tested with a stand-in for chatgpt.com, not yet in a real Voice call.
 
 ### Without a connector
 

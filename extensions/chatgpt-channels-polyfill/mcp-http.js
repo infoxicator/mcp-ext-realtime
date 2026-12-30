@@ -329,6 +329,25 @@ export async function openMcpChannel(serverUrl, openParams, options = {}) {
 }
 
 /**
+ * The apps that the Computer Ears server can hear.
+ *
+ * @param {string} serverUrl
+ * @param {{ timeoutMs?: number, fetchImpl?: typeof fetch }} [options]
+ * @returns {Promise<Array<{ name: string, playing: boolean, browser?: boolean }>>}
+ */
+export async function listComputerApps(serverUrl, options = {}) {
+  const init = await initializeMcpSession(serverUrl, options);
+  const { result } = await postMcpJsonRpc(
+    serverUrl,
+    { jsonrpc: "2.0", id: nextId(), method: "tools/call", params: { name: "list_apps", arguments: {} } },
+    // The first call compiles a small program.
+    { timeoutMs: 120_000, ...options, sessionId: init.sessionId, protocolVersion: init.protocolVersion },
+  );
+  if (result?.isError) throw new Error(result.content?.[0]?.text ?? "The apps could not be listed.");
+  return result?.structuredContent?.apps ?? [];
+}
+
+/**
  * Close an open MCP channel session via stateless MCP `realtime/close`.
  *
  * @param {string} serverUrl

@@ -44,7 +44,7 @@ export class Mac implements Computer {
     for (const process of await this.processes()) playing.set(process.app, playing.get(process.app) || process.playing);
     return [
       { name: EVERYTHING, playing: [...playing].some(([name, plays]) => plays && !BROWSERS.test(name)) },
-      ...[...playing].map(([name, plays]) => ({ name, playing: plays })).sort((a, b) => Number(b.playing) - Number(a.playing) || a.name.localeCompare(b.name)),
+      ...[...playing].map(([name, plays]) => ({ name, playing: plays, browser: BROWSERS.test(name) })).sort((a, b) => Number(b.playing) - Number(a.playing) || a.name.localeCompare(b.name)),
     ];
   }
 

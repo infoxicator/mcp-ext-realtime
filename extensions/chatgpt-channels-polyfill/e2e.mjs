@@ -122,6 +122,15 @@ window.startVoice = async () => {
   silence.start();
   window.voice.microphone = output.stream.getAudioTracks()[0];
   here.addTrack(window.voice.microphone);
+  // ChatGPT's own voice, silent until a check lets it speak
+  const speech = new GainNode(context, { gain: 0 });
+  const tone = new OscillatorNode(context, { frequency: 300 });
+  const said = context.createMediaStreamDestination();
+  tone.connect(speech).connect(said);
+  tone.start();
+  window.voice.speak = (on) => { speech.gain.value = on ? 0.3 : 0; };
+  there.addTrack(said.stream.getAudioTracks()[0]);
+  here.ontrack = ({ track }) => { window.voice.player = Object.assign(new Audio(), { srcObject: new MediaStream([track]), muted: true }); };
   here.addTransceiver("video", { direction: "sendonly" });
   await here.setLocalDescription(await here.createOffer());
   await there.setRemoteDescription(here.localDescription);
@@ -296,6 +305,9 @@ async function inBrowser(appTools, more) {
         await pause(6_000);
         assert.ok(await canvas.locator(".tl-canvas").isVisible(), "tldraw accepts its license in the hosted frame");
       }
+      if (name === "open_disco_studio") {
+        await checkDiscoAudio({ page, app: appOf(name), hud, click });
+      }
       console.log(`OK  ${name}: App, live state${source.media ? " and pictures" : ""} for the model, a change by a tool, and ${expected} for Voice (${((Date.now() - begun) / 1000).toFixed(1)} s)`);
     } catch (error) {
       failures.push(name);
@@ -338,6 +350,78 @@ async function inBrowser(appTools, more) {
     await browser.close();
     rmSync(profile, { recursive: true, force: true });
   }
+}
+
+async function checkDiscoAudio({ page, app, hud, click }) {
+  const voiceIsQuiet = async () => (await page.evaluate(() => window.loudness())) < 0.001;
+  const microphoneRestored = () => page.evaluate(() => window.voice.here.getSenders()[0].track === window.voice.microphone);
+  const voiceHearsMusic = async () => (await page.evaluate(() => window.loudness())) > 0.02;
+  const playToVoice = hud.locator("#btn-play");
+  const soundHint = hud.locator("#sound-hint");
+  const volume = app.getByRole("slider", { name: "Speaker volume" });
+  const speakerGain = () => app.evaluate(() => window.speakers.gain.value);
+
+  await until("the music control is visible before playback starts", () => playToVoice.isVisible());
+  assert.equal(await playToVoice.innerText(), "Share live music with Voice");
+  assert.ok(await playToVoice.isDisabled(), "Sharing waits for the synth audio");
+  assert.match(await soundHint.innerText(), /Press Start Audio/);
+
+  await app.evaluate(() => {
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (...args) {
+      if (this instanceof GainNode && args[0] === this.context.destination) window.speakers = this;
+      return connect.apply(this, args);
+    };
+    const post = MessagePort.prototype.postMessage;
+    window.suppressMusicSamples = true;
+    MessagePort.prototype.postMessage = function (data, ...args) {
+      if (window.suppressMusicSamples && data?.samples instanceof Float32Array) return;
+      return post.call(this, data, ...args);
+    };
+  });
+  await volume.fill("25");
+  await app.getByRole("button", { name: "Start Audio" }).click();
+  await until("the synth is available to Voice", () => playToVoice.isEnabled());
+  assert.equal(await speakerGain(), 0.25, "The synth starts at the selected volume");
+  await volume.fill("0");
+  await until("the local speakers are muted during playback", async () => (await speakerGain()) < 0.001);
+  assert.ok(await voiceIsQuiet(), "Voice has silence until the user shares");
+
+  await click("#btn-play");
+  await until("the panel reports missing App audio", async () => (await soundHint.innerText()).includes("Waiting for audio from Disco Studio"));
+  assert.ok(await voiceIsQuiet(), "A started share with no samples is quiet");
+  await app.evaluate(() => { window.suppressMusicSamples = false; });
+  await until("Voice hears the synth with local playback muted", voiceHearsMusic, 4_000);
+  await until("the panel reports active outbound music", async () => (await soundHint.innerText()).includes("Chrome is sending music"));
+  await pause(7_000);
+  await until("Voice still hears the synth after the previous clip limit", voiceHearsMusic, 2_000);
+  await until("the remote Voice connection reports receipt", async () => (await soundHint.innerText()).includes("reports receiving audio"));
+  assert.equal(await playToVoice.innerText(), "Stop sharing music");
+
+  await app.getByRole("button", { name: "Pause", exact: true }).click();
+  await until("pausing the groove lets Voice hear quiet", voiceIsQuiet);
+  await until("the panel reports the quiet mix", async () => (await soundHint.innerText()).includes("mix is quiet"));
+  assert.equal(await microphoneRestored(), false, "The live music stream remains connected");
+  await app.getByRole("button", { name: "Play Groove" }).click();
+  await until("Voice hears the resumed groove", voiceHearsMusic, 4_000);
+
+  await click("#btn-play");
+  await until("Stop sharing music restores the microphone", async () => await microphoneRestored() && await voiceIsQuiet(), 3_000);
+  await click("#btn-play");
+  await until("Voice hears music after sharing again", voiceHearsMusic, 4_000);
+  await click("#btn-pause");
+  await until("pausing the source stops sharing and restores the microphone", async () => await microphoneRestored() && await voiceIsQuiet(), 3_000);
+  await click("#btn-pause");
+  await click("#btn-play");
+  await until("Voice hears music before ending the call", voiceHearsMusic, 4_000);
+
+  await page.evaluate(() => {
+    window.voice.here.close();
+    window.voice.there.close();
+  });
+  await until("ending the Voice call stops sharing", async () => (await playToVoice.innerText()) === "Share live music with Voice");
+  await page.evaluate(() => window.startVoice());
+  await until("the next Voice call starts without music", async () => await microphoneRestored() && await voiceIsQuiet());
 }
 
 async function checkOther({ page, hud, text, click, check, stateIn, voicePicture, appTools }) {
@@ -408,7 +492,46 @@ async function checkPanel({ page, pages, voiceCorner, hud, text, click, check, a
     await hud.locator("#select-follow").selectOption("");
   });
 
-  await check("Without an App: Voice hears the motor for five seconds, and its state goes into a message", async () => {
+  await check("Computer sound: the user picks one app, and Voice hears it until the user stops, but not while ChatGPT speaks", async () => {
+    const loud = async () => (await page.evaluate(() => window.loudness())) > 0.01;
+    const quiet = async () => (await page.evaluate(() => window.loudness())) < 0.001;
+    /** The tune has short rests, so quiet is a second without sound. */
+    const staysQuiet = async () => { for (let i = 0; i < 10; i++) { if (!await quiet()) return false; await pause(100); } return true; };
+    if (await hud.locator("#btn-disconnect").isVisible()) await click("#btn-disconnect");
+    await hud.locator("#select-channel").selectOption("computer-audio");
+    await until("the panel lists the apps", async () => (await hud.locator("#select-app option").allTextContents()).some((name) => name.startsWith("Demo player")), 60_000);
+    await click("#btn-attach");
+    await until("nothing opens before the user picks an app", async () => (await text("#error-box")).includes("Choose which app"));
+    await hud.locator("#select-app").selectOption("Demo player");
+    await click("#btn-attach");
+    await until("the button names the app", async () => await hud.locator("#btn-play").isVisible() && (await text("#btn-play")) === "Share Demo player with Voice");
+    assert.ok(await staysQuiet(), "Voice hears nothing until the user shares");
+    await click("#btn-play");
+    await until("Voice hears it", loud, 4_000);
+    await pause(7_000);
+    await until("Voice still hears it after seven seconds", loud, 2_000);
+    if (shots) await hud.locator("#drawer").screenshot({ path: path.join(shots, "computer-sound-panel.png") });
+
+    const microphone = (track) => page.evaluate((track) => window.voice.here.getSenders()[0].replaceTrack(track ? window.voice.microphone : null), track);
+    await microphone(false);
+    await until("Voice hears it while the microphone is off", loud, 3_000);
+    await microphone(true);
+    await click("#btn-play");
+    await until("the user stops it", async () => (await text("#btn-play")) === "Share Demo player with Voice" && await staysQuiet());
+    assert.ok(await page.evaluate(() => window.voice.here.getSenders()[0].track === window.voice.microphone), "Voice has its microphone back");
+
+    // As for a browser, whose sound has ChatGPT's own voice in it
+    await page.evaluate(() => window.postMessage({ source: "mcp-channels-content", type: "PLAY_TO_VOICE", requestId: "e2e", payload: { echoes: true } }, location.origin));
+    await until("Voice hears it while ChatGPT is silent", loud, 4_000);
+    await page.evaluate(() => window.voice.speak(true));
+    await until("Voice does not hear it while ChatGPT speaks", staysQuiet, 5_000);
+    await page.evaluate(() => window.voice.speak(false));
+    await until("Voice hears it again", loud, 3_000);
+    await click("#btn-disconnect");
+    await until("disconnecting stops it", staysQuiet);
+  });
+
+  await check("Without an App: Voice hears the motor until the user stops it, and its state goes into a message", async () => {
     await attach("motor-sound");
     await until("its state arrived", () => hud.locator("#btn-state").isEnabled());
     await act("set_motor_speed", { rpm: 1_500 });
@@ -416,7 +539,8 @@ async function checkPanel({ page, pages, voiceCorner, hud, text, click, check, a
     await until("the sound arrived", () => hud.locator("#btn-play").isVisible());
     await click("#btn-play");
     await until("Voice hears it", async () => (await page.evaluate(() => window.loudness())) > 0.02, 4_000);
-    await until("it stops by itself", async () => (await page.evaluate(() => window.loudness())) < 0.001, 9_000);
+    await click("#btn-play");
+    await until("it stops", async () => (await page.evaluate(() => window.loudness())) < 0.001, 3_000);
     assert.ok(await page.evaluate(() => window.voice.here.getSenders()[0].track === window.voice.microphone), "Voice has its microphone back");
     await until("the panel shows 1500", async () => {
       await click("#btn-state");
@@ -499,7 +623,7 @@ let sources;
 
 try {
   if (!process.env.GATEWAY_URL) {
-    const child = spawn(process.execPath, ["--import", "tsx", "main.ts", "--local"], {
+    const child = spawn(process.execPath, ["--import", "tsx", "main.ts", "--local", "--computer-sound"], {
       cwd: path.join(extension, "../../examples/chatgpt-gateway"), stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, GATEWAY_PORT: String(PORT), DEMO_PORT_OFFSET: "10000", VIDEO_FEED_YOUTUBE: "0", SOURCE: "sim" },
     });

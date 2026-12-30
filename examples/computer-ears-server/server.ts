@@ -5,9 +5,12 @@ import { z } from "zod";
 import { downsample, RATE, wav } from "./src/audio.js";
 import type { AudioApp, Computer } from "./src/computer.js";
 import { Ears, MAX_CLIP_SECONDS, type Hearing } from "./src/ears.js";
+import { extensionId } from "./src/extension.js";
 import { Player, PLAYER } from "./src/player.js";
 
 export const name = "computer-ears-server";
+/** Programs on this computer, pages it serves itself, and our Chrome extension. No website, and no other extension. */
+export const ALLOWED_ORIGINS = ["localhost", "127.0.0.1", "[::1]", extensionId()];
 const SOURCE = "computer-audio";
 const CLIP_RATE = 16_000;
 const NOT_LISTENING = "Not listening to any app.";
@@ -95,10 +98,13 @@ export function createEarsServer({ computer, player: given }: { computer?: Compu
       description: "List the apps on this computer that have sound open, and which of them play now.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
-    }, () => attempt(async () => text([
-      ...(await apps()).map(({ name, playing }) => `- ${name}${playing ? " (playing)" : ""}`),
-      ...computer ? ["Everything leaves browsers out, because a host in a browser plays the sound again."] : ["Real apps are turned off. The user can turn them on by starting this server with: pnpm ears"],
-    ].join("\n"))));
+    }, () => attempt(async () => {
+      const found = await apps();
+      return { ...text([
+        ...found.map(({ name, playing }) => `- ${name}${playing ? " (playing)" : ""}`),
+        ...computer ? ["Everything leaves browsers out, because a host in a browser plays the sound again."] : ["Real apps are turned off. The user can turn them on by starting this server with: pnpm ears"],
+      ].join("\n")), structuredContent: { apps: found } };
+    }));
 
     server.registerTool("open_ears", {
       title: "Listen live to an app",

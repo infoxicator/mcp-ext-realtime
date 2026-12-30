@@ -1,5 +1,10 @@
 /** Something that plays sound: a real app, or the demo player. */
-export interface AudioApp { name: string; playing: boolean }
+export interface AudioApp {
+  name: string;
+  playing: boolean;
+  /** A web browser. If the host runs in it, the host's own sound is in this app's sound too. */
+  browser?: boolean;
+}
 
 export interface Computer {
   apps(): Promise<AudioApp[]>;

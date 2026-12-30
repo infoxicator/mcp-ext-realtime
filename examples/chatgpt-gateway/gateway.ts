@@ -13,6 +13,8 @@ import { createMcpHandler, McpServer, ProtocolError, ProtocolErrorCode, type Ser
 export interface Upstream {
   name: string;
   url: string;
+  /** Never on the public address, not even its tools. */
+  localOnly?: boolean;
 }
 
 /** Calls a tool of the same server, to decide about another call. */
@@ -24,6 +26,8 @@ export interface GatewayOptions {
   upstreams: Upstream[];
   /** For the public address only. */
   policy?: Policy;
+  /** The only browser extension that may use the local address. By default, every extension may. */
+  extensionId?: string;
 }
 
 const INSTRUCTIONS = "These are live demos. To show one to the user, call the tool that opens it (its name starts with open_, connect_ or "
@@ -204,7 +208,7 @@ export class Gateway {
    * Serves `/mcp` with every server, and `/<name>/mcp` with one.
    *
    * With a `key`, this is the side a tunnel exposes: each path starts with the key, and there are no `realtime` methods.
-   * Without one, only programs on this computer and browser extensions may connect. A web page may not.
+   * Without one, only programs on this computer and browser extensions, or the one in `extensionId`, may connect. A web page may not.
    */
   async listen(port: number, key?: string): Promise<{ port: number }> {
     const handlers = new Map<string, ReturnType<typeof toNodeHandler>>();
@@ -212,8 +216,9 @@ export class Gateway {
       const onerror = (error: Error) => console.error("[chatgpt-gateway]", error.message);
       handlers.set(path, toNodeHandler(createMcpHandler(() => this.createServer(clients, key !== undefined), { legacy: "stateless", onerror }), { onerror }));
     };
-    serve("/mcp", this.clients);
-    for (const client of this.clients) serve(`/${client.name}/mcp`, [client]);
+    const clients = key === undefined ? this.clients : this.clients.filter(({ upstream }) => !upstream.localOnly);
+    serve("/mcp", clients);
+    for (const client of clients) serve(`/${client.name}/mcp`, [client]);
 
     const server = http.createServer((request, response) => {
       const refuse = (status: number) => void response.writeHead(status).end();
@@ -225,7 +230,8 @@ export class Gateway {
       } else {
         const { host, origin } = request.headers;
         if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host ?? "")) return refuse(403);
-        if (origin && !origin.startsWith("chrome-extension://")) return refuse(403);
+        const { extensionId } = this.options;
+        if (origin && !(extensionId ? origin === `chrome-extension://${extensionId}` : origin.startsWith("chrome-extension://"))) return refuse(403);
       }
       const handler = handlers.get(path);
       if (!handler) return refuse(404);

@@ -100,6 +100,26 @@ test("a web page cannot use the local address, and the extension can", async () 
   assert.equal(await post(`${local}/mcp`, { origin: "chrome-extension://abc" }), 200);
 });
 
+test("a local server is at the local address only, for one extension", async (t) => {
+  const guarded = new Gateway({ upstreams: [await start("open"), { ...await start("private"), localOnly: true }], extensionId: "ours" });
+  t.after(() => guarded.close());
+  const [here, outside] = [await guarded.listen(0), await guarded.listen(0, KEY)].map(({ port }) => `http://localhost:${port}`);
+  const user = await connect(`${here}/mcp`);
+  assert.ok((await names(user)).includes("only_private"));
+  assert.deepEqual((await listSources(user)).map(({ id }) => id), ["open-source", "private-source"]);
+  assert.equal(await post(`${here}/mcp`, { origin: "chrome-extension://ours" }), 200);
+  assert.equal(await post(`${here}/mcp`, { origin: "chrome-extension://other" }), 403);
+
+  const stranger = await connect(`${outside}/${KEY}/mcp`);
+  assert.deepEqual(await names(stranger), ["only_open", "shared"]);
+  // The gateway knows this tool and resource by now, from the local address.
+  await user.listResources();
+  await assert.rejects(stranger.callTool({ name: "only_private", arguments: {} }));
+  await assert.rejects(stranger.callTool({ name: "private__shared", arguments: {} }));
+  await assert.rejects(stranger.readResource({ uri: "test://private/state" }));
+  assert.equal(await post(`${outside}/${KEY}/private/mcp`), 404);
+});
+
 test("ChatGPT cannot start a shell, or type into one that the user started", async () => {
   const running = (preset: string) => async () => ({ content: [], structuredContent: { preset } });
   assert.ok(await withoutShell("pty_start", { preset: "shell" }, running("live-metrics")));
