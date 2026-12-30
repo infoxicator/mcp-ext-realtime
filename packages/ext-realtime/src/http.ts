@@ -25,6 +25,11 @@ export interface StartRealtimeMcpServerOptions {
   legacy?: "stateless" | "reject";
   /** Response shaping for modern 2026-07-28 exchanges (`'auto'` returns pure JSON for stateless RPCs). */
   responseMode?: "auto" | "json" | "sse";
+  /**
+   * Hostnames of the web origins that may send requests, such as `localhost`, or a browser extension's ID. By default, a
+   * server on a loopback address accepts only loopback origins. Requests without an origin always pass.
+   */
+  allowedOrigins?: string[];
   registry: RealtimeRegistry;
   createMcpServer: () => McpServer;
   /**
@@ -121,7 +126,7 @@ export async function startRealtimeMcpServer(options: StartRealtimeMcpServerOpti
 
   registry.webSocketUrl = (request) => toWsUrl(baseUrl(request?.headers ?? new Headers()), wsPath);
 
-  const app = createMcpExpressApp({ host });
+  const app = createMcpExpressApp({ host, ...(options.allowedOrigins && { allowedOrigins: options.allowedOrigins }) });
   app.set("trust proxy", true);
   app.use(
     cors({

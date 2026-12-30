@@ -1,5 +1,5 @@
 import { startRealtimeMcpServer } from "@mcp-realtime/ext-realtime/server";
-import { createEarsServer, name } from "./server.js";
+import { ALLOWED_ORIGINS, createEarsServer, name } from "./server.js";
 import { Mac } from "./src/mac.js";
 
 const wanted = process.env.COMPUTER_EARS_APPS === "1";
@@ -10,8 +10,9 @@ const { registry, createServer, close } = createEarsServer({ computer: realApps 
 await startRealtimeMcpServer({
   name,
   port: Number(process.env.PORT ?? 3114),
-  // Never on the network: whoever reaches it can hear this computer. On this address, the MCP SDK also refuses websites.
+  // Never on the network: whoever reaches it can hear this computer. The MCP SDK also refuses websites.
   host: "127.0.0.1",
+  allowedOrigins: ALLOWED_ORIGINS,
   registry,
   createMcpServer: createServer,
   onShutdown: close,

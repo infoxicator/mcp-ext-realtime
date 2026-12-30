@@ -127,7 +127,7 @@
     contextStatus: "none",
     /** What Voice sees: video | state | app. */
     voiceView: null,
-    /** Voice hears the source at the moment. */
+    /** The user has started sharing sound with Voice. */
     playingToVoice: false,
     videoReady: false,
     videoWidth: 0,
@@ -197,6 +197,8 @@
   function getSnapshot() {
     return {
       ...state,
+      hasAppAudio: Boolean(appAudioWindow()),
+      voiceMusicStatus: voicePlayback?.music?.status ?? null,
       hook: getHookSummary(),
     };
   }
@@ -450,6 +452,7 @@
     trackedPcs.add(pc);
 
     pc.addEventListener("connectionstatechange", () => {
+      if (pc.connectionState === "closed" || pc.connectionState === "failed") endPeerMixes(pc);
       if (pc.connectionState === "closed") {
         pruneClosedPeers();
         emitStateSoon();
@@ -458,8 +461,13 @@
       }
     });
 
+    pc.addEventListener("track", ({ track }) => {
+      if (track.kind === "audio") for (const { voice } of mixes.values()) if (voice) connectVoice(voice, track);
+    });
+
     pc.addEventListener("signalingstatechange", () => {
       if (pc.signalingState === "closed") {
+        endPeerMixes(pc);
         pruneClosedPeers();
         emitStateSoon();
       }
@@ -572,12 +580,15 @@
       trackedVideoSenders.delete(sender);
       emitStateSoon();
     }
-    return nativeRemoveTrack.call(this, sender);
+    const result = nativeRemoveTrack.call(this, sender);
+    if (mixes.has(sender)) removeVoiceSender(sender);
+    return result;
   };
 
   NativeRTCPeerConnection.prototype.close = function patchedClose() {
     const result = nativeClose.call(this);
     if (!internalPcs.has(this)) {
+      endPeerMixes(this);
       trackedPcs.delete(this);
       pruneClosedPeers();
       emitStateSoon();
@@ -591,10 +602,11 @@
         return nativeReplaceTrack.call(this, newTrack);
       }
 
-      // ChatGPT changes or mutes its microphone while Voice hears the source
-      if (mixes.has(this)) {
+      // ChatGPT changes its microphone, or takes it away to mute it. Voice still hears the source, until the user stops that.
+      const mix = mixes.get(this);
+      if (mix && (!newTrack || newTrack.kind === "audio")) {
         endMix(this);
-        if (newTrack) return nativeReplaceTrack.call(this, startMix(this, newTrack));
+        return nativeReplaceTrack.call(this, startMix(mix.pc, this, newTrack));
       }
 
       const record = trackedVideoSenders.get(this);
@@ -729,19 +741,57 @@
   // 6. Sound for Voice
   // =========================================================================
 
-  /** ChatGPT's audio senders that carry its microphone and the source: Map<RTCRtpSender, { original, context }> */
+  /** ChatGPT's audio senders that carry its microphone and the source. */
   const mixes = new Map();
-  let playTimer = null;
+  let voicePlayback = null;
 
-  function startMix(sender, original) {
+  function appAudioWindow() {
+    if (!state.attached || state.connectionState !== "open") return;
+    return [...appFrames].findLast(([win, frame]) =>
+      frame.granted && frame.audioConnectionId === state.sessionId && !win.closed)?.[0];
+  }
+
+  /** ChatGPT counts as speaking above this level (of 1), and for this long after, which is more than its voice takes to come back. */
+  const SPEECH_LEVEL = 0.005;
+  const SPEECH_TAIL_SECONDS = 0.6;
+
+  function connectVoice(voice, track) {
+    if (isTrackLive(track)) voice.context.createMediaStreamSource(new MediaStream([track])).connect(voice);
+  }
+
+  /**
+   * Silences `gain` while ChatGPT speaks. Its voice is in the sound of the browser it runs in, and would come back to it as
+   * if the user had said it. Made of audio nodes, because Chrome slows down the timers of a tab in the background.
+   */
+  function muteWhileVoiceSpeaks(context, gain) {
+    const shape = (steps, at) => new WaveShaperNode(context, {
+      curve: Float32Array.from({ length: 2 * steps + 1 }, (_, index) => at(index / steps - 1)),
+    });
+    const voice = new GainNode(context, { channelCount: 1, channelCountMode: "explicit" });
+    const loud = shape(1000, (level) => Math.abs(level) >= SPEECH_LEVEL ? 1 : 0);
+    // Adds up the loud samples of the last moments: more than none means that it speaks, or just did.
+    const buffer = context.createBuffer(1, Math.round(SPEECH_TAIL_SECONDS * context.sampleRate), context.sampleRate);
+    buffer.getChannelData(0).fill(1);
+    const recent = new ConvolverNode(context, { buffer, disableNormalization: true });
+    const minusOne = shape(1000, (sum) => sum > 0.5 ? -1 : 0);
+    voice.connect(loud).connect(recent).connect(minusOne).connect(gain.gain);
+    for (const pc of trackedPcs) for (const { track } of pc.getReceivers()) if (track.kind === "audio") connectVoice(voice, track);
+    return voice;
+  }
+
+  function startMix(pc, sender, original) {
     const context = new AudioContext();
     const output = context.createMediaStreamDestination();
-    for (const track of [original, ...(remoteStream?.getAudioTracks() ?? [])]) {
-      if (isTrackLive(track)) context.createMediaStreamSource(new MediaStream([track])).connect(output);
-    }
-    void context.resume();
-    mixes.set(sender, { original, context });
-    return output.stream.getAudioTracks()[0];
+    const fromSource = new GainNode(context);
+    fromSource.connect(output);
+    const add = (track, to) => { if (isTrackLive(track)) context.createMediaStreamSource(new MediaStream([track])).connect(to); };
+    add(original, output);
+    for (const track of remoteStream?.getAudioTracks() ?? []) add(track, fromSource);
+    const voice = voicePlayback?.echoes ? muteWhileVoiceSpeaks(context, fromSource) : undefined;
+    void context.resume().catch(() => {});
+    const track = output.stream.getAudioTracks()[0];
+    mixes.set(sender, { pc, original, context, output, track, voice, nextAudioAt: 0 });
+    return track;
   }
 
   function endMix(sender) {
@@ -749,28 +799,124 @@
     mixes.delete(sender);
   }
 
-  async function stopPlayingToVoice() {
-    clearTimeout(playTimer);
-    playTimer = null;
-    state.playingToVoice = false;
-    for (const [sender, { original }] of [...mixes]) {
-      endMix(sender);
-      await nativeReplaceTrack.call(sender, original).catch(() => {});
+  function removeVoiceSender(sender) {
+    endMix(sender);
+    if (!mixes.size) void stopPlayingToVoice();
+  }
+
+  function endPeerMixes(pc) {
+    for (const [sender, mix] of mixes) {
+      if (mix.pc === pc) removeVoiceSender(sender);
     }
+  }
+
+  async function stopPlayingToVoice() {
+    const playback = voicePlayback;
+    voicePlayback = null;
+    state.playingToVoice = false;
+    playback?.port?.postMessage(null);
+    playback?.port?.close();
+    await Promise.all([...mixes].map(([sender, { original }]) => {
+      endMix(sender);
+      return nativeReplaceTrack.call(sender, original).catch(() => {});
+    }));
     emitStateSoon();
   }
 
-  /** Only for some seconds: Voice answers when it gets quiet, and a machine never does. */
-  async function playToVoice(seconds) {
-    if (!state.hasAudio || state.paused) throw new Error("There is no sound to play.");
-    const senders = [...trackedPcs].filter((pc) => pc.connectionState === "connected")
-      .flatMap((pc) => pc.getSenders()).filter(({ track }) => track?.kind === "audio");
-    if (!senders.length) throw new Error("Start Voice in ChatGPT first.");
-    await stopPlayingToVoice();
-    for (const sender of senders) await nativeReplaceTrack.call(sender, startMix(sender, sender.track));
-    state.playingToVoice = true;
-    playTimer = setTimeout(() => void stopPlayingToVoice(), seconds * 1000);
+  function receiveAppAudio(playback, { data }) {
+    if (voicePlayback !== playback || state.paused) return;
+    if (data === null || !appFrames.get(playback.win)?.granted) {
+      void stopPlayingToVoice();
+      return;
+    }
+    const { samples, sampleRate } = data ?? {};
+    if (!(samples instanceof Float32Array) || samples.length !== 2048
+      || !Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000) return;
+    const receivedAt = performance.now();
+    playback.music.lastSamplesAt = receivedAt;
+    const audible = samples.some((sample) => Math.abs(sample) > 0.005);
+    for (const [sender, mix] of mixes) {
+      const { context, output } = mix;
+      if (context.state !== "running" || sender.track !== mix.track || !mix.track.enabled) continue;
+      const now = context.currentTime;
+      if (mix.nextAudioAt > now + 0.25) continue;
+      const buffer = context.createBuffer(1, samples.length, sampleRate);
+      buffer.copyToChannel(samples, 0);
+      const chunk = context.createBufferSource();
+      chunk.buffer = buffer;
+      chunk.connect(output);
+      chunk.onended = () => chunk.disconnect();
+      const at = mix.nextAudioAt > now ? mix.nextAudioAt : now + 0.06;
+      chunk.start(at);
+      mix.nextAudioAt = at + buffer.duration;
+      if (audible) mix.lastMusicAt = receivedAt;
+    }
+  }
+
+  async function followVoiceMusic() {
+    const music = voicePlayback?.music;
+    if (!music) return;
+    const cutoff = performance.now() - 1500;
+    let status = "waiting";
+    if (music.lastSamplesAt >= cutoff) {
+      const active = [...mixes].filter(([sender, mix]) => sender.track === mix.track && mix.track.enabled && mix.context.state === "running");
+      if (!active.length) {
+        status = "connecting";
+      } else {
+        const reports = await Promise.all(active.map(async ([sender, mix]) => {
+          const stats = await sender.getStats().catch(() => new Map());
+          const outbound = [...stats.values()].find(({ type }) => type === "outbound-rtp");
+          const sent = outbound?.packetsSent ?? 0;
+          const sending = mix.packetsSent !== undefined && sent > mix.packetsSent;
+          const audible = mix.lastMusicAt >= cutoff;
+          mix.packetsSent = sent;
+          if (!audible) mix.musicSentAt = undefined;
+          if (audible && sending) mix.musicSentAt ??= outbound.timestamp;
+          // The receiver report has its own timestamp. An earlier report may only cover the microphone.
+          const remote = stats.get(outbound?.remoteId);
+          const received = remote?.timestamp > mix.musicSentAt && (remote.fractionLost ?? 0) < 1;
+          return { sending, audible, received };
+        }));
+        status = reports.some(({ audible, sending, received }) => audible && sending && received) ? "received"
+          : reports.some(({ audible, sending }) => audible && sending) ? "sending"
+          : reports.some(({ sending }) => sending) ? "quiet" : "connecting";
+      }
+    }
+    if (voicePlayback?.music !== music || music.status === status) return;
+    music.status = status;
     emitStateSoon();
+  }
+  setInterval(() => void followVoiceMusic(), 500);
+
+  /**
+   * Until the user stops it. ChatGPT Voice hears and speaks at the same time, so it does not wait for silence.
+   * `echoes` says that ChatGPT's own voice is in this sound.
+   */
+  async function playToVoice(echoes) {
+    const win = state.hasAudio ? null : appAudioWindow();
+    if ((!state.hasAudio && !win) || state.paused) throw new Error("There is no sound to play.");
+    if (voicePlayback) return;
+    const senders = [...trackedPcs].filter((pc) => pc.connectionState === "connected")
+      .flatMap((pc) => pc.getSenders().filter(({ track }) => track?.kind === "audio").map((sender) => ({ pc, sender })));
+    if (!senders.length) throw new Error("Start Voice in ChatGPT first.");
+    const playback = voicePlayback = { win, echoes, music: win ? { status: "waiting", lastSamplesAt: -Infinity } : null };
+    state.playingToVoice = true;
+    emitStateSoon();
+    try {
+      await Promise.all(senders.map(({ pc, sender }) => nativeReplaceTrack.call(sender, startMix(pc, sender, sender.track))));
+      if (win && voicePlayback === playback) {
+        const { port1, port2 } = new MessageChannel();
+        playback.port = port1;
+        port1.onmessage = (event) => receiveAppAudio(playback, event);
+        port1.addEventListener("close", () => {
+          if (voicePlayback === playback) void stopPlayingToVoice();
+        }, { once: true });
+        toFrame(win, { type: "realtime/app-audio-start" }, [port2]);
+      }
+    } catch (error) {
+      if (voicePlayback === playback) await stopPlayingToVoice();
+      throw error;
+    }
   }
 
   // =========================================================================
@@ -1426,6 +1572,7 @@
 
   function countApps() {
     for (const win of [...appFrames.keys()]) if (win.closed) appFrames.delete(win);
+    if (voicePlayback?.win && !appFrames.get(voicePlayback.win)?.granted) void stopPlayingToVoice();
     const count = state.attached ? grantedFrames().length : 0;
     if (count === state.appCount) return;
     state.appCount = count;
@@ -1463,6 +1610,7 @@
       sourceId: data.sourceId ?? known?.sourceId ?? null, params: data.params ?? known?.params ?? null,
       granted: Boolean(known?.granted) && (!data.sourceId || data.sourceId === state.channelId),
       agreed: Boolean(known?.agreed) && known.origin === origin && (!data.sourceId || data.sourceId === known.sourceId),
+      audioConnectionId: known?.origin === origin ? known?.audioConnectionId : undefined,
     };
     appFrames.set(win, frame);
     const isOpen = wantsOpenSource(frame);
@@ -1960,8 +2108,12 @@
       await (enabled ? showApp() : useDefaultFeed());
       return getSnapshot();
     },
-    PLAY_TO_VOICE: async ({ seconds }) => {
-      await playToVoice(seconds);
+    PLAY_TO_VOICE: async ({ echoes }) => {
+      await playToVoice(Boolean(echoes));
+      return getSnapshot();
+    },
+    STOP_PLAYING_TO_VOICE: async () => {
+      await stopPlayingToVoice();
       return getSnapshot();
     },
     STOP_MICROPHONE: () => {
@@ -2022,6 +2174,15 @@
     if (!event.source || event.source === window || data.__mcpRealtime !== true) return;
     if (data.type === "realtime/ready") return appReady(event);
     if (data.type === "realtime/request-open") return appRequestsOpen(event);
+    if (data.type === "realtime/app-audio-ready") {
+      const frame = appFrames.get(event.source);
+      if (state.attached && frame?.granted && frame.origin === event.origin && data.connectionId === state.sessionId) {
+        frame.audioConnectionId = data.available === true ? state.sessionId : undefined;
+        if (!frame.audioConnectionId && voicePlayback?.win === event.source) void stopPlayingToVoice();
+        emitStateSoon();
+      }
+      return;
+    }
     // A frame of ChatGPT can pass on an App's input, so the sender does not say much. Only an App the user agreed to knows this ID.
     if (state.attached && data.connectionId === state.sessionId && data.type === "realtime/app") sendApp(data.payload);
     else if (state.attached && data.connectionId === state.sessionId && data.type === "realtime/binary") send(new Uint8Array(data.data));

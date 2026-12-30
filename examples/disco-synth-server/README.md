@@ -2,7 +2,7 @@
 
 > **Port:** `3109` · **Transport:** WebSocket (`/realtime/ws`) · **Source ID:** `disco-synth-studio` · **State Resource:** `disco://studio/state` · **MCP App:** `ui://disco-synth/mcp-app.html`
 
-A shared four-bar disco groove and live 3D studio where the **server owns the musical clock**. Each connected MCP App synthesizes audio locally with **Web Audio** inside its `connect-src 'none'` sandbox, so only musical state, beat pulses, and queued bar-boundary transitions travel over the wire — never raw audio.
+A shared four-bar disco groove and live 3D studio where the **server owns the musical clock**. Each connected MCP App synthesizes audio locally with **Web Audio** inside its `connect-src 'none'` sandbox. The studio server exchanges musical state, beat pulses, and queued bar-boundary transitions with the host.
 
 ![Disco Studio with the Neon Tunnel scene](../../docs/screenshots/disco-synth-server.png)
 
@@ -39,6 +39,12 @@ pnpm build:ext && pnpm disco
 ```
 
 Or run with every demo using `pnpm start`. Open **http://localhost:8080** → **Feeds** → **Disco Studio**, and press **Start Audio**.
+
+Use **Speaker volume** to adjust or mute your playback. It applies to your studio view.
+
+### Let ChatGPT Voice hear the groove
+
+Open Disco Studio in ChatGPT using the [MCP Channels extension](../../extensions/chatgpt-channels-polyfill/README.md). Connect the App, press **Start Audio**, and start a ChatGPT Voice call. Choose **Share live music with Voice** in the MCP Channels panel. The extension sends the studio mix even when your speakers are muted. Use **Stop sharing music** to end the stream while staying in the call. Pausing or disconnecting the source in the panel also ends sharing.
 
 ### Try a Multi-Change Prompt
 

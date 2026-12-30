@@ -10,6 +10,7 @@
 import {
   closeMcpChannel,
   discoverMcpChannels,
+  listComputerApps,
   normalizeMcpServerUrl,
   openMcpChannel,
 } from "./mcp-http.js";
@@ -120,6 +121,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const discovery = await discoverMcpChannels(serverUrl);
         return { ok: true, discovery };
       }
+
+      case "MCP_LIST_COMPUTER_APPS":
+        return { ok: true, apps: await listComputerApps(normalizeMcpServerUrl(message.serverUrl)) };
 
       case "MCP_OPEN_WEBRTC": {
         const serverUrl = normalizeMcpServerUrl(message.serverUrl);

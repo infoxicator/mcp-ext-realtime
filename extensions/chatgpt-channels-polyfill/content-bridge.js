@@ -17,7 +17,8 @@
   const HUD_AUDIO_ID = "mcp-channels-hud-audio";
   /** The user may take a while to answer Chrome. */
   const PROMPT_TIMEOUT_MS = 120_000;
-  const PLAY_SECONDS = 5;
+  /** The source of the Computer Ears server. The user has to choose which app it hears. */
+  const COMPUTER_SOUND = "computer-audio";
 
   const DEFAULT_SETTINGS = {
     serverUrl: "http://localhost:3120/mcp",
@@ -59,6 +60,11 @@
       hookStatus: "idle",
     },
   };
+  /** What Computer Ears can hear: { name, playing, browser }. */
+  let computerApps = [];
+  let computerAppsFrom = null;
+  /** Not saved: which app ChatGPT may hear is a new choice in each page. */
+  let chosenApp = null;
   let latestPreviewFrame = null;
   /** Apps in the chat that asked for a source and do not have it: Map<frameId, signal>. */
   const waitingApps = new Map();
@@ -227,6 +233,26 @@
       ?? (ids[0] ? undefined : discoveredChannels.find(({ id }) => id === wanted[1]) ?? discoveredChannels[0]);
   }
 
+  const choosesApp = () => !pageState.attached && settings.selectedChannelId === COMPUTER_SOUND
+    && discoveredChannels.some(({ id }) => id === COMPUTER_SOUND);
+  const hearsApp = () => pageState.attached && pageState.channelId === COMPUTER_SOUND ? chosenApp : null;
+
+  async function loadComputerApps(serverUrl = settings.serverUrl) {
+    computerAppsFrom = serverUrl;
+    const { apps } = await callBackground({ type: "MCP_LIST_COMPUTER_APPS", serverUrl });
+    computerApps = apps;
+    if (!apps.some(({ name }) => name === chosenApp)) chosenApp = null;
+    renderHud();
+  }
+
+  function refreshComputerApps() {
+    lastActionError = null;
+    void loadComputerApps().catch((err) => {
+      lastActionError = err instanceof Error ? err.message : String(err);
+      renderHud();
+    });
+  }
+
   const takesMicrophone = (source) =>
     Boolean(source?.media?.some(({ kind, direction }) => kind === "audio" && direction === "host-to-server"));
 
@@ -294,6 +320,12 @@
       // Choosing a source by hand is also a yes to the App that waits for it.
       const app = waitingApps.get(options.frameId) ?? [...waitingApps.values()].filter(({ channelId }) => channelId === source.id).at(-1);
       const target = { serverUrl, source, params: options.params ?? app?.params ?? {}, frameId: app?.frameId };
+      if (source.id === COMPUTER_SOUND) {
+        chosenApp = target.params.app ?? chosenApp;
+        await loadComputerApps(serverUrl);
+        if (!chosenApp) throw new Error("Choose which app ChatGPT may hear. An app is only in the list while it has sound open.");
+        target.params = { app: chosenApp };
+      }
       await release();
 
       if (source.profiles.includes("webrtc")) {
@@ -899,6 +931,14 @@
           </div>
         </div>
 
+        <div id="row-app" class="col hidden">
+          <label for="select-app">App that ChatGPT may hear</label>
+          <div class="row">
+            <select id="select-app" style="flex:1"></select>
+            <button id="btn-apps" class="btn" title="An app is only in the list while it has sound open">Refresh</button>
+          </div>
+        </div>
+
         <div class="row">
           <button id="btn-attach" class="btn btn-primary">Attach to ChatGPT</button>
           <button id="btn-attach-microphone" class="btn hidden">With my microphone</button>
@@ -917,7 +957,8 @@
 
           <div id="audio-row" class="col hidden">
             <audio id="${HUD_AUDIO_ID}" controls></audio>
-            <button id="btn-play" class="btn" title="Mixes the sound into what Voice hears. Voice answers when it stops">Let Voice hear ${PLAY_SECONDS} seconds</button>
+            <button id="btn-play" class="btn" aria-describedby="sound-hint">Share sound with Voice</button>
+            <div id="sound-hint" class="hint hidden"></div>
           </div>
           <button id="btn-stop-microphone" class="btn btn-danger hidden">Stop my microphone for this source</button>
 
@@ -1000,7 +1041,12 @@
       btnPause: q("btn-pause"),
       modelStatus: q("model-status"),
       audioRow: q("audio-row"),
+      audio: q(HUD_AUDIO_ID),
       btnPlay: q("btn-play"),
+      soundHint: q("sound-hint"),
+      rowApp: q("row-app"),
+      selectApp: q("select-app"),
+      btnApps: q("btn-apps"),
       btnStopMicrophone: q("btn-stop-microphone"),
       btnShowApp: q("btn-show-app"),
       btnFullscreen: q("btn-fullscreen"),
@@ -1055,6 +1101,12 @@
       void updateSettings({ selectedChannelId: hudEls.selectChannel.value });
     });
 
+    hudEls.selectApp.addEventListener("change", () => {
+      chosenApp = hudEls.selectApp.value || null;
+      renderHud();
+    });
+    hudEls.btnApps.addEventListener("click", refreshComputerApps);
+
     hudEls.btnPicture.addEventListener("click", () => void attachPicture(false).catch(() => {}));
     hudEls.btnSheet.addEventListener("click", () => void attachPicture(true).catch(() => {}));
     hudEls.checkSpeaks.addEventListener("change", () => {
@@ -1079,7 +1131,11 @@
     const act = (button, type, payload, timeoutMs) =>
       button.addEventListener("click", () => void pageAction(type, payload(), timeoutMs).catch(() => {}));
     act(hudEls.btnPause, "SET_PAUSED", () => ({ paused: !pageState.paused }));
-    act(hudEls.btnPlay, "PLAY_TO_VOICE", () => ({ seconds: PLAY_SECONDS }));
+    hudEls.btnPlay.addEventListener("click", () => {
+      const action = pageState.playingToVoice ? "STOP_PLAYING_TO_VOICE" : "PLAY_TO_VOICE";
+      const echoes = Boolean(computerApps.find(({ name }) => name === hearsApp())?.browser);
+      void pageAction(action, { echoes }).catch(() => {});
+    });
     act(hudEls.btnStopMicrophone, "STOP_MICROPHONE", () => ({}));
     act(hudEls.btnState, "ATTACH_STATE", () => ({}));
     act(hudEls.btnFullscreen, "OPEN_FULLSCREEN", () => ({}));
@@ -1228,6 +1284,17 @@
       }
     }
     hudEls.selectChannel.value = settings.selectedChannelId || channelList[0].id;
+    hudEls.rowApp.classList.toggle("hidden", !choosesApp());
+    if (choosesApp()) {
+      if (computerAppsFrom !== settings.serverUrl) refreshComputerApps();
+      const options = [["", "Choose an app…"], ...computerApps.map(({ name, playing }) => [name, playing ? `${name} (playing)` : name])];
+      const key = JSON.stringify(options);
+      if (hudEls.selectApp.dataset.key !== key) {
+        hudEls.selectApp.dataset.key = key;
+        hudEls.selectApp.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+      }
+      hudEls.selectApp.value = chosenApp ?? "";
+    }
     hudEls.checkTyping.checked = settings.attachWhileTyping;
     hudEls.checkSpeaks.checked = speaksFirst();
     hudEls.rowSpeaks.classList.toggle("hidden", !pageState.wantsToSpeak && !speaksFirst());
@@ -1282,8 +1349,30 @@
         ? "In text chats, ChatGPT sees this only if you add it to a message, or if its App is in the chat."
         : { accepted: "ChatGPT gets the live state with your next message.", refused: "ChatGPT did not take the live state. Add it to your message instead." }[pageState.contextStatus]
           ?? "Giving ChatGPT the live state…";
-      hudEls.audioRow.classList.toggle("hidden", !pageState.hasAudio);
-      hudEls.btnPlay.disabled = pageState.playingToVoice || pageState.paused;
+      const isDiscoStudio = pageState.channelId === "disco-synth-studio";
+      const audioReady = pageState.hasAudio || pageState.hasAppAudio;
+      hudEls.audioRow.classList.toggle("hidden", !audioReady && !isDiscoStudio);
+      // The user hears the computer already, and playing it again could make a loop.
+      hudEls.audio.classList.toggle("hidden", !pageState.hasAudio || Boolean(hearsApp()));
+      const isAppMusic = isDiscoStudio || (pageState.hasAppAudio && !pageState.hasAudio);
+      hudEls.btnPlay.disabled = pageState.paused || !audioReady;
+      hudEls.btnPlay.textContent = pageState.playingToVoice
+        ? `Stop sharing ${hearsApp() ?? (isAppMusic ? "music" : "sound")}`
+        : `Share ${hearsApp() ?? (isAppMusic ? "live music" : "sound")} with Voice`;
+      hudEls.btnPlay.classList.toggle("btn-danger", pageState.playingToVoice);
+      const waitingForDiscoAudio = isDiscoStudio && !audioReady;
+      const musicStatus = {
+        waiting: "Waiting for audio from Disco Studio.",
+        quiet: "Disco Studio’s mix is quiet. Check that the groove is playing and its stems are on.",
+        connecting: "The studio is connected. Waiting for Chrome to send audio on the Voice call.",
+        sending: "Chrome is sending music on the Voice call. Waiting for a receiver report.",
+        received: "Chrome is sending music. The Voice connection reports receiving audio.",
+      }[pageState.voiceMusicStatus];
+      hudEls.soundHint.classList.toggle("hidden", !pageState.playingToVoice && !waitingForDiscoAudio);
+      hudEls.soundHint.textContent = waitingForDiscoAudio
+        ? (pageState.appCount ? "Press Start Audio in Disco Studio to enable sharing." : "Open Disco Studio in this chat and press Start Audio.")
+        : musicStatus ?? ("ChatGPT hears this as if you said it. To keep it quiet, say: “Listen, and wait until I ask.”"
+        + (computerApps.find(({ name }) => name === hearsApp())?.browser ? ` While ChatGPT speaks, it does not hear ${hearsApp()}, because its own voice is in there too.` : ""));
       hudEls.btnStopMicrophone.classList.toggle("hidden", !pageState.sendingMicrophone);
       hudEls.btnShowApp.classList.toggle("hidden", !pageState.appCount && pageState.voiceView !== "app");
       hudEls.btnShowApp.textContent = pageState.voiceView !== "app" ? "Show the App to Voice"
