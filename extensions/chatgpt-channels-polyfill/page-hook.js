@@ -1020,18 +1020,27 @@
   }
 
   function createDataPicture(title, withVideo) {
-    const canvas = new OffscreenCanvas(DATA_PICTURE.width, DATA_PICTURE.height);
+    // Keep the frame generator on browsers that support it: it can send bursts when the tab is hidden.
+    const useGenerator = typeof OffscreenCanvas === "function" &&
+      typeof MediaStreamTrackGenerator === "function" && typeof VideoFrame === "function" &&
+      (!withVideo || typeof MediaStreamTrackProcessor === "function");
+    const { width, height } = DATA_PICTURE;
+    const canvas = useGenerator
+      ? new OffscreenCanvas(width, height)
+      : Object.assign(document.createElement("canvas"), { width, height });
     const context = canvas.getContext("2d", { alpha: false });
     const fps = withVideo ? VIDEO_PICTURE_FPS : DATA_PICTURE_FPS;
-    // Unlike a canvas's own stream, it keeps going while the tab is behind another window.
-    const track = new MediaStreamTrackGenerator({ kind: "video" });
+    const track = useGenerator
+      ? new MediaStreamTrackGenerator({ kind: "video" })
+      : canvas.captureStream(fps).getVideoTracks()[0];
     track.contentHint = withVideo ? "detail" : "text";
-    const writer = track.writable.getWriter();
+    const writer = useGenerator ? track.writable.getWriter() : null;
     let text = `${title}\nStatus: Waiting for data`;
     let lost = false;
     let layout;
     let videoReader = null;
     let videoFrame = null;
+    let sourceVideo = null;
 
     function drawText() {
       context.fillStyle = lost ? "#5b0f14" : "#0b0f17";
@@ -1061,18 +1070,29 @@
       if (!videoFrame) {
         context.fillStyle = "#000000";
         context.fillRect(x, y, width, height);
-        return;
+        if (!hasPicture(sourceVideo)) return;
       }
-      const scale = Math.min(width / videoFrame.displayWidth, height / videoFrame.displayHeight);
-      const w = videoFrame.displayWidth * scale;
-      const h = videoFrame.displayHeight * scale;
-      context.drawImage(videoFrame, x + (width - w) / 2, y + (height - h) / 2, w, h);
+      const input = videoFrame ?? sourceVideo;
+      const inputWidth = videoFrame?.displayWidth ?? sourceVideo.videoWidth;
+      const inputHeight = videoFrame?.displayHeight ?? sourceVideo.videoHeight;
+      const scale = Math.min(width / inputWidth, height / inputHeight);
+      const w = inputWidth * scale;
+      const h = inputHeight * scale;
+      context.drawImage(input, x + (width - w) / 2, y + (height - h) / 2, w, h);
     }
 
     let sentAt = performance.now();
     function send() {
       const now = performance.now();
       drawVideo();
+      if (!writer) {
+        // Canvas capture emits on repaint. Refresh a background pixel when only text is shown.
+        if (!layout.video) {
+          context.fillStyle = lost ? "#5b0f14" : "#0b0f17";
+          context.fillRect(0, 0, 1, 1);
+        }
+        return;
+      }
       // A hidden tab's timers run once a second, so make up for the frames in between.
       const count = Math.min(fps, Math.max(1, Math.round((now - sentAt) / 1000 * fps)));
       for (let index = 1; index <= count; index++) {
@@ -1094,6 +1114,11 @@
         drawText();
       },
       async showVideo(sourceTrack) {
+        if (!useGenerator) {
+          removeVideo(sourceVideo);
+          sourceVideo = hiddenVideo(new MediaStream([sourceTrack]));
+          return;
+        }
         void videoReader?.cancel().catch(() => {});
         const reader = new MediaStreamTrackProcessor({ track: sourceTrack, maxBufferSize: 1 }).readable.getReader();
         videoReader = reader;
@@ -1116,6 +1141,8 @@
       },
       stop() {
         clearInterval(timer);
+        removeVideo(sourceVideo);
+        sourceVideo = null;
         void videoReader?.cancel().catch(() => {});
         videoReader = null;
         videoFrame?.close();
